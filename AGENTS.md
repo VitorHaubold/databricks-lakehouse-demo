@@ -62,7 +62,7 @@ The goal is a repo that stays small and readable as it grows. These rules apply 
 |---|---|---|---|
 | `config` | Settings and names: environment → catalog, schema and table names; reads nothing itself (values are passed in) | Nothing | exists |
 | `ingest` | Open-Meteo client: date windows, watermark logic, retries, response parsing | `config` | exists |
-| `bronze` | Auto Loader stream definitions per source | `config` | planned |
+| `bronze` | Auto Loader stream definitions per source | `config` | exists |
 | `quality` | Declarative rules, quarantine split, reconciliation | `config` | planned |
 | `silver` | Typing, unpivot, dedupe, MERGE into silver tables | `config`, `quality` | planned |
 | `simulation` | Inventory (s, S) simulation as a pure pandas function | Nothing | exists |

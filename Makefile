@@ -47,8 +47,8 @@ unused: ## vulture (dead code) and deptry (unused or missing packages)
 test: ## pytest unit tests (without the spark marker)
 	uv run pytest -m "not spark"
 
-test-spark: ## Local PySpark + Delta tests (exit 5, no tests collected, is OK until M4)
-	uv run pytest -m spark || [ $$? -eq 5 ]
+test-spark: ## Local PySpark + Delta tests on synthetic data (needs Java 17)
+	uv run pytest -m spark
 
 check: lint imports unused test ## Everything that runs in seconds; runs before every commit
 

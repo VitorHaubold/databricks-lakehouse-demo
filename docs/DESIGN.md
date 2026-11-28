@@ -168,7 +168,7 @@ Bronze (all add `_ingest_ts`, `_source_file`, `_rescued_data`; CSV columns land 
 | Table | Columns |
 |---|---|
 | `m5_sales_wide` | id, item_id, dept_id, cat_id, store_id, state_id, d_1184 … d_1885 |
-| `m5_sales_feed` | store_id, item_id, date, units |
+| `m5_sales_feed` | store_id, item_id, date, units, week (the `week=n` landing folder, as a string) |
 | `m5_calendar` | date, wm_yr_wk, weekday, wday, month, year, d, event_name_1, event_type_1, event_name_2, event_type_2, snap_CA, snap_TX, snap_WI |
 | `m5_sell_prices` | store_id, item_id, wm_yr_wk, sell_price |
 | `open_meteo_daily` | location_id, latitude, longitude, timezone, daily (struct of arrays) |
