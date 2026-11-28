@@ -5,7 +5,7 @@ MAX_LINES := 300
 SOURCE_GLOBS := '*.py' '*.ts' '*.tsx' '*.sql' '*.tf'
 
 .DEFAULT_GOAL := help
-.PHONY: help setup data lint imports unused test test-spark check tf-check tf-plan-bootstrap tf-bootstrap tf-plan-aws tf-aws tf-plan-platform tf-platform tf-plan-project tf-project sp-secrets
+.PHONY: help setup data lint imports unused test test-spark check tf-check tf-plan-bootstrap tf-bootstrap tf-plan-aws tf-aws tf-plan-platform tf-platform tf-plan-project tf-project sp-secrets deploy run
 
 help: ## List the targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -127,3 +127,14 @@ TARGETS ?= env,github
 sp-secrets: ## Create SP OAuth secrets into .env and GitHub (Vitor only)
 	$(MAKE) require-DATABRICKS_CONFIG_PROFILE $(if $(findstring github,$(TARGETS)),require-TF_VAR_github_repository)
 	uv run python scripts/sp_secrets.py --targets $(TARGETS)
+
+deploy: ## Deploy the bundle to ENV=dev (staging and prod are deployed by CI)
+	$(MAKE) require-env-value ENV=$(ENV)
+	@if [ "$(ENV)" != "dev" ]; then echo "staging and prod are deployed by CI (ENV=$(ENV))" >&2; exit 1; fi
+	$(MAKE) require-DATABRICKS_CONFIG_PROFILE require-TF_VAR_alert_email
+	databricks bundle deploy -t $(ENV) --var notification_email=$$TF_VAR_alert_email
+
+run: ## Run the pipeline job in ENV=dev
+	$(MAKE) require-env-value ENV=$(ENV)
+	$(MAKE) require-DATABRICKS_CONFIG_PROFILE
+	databricks bundle run -t $(ENV) stockout_radar_pipeline

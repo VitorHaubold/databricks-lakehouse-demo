@@ -66,7 +66,7 @@ The goal is a repo that stays small and readable as it grows. These rules apply 
 | `quality` | Declarative rules, quarantine split, reconciliation | `config` | planned |
 | `silver` | Typing, unpivot, dedupe, MERGE into silver tables | `config`, `quality` | planned |
 | `simulation` | Inventory (s, S) simulation as a pure pandas function | Nothing | exists |
-| `tasks` | Job entry points; wires the modules | Any module's `__init__.py` | planned |
+| `tasks` | Job entry points; wires the modules | Any module's `__init__.py` | exists |
 
 ### Keep the code simple
 

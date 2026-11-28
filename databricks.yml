@@ -1,0 +1,77 @@
+# Stockout Radar bundle. The workspace host comes from the CLI profile (DATABRICKS_CONFIG_PROFILE),
+# never from this file.
+bundle:
+  name: stockout_radar
+
+artifacts:
+  default:
+    type: whl
+    build: uv build --wheel
+    path: .
+
+include:
+  - resources/*.yml
+
+variables:
+  env:
+    description: dev, staging or prod; set by the target
+  catalog:
+    description: Unity Catalog catalog of the target; set by the target
+  warehouse_id:
+    description: SQL warehouse for the job's SQL tasks
+    lookup:
+      warehouse: "Serverless Starter Warehouse"
+  run_as_application_id:
+    description: Application ID of the service principal that runs the job in staging and prod
+    default: ""
+  app_application_id:
+    description: Application ID of sp_stockout_radar_app, which may run the prod job
+    default: ""
+  notification_email:
+    description: Receives the job failure email (TF_VAR_alert_email locally, ALERT_EMAIL in CI)
+
+targets:
+  dev:
+    mode: development
+    default: true
+    variables:
+      env: dev
+      catalog: dev_supply_chain
+    permissions:
+      - user_name: ${workspace.current_user.userName}
+        level: CAN_MANAGE
+      - group_name: supply_chain_engineers
+        level: CAN_MANAGE
+
+  staging:
+    mode: production
+    workspace:
+      root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}
+    variables:
+      env: staging
+      catalog: staging_supply_chain
+    run_as:
+      service_principal_name: ${var.run_as_application_id}
+    permissions:
+      - group_name: supply_chain_engineers
+        level: CAN_VIEW
+
+  prod:
+    mode: production
+    workspace:
+      root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}
+    variables:
+      env: prod
+      catalog: prod_supply_chain
+    run_as:
+      service_principal_name: ${var.run_as_application_id}
+    permissions:
+      - group_name: supply_chain_engineers
+        level: CAN_VIEW
+    resources:
+      jobs:
+        stockout_radar_pipeline:
+          permissions:
+            # Bundle-level permissions have no CAN_MANAGE_RUN; the app only needs to run the job.
+            - service_principal_name: ${var.app_application_id}
+              level: CAN_MANAGE_RUN

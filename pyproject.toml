@@ -11,12 +11,16 @@ dependencies = [
     "requests>=2.31",
 ]
 
+[project.scripts]
+stockout-radar-task = "stockout_radar.tasks:main"
+
 [build-system]
 requires = ["uv_build>=0.8,<1"]
 build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "databricks-sdk>=0.171.0",
     "delta-spark==4.4.1",
     "deptry>=0.25.1",
     "import-linter>=2.17",
@@ -94,6 +98,17 @@ forbidden_modules = [
     "pandas",
     "requests",
 ]
+
+[[tool.importlinter.contracts]]
+name = "nobody imports tasks"
+type = "forbidden"
+source_modules = [
+    "stockout_radar.config",
+    "stockout_radar.ingest",
+    "stockout_radar.bronze",
+    "stockout_radar.simulation",
+]
+forbidden_modules = ["stockout_radar.tasks"]
 
 [tool.deptry]
 # Test code may import dev tools; DEP004 would flag them otherwise.

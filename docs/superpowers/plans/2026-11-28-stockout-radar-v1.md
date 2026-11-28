@@ -572,7 +572,7 @@ bronze_m5 → silver_reference → silver_sales_daily → { ingest_weather → b
 
 ### Task 6.1: Dimensions and base facts
 
-**Files:** Create `sql/AGENTS.md`, `sql/CLAUDE.md`, `sql/gold/01_dim_date.sql`, `02_dim_store.sql`, `03_dim_item.sql`, `04_fact_sales_daily.sql`, `05_fact_weather_daily.sql`, `06_fact_inventory_daily.sql`, and `tests/spark/test_gold.py` (with fixture `run_gold_sql(names, files, params)`: it reads each file, splits statements on `;` at line end, and runs `spark.sql(stmt, args=params)`).
+**Files:** Create `sql/AGENTS.md`, `sql/CLAUDE.md`, `sql/gold/01_dim_date.sql`, `02_dim_store.sql`, `03_dim_item.sql`, `04_fact_sales_daily.sql`, `05_fact_weather_daily.sql`, `06_fact_inventory_daily.sql`, and `tests/spark/test_gold.py` (with fixture `run_gold_sql(names, files, params)`: it reads each file, splits statements on `;` at line end, replaces the markers textually (`USE IDENTIFIER(:catalog || '.stockout_radar_gold')` → `USE spark_catalog.stockout_radar_gold`, `:as_of_date` → a quoted date literal or `''`), and runs `spark.sql(stmt)`). Measured in M4: on local pyspark 4.2 + delta-spark 4.4, `spark.sql(..., args=...)` binds no named parameter (`UNBOUND_SQL_PARAMETER`, and IDENTIFIER rejects a concatenated parameter as not constant), while the warehouse accepts the same SQL with bound parameters (Statement API `SUCCEEDED`). The SQL files keep `:catalog` and `:as_of_date`; only the test harness substitutes.
 
 SQL conventions (recorded in `sql/AGENTS.md`):
 - The first statement is `USE IDENTIFIER(:catalog || '.stockout_radar_gold');`, and other schemas are referenced by two-part names (`stockout_radar_silver.sales_daily`).
@@ -700,7 +700,7 @@ No `pull_request_target`; fork PRs get no secrets (`if: github.event.pull_reques
 
 - On `push` to `main` and `workflow_dispatch` (input `target: staging|prod`).
 - Job `staging` (`environment: staging`): `databricks bundle deploy -t staging --var run_as_application_id=$DATABRICKS_CLIENT_ID --var notification_email=$ALERT_EMAIL`, `databricks bundle run -t staging stockout_radar_pipeline`. A green run means `dq_checks` passed, including the gold row counts (A4).
-- Job `prod` (`needs: staging`, `environment: prod`): deploy only. While the repo is private it runs only from `workflow_dispatch` with `target=prod`. When the repo goes public, the required reviewer on the `prod` environment becomes the gate.
+- Job `prod` (`needs: staging`, `environment: prod`): deploy only, with `--var run_as_application_id=$DATABRICKS_CLIENT_ID --var app_application_id=$APP_APPLICATION_ID --var notification_email=$ALERT_EMAIL` (bundle-level permissions reject CAN_MANAGE_RUN, so the app's job permission uses the `app_application_id` variable; `APP_APPLICATION_ID` is a repository variable set from `terraform -chdir=infra/databricks/platform output`). While the repo is private it runs only from `workflow_dispatch` with `target=prod`. When the repo goes public, the required reviewer on the `prod` environment becomes the gate.
 - [ ] **Step 1:** Write it and validate it. **Step 2: Commit:** `git commit -m "Add staging and prod deploy workflow"`
 
 **M8 Vitor steps:**
@@ -716,6 +716,7 @@ gh secret set TF_STATE_BUCKET --body "$TF_STATE_BUCKET"
 gh secret set AWS_REGION --body "$AWS_REGION"
 gh secret set AWS_ROLE_ARN --body "$(terraform -chdir=infra/aws/main output -raw role_arn)"
 gh secret set ALERT_EMAIL --body "$TF_VAR_alert_email"
+gh variable set APP_APPLICATION_ID --body "$(terraform -chdir=infra/databricks/platform output -json service_principal_application_ids | jq -r .app)"
 make sp-secrets TARGETS=github
 make upload ENV=staging && make upload ENV=prod
 git push -u origin main             # then open a PR from a test branch to see CI
