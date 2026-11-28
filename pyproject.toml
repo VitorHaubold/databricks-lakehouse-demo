@@ -46,11 +46,12 @@ max-statements = 50
 [tool.pytest.ini_options]
 testpaths = ["src", "scripts/tests", "tests"]
 addopts = "-q --import-mode=importlib"
+pythonpath = ["scripts"]
 markers = ["spark: local PySpark + Delta tests"]
 
 [tool.vulture]
 min_confidence = 80
-paths = ["src"]
+paths = ["src", "scripts"]
 
 [tool.importlinter]
 root_package = "stockout_radar"
