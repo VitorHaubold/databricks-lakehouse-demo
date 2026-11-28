@@ -1,0 +1,175 @@
+import json
+
+import plan_guard
+import pytest
+from plan_guard import check_plan
+
+TAGS = {"Project": "stockout-radar", "ManagedBy": "terraform", "Repo": "x/y"}
+
+
+def rc(type_, actions, after=None, before=None, address=None, unknown=None):
+    """One `resource_changes` entry, shaped like `terraform show -json`."""
+    return {
+        "address": address or f"{type_}.this",
+        "mode": "managed",
+        "type": type_,
+        "name": "this",
+        "change": {
+            "actions": actions,
+            "before": before,
+            "after": after,
+            "after_unknown": unknown or {},
+        },
+    }
+
+
+def plan(*changes):
+    return {"resource_changes": list(changes)}
+
+
+def bucket(name="stockout-radar-tfstate-1", actions=("create",), **kwargs):
+    return rc("aws_s3_bucket", list(actions), after={"bucket": name, "tags_all": TAGS}, **kwargs)
+
+
+def test_clean_create_passes():
+    changes = [
+        bucket(),
+        rc("aws_s3_bucket_versioning", ["create"], after={}, unknown={"bucket": True}),
+        rc("aws_iam_role", ["create"], after={"name": "stockout-radar-gh", "tags_all": TAGS}),
+        rc("aws_sns_topic", ["create"], after={"name": "stockout-radar-alerts", "tags_all": TAGS}),
+        rc("aws_budgets_budget", ["create"], after={"name": "stockout-radar-monthly"}),
+        rc("databricks_catalog", ["create"], after={"name": "dev_supply_chain"}),
+        rc("databricks_schema", ["create"], after={"name": "stockout_radar_bronze"}),
+        rc(
+            "databricks_service_principal",
+            ["create"],
+            after={"display_name": "sp_stockout_radar_app"},
+        ),
+    ]
+    assert check_plan(plan(*changes)) == []
+
+
+def test_unprefixed_bucket_fails():
+    violations = check_plan(plan(bucket(name="other-project-data")))
+    assert len(violations) == 1
+    assert violations[0].startswith("aws_s3_bucket.this")
+
+
+def test_delete_fails_unless_allowed():
+    delete = bucket(actions=["delete"], before={"bucket": "stockout-radar-x"})
+    delete["change"]["after"] = None
+    assert len(check_plan(plan(delete))) == 1
+    assert check_plan(plan(delete), allow_delete=frozenset({"aws_s3_bucket.this"})) == []
+
+
+def test_replace_counts_as_delete():
+    for actions in (["delete", "create"], ["create", "delete"]):
+        violations = check_plan(plan(bucket(actions=actions)))
+        assert len(violations) == 1 and "replace" in violations[0]
+
+
+def test_unknown_resource_type_fails():
+    violations = check_plan(plan(rc("aws_vpc", ["create"], after={"tags_all": TAGS})))
+    assert len(violations) == 1
+    assert violations[0].startswith("aws_vpc.this")
+    assert "NAME_RULES" in violations[0]
+
+
+def test_unknown_type_replace_reports_both_problems():
+    violations = check_plan(plan(rc("aws_vpc", ["delete", "create"], after={"tags_all": TAGS})))
+    assert len(violations) == 2
+    assert any("replace is not allowed" in v for v in violations)
+    assert any("NAME_RULES" in v for v in violations)
+
+
+def test_missing_project_tag_fails():
+    untagged = rc(
+        "aws_s3_bucket",
+        ["create"],
+        after={"bucket": "stockout-radar-x", "tags_all": {"ManagedBy": "terraform"}},
+    )
+    violations = check_plan(plan(untagged))
+    assert len(violations) == 1 and "Project" in violations[0]
+    wrong_manager = rc(
+        "aws_s3_bucket",
+        ["create"],
+        after={"bucket": "stockout-radar-x", "tags_all": {**TAGS, "ManagedBy": "hand"}},
+    )
+    assert len(check_plan(plan(wrong_manager))) == 1
+
+
+def test_oidc_provider_update_fails():
+    url = "https://token.actions.githubusercontent.com"
+    after = {"url": url, "tags_all": TAGS}
+    assert check_plan(plan(rc("aws_iam_openid_connect_provider", ["create"], after=after))) == []
+    update = rc("aws_iam_openid_connect_provider", ["update"], after=after, before=after)
+    assert len(check_plan(plan(update))) == 1
+    other = {"url": "https://evil.example.com", "tags_all": TAGS}
+    assert (
+        len(check_plan(plan(rc("aws_iam_openid_connect_provider", ["create"], after=other)))) == 1
+    )
+
+
+def test_databricks_names():
+    bad = [
+        rc("databricks_catalog", ["create"], after={"name": "qa_supply_chain"}),
+        rc("databricks_schema", ["create"], after={"name": "other_bronze"}),
+        rc("databricks_service_principal", ["create"], after={"display_name": "sp_other"}),
+    ]
+    for change in bad:
+        assert len(check_plan(plan(change))) == 1, change["type"]
+
+
+def test_unknown_child_attribute_passes_but_unknown_parent_fails():
+    child = rc("aws_iam_role_policy", ["create"], after={}, unknown={"role": True})
+    assert check_plan(plan(child)) == []
+    parent = rc("aws_s3_bucket", ["create"], after={"tags_all": TAGS}, unknown={"bucket": True})
+    violations = check_plan(plan(parent))
+    assert len(violations) == 1 and "unknown" in violations[0]
+
+
+def test_bucket_policy_follows_the_bucket_name():
+    policy = rc("aws_s3_bucket_policy", ["create"], after={}, unknown={"bucket": True})
+    assert check_plan(plan(policy)) == []
+    other = rc("aws_s3_bucket_policy", ["create"], after={"bucket": "other-project-data"})
+    assert len(check_plan(plan(other))) == 1
+
+
+def test_sns_arn_rules_search_for_the_prefix():
+    arn = "arn:aws:sns:eu-west-1:123:stockout-radar-alerts"
+    good = rc("aws_sns_topic_subscription", ["create"], after={"topic_arn": arn})
+    bad = rc("aws_sns_topic_subscription", ["create"], after={"topic_arn": "arn:aws:sns:x:1:other"})
+    assert check_plan(plan(good)) == []
+    assert len(check_plan(plan(bad))) == 1
+
+
+def test_data_sources_and_noops_skipped():
+    skipped = [
+        {**rc("aws_vpc", ["read"]), "mode": "data"},
+        rc("aws_s3_bucket", ["no-op"], after={"bucket": "other"}),
+        rc("aws_s3_bucket", ["read"], after={"bucket": "other"}),
+    ]
+    assert check_plan(plan(*skipped)) == []
+
+
+def test_main_exit_codes(tmp_path, capsys):
+    clean = tmp_path / "clean.json"
+    clean.write_text(json.dumps(plan(bucket())))
+    assert plan_guard.main([str(clean)]) == 0
+    assert "plan guard: OK (1 resources checked)" in capsys.readouterr().out
+
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps(plan(bucket(name="other-project-data"))))
+    assert plan_guard.main([str(bad)]) == 1
+    assert "aws_s3_bucket.this" in capsys.readouterr().out
+
+    allowed = tmp_path / "delete.json"
+    deletion = bucket(actions=["delete"], before={"bucket": "stockout-radar-x"})
+    allowed.write_text(json.dumps(plan(deletion)))
+    assert plan_guard.main([str(allowed), "--allow-delete", "aws_s3_bucket.this"]) == 0
+
+    malformed = tmp_path / "malformed.json"
+    malformed.write_text("{not json")
+    with pytest.raises(SystemExit) as exit_:
+        plan_guard.main([str(malformed)])
+    assert exit_.value.code == 2

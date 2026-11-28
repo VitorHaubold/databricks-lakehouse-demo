@@ -135,11 +135,16 @@ set -a; source .env; set +a
 ### 4. AWS
 
 1. Create an AWS account and enable MFA on the root user. Don't create root access keys.
-2. Create an admin identity for the CLI (IAM Identity Center user) and configure a profile:
+2. Create an admin identity for the CLI and log in:
+   - Enable IAM Identity Center.
+   - Add a user.
+   - Create a permission set from the `AdministratorAccess` policy.
+   - Assign the user and the permission set to your AWS account.
    ```bash
-   aws configure sso --profile stockout-radar
+   aws configure sso --profile stockout-radar --use-device-code
    aws sts get-caller-identity --profile stockout-radar
    ```
+   When the session expires, log in again with `aws sso login --profile stockout-radar --use-device-code`.
 3. Check whether the account already has a GitHub OIDC provider, and set `TF_VAR_create_github_oidc_provider` in `.env` to `false` if it does:
    ```bash
    aws iam list-open-id-connect-providers --profile stockout-radar
