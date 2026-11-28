@@ -8,6 +8,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "numpy>=1.26",
     "pandas>=2.1",
+    "requests>=2.31",
 ]
 
 [build-system]
@@ -68,6 +69,16 @@ name = "simulation is pure pandas"
 type = "forbidden"
 source_modules = ["stockout_radar.simulation"]
 forbidden_modules = ["stockout_radar.config", "pyspark", "requests"]
+
+[[tool.importlinter.contracts]]
+name = "ingest depends only on config"
+type = "forbidden"
+source_modules = ["stockout_radar.ingest"]
+forbidden_modules = [
+    "stockout_radar.simulation",
+    "pyspark",
+    "pandas",
+]
 
 [tool.deptry]
 # Test code may import dev tools; DEP004 would flag them otherwise.
