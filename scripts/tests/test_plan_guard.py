@@ -148,6 +148,8 @@ def test_data_sources_and_noops_skipped():
         {**rc("aws_vpc", ["read"]), "mode": "data"},
         rc("aws_s3_bucket", ["no-op"], after={"bucket": "other"}),
         rc("aws_s3_bucket", ["read"], after={"bucket": "other"}),
+        # `removed { lifecycle { destroy = false } }`: dropped from state, no API call.
+        rc("databricks_group", ["forget"], before={"display_name": "supply_chain_engineers"}),
     ]
     assert check_plan(plan(*skipped)) == []
 

@@ -1,16 +1,33 @@
-resource "databricks_group" "engineers" {
-  display_name = "supply_chain_engineers"
+# Groups are account groups, created by hand in the workspace UI (Settings > Identity and access >
+# Groups > Add group), with members added there too. Unity Catalog grants accept only account
+# groups, and on Free Edition Terraform can only create workspace-local ones (LIMITATIONS_LOG).
+# Everything below refers to the groups by name.
+locals {
+  engineers_group = "supply_chain_engineers"
+  analysts_group  = "supply_chain_analysts"
 }
 
-resource "databricks_group" "analysts" {
-  display_name = "supply_chain_analysts"
+# The first apply created workspace-local groups and a membership; they are deleted in the UI and
+# only dropped from state here (no API call).
+removed {
+  from = databricks_group.engineers
+  lifecycle {
+    destroy = false
+  }
 }
 
-data "databricks_current_user" "me" {}
+removed {
+  from = databricks_group.analysts
+  lifecycle {
+    destroy = false
+  }
+}
 
-resource "databricks_group_member" "me_engineer" {
-  group_id  = databricks_group.engineers.id
-  member_id = data.databricks_current_user.me.id
+removed {
+  from = databricks_group_member.me_engineer
+  lifecycle {
+    destroy = false
+  }
 }
 
 resource "databricks_service_principal" "staging" {

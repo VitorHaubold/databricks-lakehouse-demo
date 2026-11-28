@@ -97,7 +97,7 @@ Full rules in `docs/NAMING.md`.
 | Identity | Kind | Purpose |
 |---|---|---|
 | Vitor (workspace admin) | User, OAuth U2M via CLI profile | Runs Terraform and dev deploys locally |
-| `supply_chain_engineers` | Group | Engineers; Vitor is a member |
+| `supply_chain_engineers` | Account group (created in the workspace UI) | Engineers; Vitor is a member |
 | `supply_chain_analysts` | Group | Read-only consumers of gold |
 | `sp_stockout_radar_staging` | Service principal | CI deploys to staging; `run_as` of the staging job |
 | `sp_stockout_radar_prod` | Service principal | CI deploys to prod; `run_as` of the prod job; owns prod objects |
@@ -121,7 +121,7 @@ Stretch: a row filter on `fact_stockout_risk` so `supply_chain_analysts` see onl
 |---|---|---|---|
 | `infra/aws/bootstrap` | local (gitignored) | S3 state bucket `stockout-radar-tfstate-<account_id>` (versioning, public access block, SSE-S3) | Vitor, once |
 | `infra/aws/main` | S3 `aws/main.tfstate` | GitHub OIDC role `stockout-radar-github-actions` (state access only), US$1 budget + SNS email | Vitor |
-| `infra/databricks/platform` | S3 `databricks/platform.tfstate` | 3 catalogs (`prevent_destroy`), 2 groups, Vitor's group membership, 3 service principals and entitlements, warehouse settings (imported) and permissions | Vitor |
+| `infra/databricks/platform` | S3 `databricks/platform.tfstate` | 3 catalogs (created with SQL by `make catalogs`, then imported; `prevent_destroy`), 3 service principals and entitlements, warehouse settings (imported) and permissions | Vitor |
 | `infra/databricks/project` | S3 `databricks/project/<env>.tfstate` | The 5 project schemas, volumes, grants, row filter function | Vitor (`make tf-project ENV=…`); CI runs `plan` |
 | `infra/databricks/account` | none | Metastore, per-environment workspaces, catalog bindings, cluster policy | Never applied; `terraform validate` in CI |
 

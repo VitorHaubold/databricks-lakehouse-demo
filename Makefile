@@ -59,10 +59,11 @@ PLATFORM := infra/databricks/platform
 PROJECT := infra/databricks/project
 
 tf-check: ## terraform fmt -check and validate for every stack
+# A separate data dir keeps validation away from a stack's real (S3) backend, which needs credentials.
 	for d in $(TF_STACKS); do \
 		terraform -chdir=$$d fmt -check -recursive \
-		&& terraform -chdir=$$d init -backend=false -input=false >/dev/null \
-		&& terraform -chdir=$$d validate -no-color \
+		&& TF_DATA_DIR=.terraform/validate terraform -chdir=$$d init -backend=false -input=false >/dev/null \
+		&& TF_DATA_DIR=.terraform/validate terraform -chdir=$$d validate -no-color \
 		|| exit 1; \
 	done
 
@@ -92,6 +93,10 @@ tf-plan-aws: ## Plan the OIDC role and budget and run the plan guard (no apply)
 tf-aws: tf-plan-aws ## Apply the guarded aws/main plan (Vitor only)
 	terraform -chdir=$(AWS_MAIN) apply -input=false plan.out
 	@echo "Role ARN: $$(terraform -chdir=$(AWS_MAIN) output -raw role_arn) (add as GitHub secret AWS_ROLE_ARN in M8)"
+
+catalogs: ## Create the three catalogs with SQL, before tf-platform (Free Edition workaround; Vitor only)
+	$(MAKE) require-DATABRICKS_CONFIG_PROFILE require-DATABRICKS_WAREHOUSE_ID
+	uv run python scripts/create_catalogs.py
 
 tf-plan-platform: export TF_VAR_warehouse_id = $(DATABRICKS_WAREHOUSE_ID)
 tf-plan-platform: ## Plan catalogs, groups, service principals and the warehouse import, then the plan guard (no apply)

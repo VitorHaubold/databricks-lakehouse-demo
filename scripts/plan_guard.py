@@ -118,7 +118,7 @@ def check_plan(plan: dict, allow_delete: frozenset[str] = frozenset()) -> list[s
     """Return one message per violation, each starting with the resource address."""
     violations = []
     for rc in plan.get("resource_changes", []):
-        if rc.get("mode") == "data" or rc["change"]["actions"] in (["no-op"], ["read"]):
+        if rc.get("mode") == "data" or rc["change"]["actions"] in (["no-op"], ["read"], ["forget"]):
             continue
         violations += _check_change(rc, allow_delete)
     return violations

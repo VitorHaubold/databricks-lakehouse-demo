@@ -1,4 +1,13 @@
 # One catalog per environment, in the workspace's default storage (Free Edition has no storage root).
+# Free Edition: the catalogs API refuses to create a catalog on Default Storage ("Metastore storage
+# root URL does not exist"), but SQL can. `make catalogs` creates them with SQL once; these import
+# blocks adopt them, and Terraform manages them (comment, grants, prevent_destroy) from then on.
+import {
+  for_each = toset(["dev", "staging", "prod"])
+  to       = databricks_catalog.env[each.key]
+  id       = "${each.key}_supply_chain"
+}
+
 resource "databricks_catalog" "env" {
   for_each = toset(["dev", "staging", "prod"])
 
@@ -7,6 +16,9 @@ resource "databricks_catalog" "env" {
 
   lifecycle {
     prevent_destroy = true
+    # Set by Databricks for SQL-created catalogs on Default Storage: storage_root is the metastore's
+    # default location (a change would force a replace) and properties gains a "collation" key.
+    ignore_changes = [storage_root, properties]
   }
 }
 
@@ -17,17 +29,17 @@ locals {
   # or service principal application IDs.
   catalog_grants = {
     dev = [
-      { principal = databricks_group.engineers.display_name, privileges = ["ALL_PRIVILEGES"] },
+      { principal = local.engineers_group, privileges = ["ALL_PRIVILEGES"] },
     ]
     staging = [
-      { principal = databricks_group.engineers.display_name, privileges = local.engineer_read },
+      { principal = local.engineers_group, privileges = local.engineer_read },
       { principal = databricks_service_principal.staging.application_id, privileges = ["USE_CATALOG"] },
     ]
     prod = [
-      { principal = databricks_group.engineers.display_name, privileges = local.engineer_read },
+      { principal = local.engineers_group, privileges = local.engineer_read },
       { principal = databricks_service_principal.prod.application_id, privileges = ["USE_CATALOG"] },
       { principal = databricks_service_principal.app.application_id, privileges = ["USE_CATALOG"] },
-      { principal = databricks_group.analysts.display_name, privileges = ["USE_CATALOG"] },
+      { principal = local.analysts_group, privileges = ["USE_CATALOG"] },
     ]
   }
 }

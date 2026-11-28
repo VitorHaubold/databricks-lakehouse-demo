@@ -117,16 +117,18 @@ set -a; source .env; set +a
    ```bash
    databricks warehouses list -p stockout-radar
    ```
-5. Create the platform: catalogs, groups, service principals, warehouse permissions.
+5. Create the two account groups in the workspace UI: **Settings → Identity and access → Groups → Add group**, named `supply_chain_engineers` and `supply_chain_analysts`; add yourself to `supply_chain_engineers`. (Unity Catalog grants need account groups; Terraform can't create them on Free Edition.)
+6. Create the platform: catalogs, service principals, grants, warehouse permissions.
    ```bash
+   make catalogs        # Free Edition: catalogs are created with SQL, then Terraform adopts them
    make tf-platform
    ```
-6. Create the service principal OAuth secrets. They are written to `.env` (app) and to GitHub environment secrets (staging, prod), never printed.
+7. Create the service principal OAuth secrets. They are written to `.env` (app) and to GitHub environment secrets (staging, prod), never printed.
    ```bash
    make sp-secrets
    ```
    The secrets last 90 days. Each `make sp-secrets` run creates a new secret (the old ones expire), so run it again to rotate them. Until the GitHub repository exists, run `make sp-secrets TARGETS=env`.
-7. Create this project's schemas, volumes and grants in each environment:
+8. Create this project's schemas, volumes and grants in each environment:
    ```bash
    make tf-project ENV=dev
    make tf-project ENV=staging

@@ -1,0 +1,65 @@
+"""Create the three environment catalogs with SQL, so Terraform can adopt them.
+
+Free Edition's catalogs API can't create a catalog on Default Storage, but SQL can
+(docs/LIMITATIONS_LOG.md). Run through `make catalogs` before `make tf-platform`; the
+platform stack imports the catalogs and manages them from then on.
+"""
+
+import json
+import os
+import subprocess
+import sys
+from collections.abc import Callable, Sequence
+
+ENVIRONMENTS = ("dev", "staging", "prod")
+COMMENT = (
+    "Supply chain domain, {env} environment. "
+    "Shared by several repos; managed by infra/databricks/platform."
+)
+
+Runner = Callable[[list[str]], str]
+
+
+def _run_cli(argv: list[str]) -> str:
+    result = subprocess.run(argv, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        raise RuntimeError(f"{argv[0]} failed: {result.stderr.strip()}")
+    return result.stdout
+
+
+def statement(env: str) -> str:
+    """The SQL that creates one environment's catalog, if it doesn't exist yet."""
+    comment = COMMENT.format(env=env).replace("'", "''")
+    return f"CREATE CATALOG IF NOT EXISTS {env}_supply_chain COMMENT '{comment}'"
+
+
+def create_catalog(env: str, warehouse_id: str, run: Runner = _run_cli) -> str:
+    """Run the statement on the warehouse; return its final state."""
+    body = {"warehouse_id": warehouse_id, "statement": statement(env), "wait_timeout": "50s"}
+    output = run(
+        ["databricks", "api", "post", "/api/2.0/sql/statements", "--json", json.dumps(body)]
+    )
+    status = json.loads(output).get("status", {})
+    if status.get("state") != "SUCCEEDED":
+        error = status.get("error", {}).get("message", "no error message")
+        raise RuntimeError(f"{env}_supply_chain: {status.get('state')}: {error}")
+    return status["state"]
+
+
+def main(argv: Sequence[str] | None = None, *, run: Runner = _run_cli) -> int:
+    del argv  # no options; the warehouse comes from the environment the Makefile checks
+    warehouse_id = os.environ.get("DATABRICKS_WAREHOUSE_ID", "")
+    if not warehouse_id:
+        print("DATABRICKS_WAREHOUSE_ID is empty; load .env first", file=sys.stderr)
+        return 1
+    try:
+        for env in ENVIRONMENTS:
+            print(f"{env}_supply_chain: {create_catalog(env, warehouse_id, run)}")
+    except RuntimeError as error:
+        print(f"create_catalogs: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -26,7 +26,7 @@ resource "databricks_permissions" "warehouse" {
   sql_endpoint_id = databricks_sql_endpoint.starter.id
 
   access_control {
-    group_name       = databricks_group.engineers.display_name
+    group_name       = local.engineers_group
     permission_level = "CAN_MANAGE"
   }
 
