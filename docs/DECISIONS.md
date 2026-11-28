@@ -17,3 +17,14 @@ One row per decision about the stack, data schemas, naming, identities, dependen
 | 11 | 2026-11-28 | Real M5 sales (FOODS_3, 10 stores, top 150 items, 730 days) plus Open-Meteo weather; inventory and purchase orders simulated and labeled. | M5 has no inventory data; honest labeling. |
 | 12 | 2026-11-28 | Python 3.12, uv, ruff, import-linter, vulture, deptry, pytest; Node 24+ for the app. | Python version matches Databricks serverless; checks mirror the module rules in `AGENTS.md`. |
 | 13 | 2026-11-28 | Repo-local git identity uses the GitHub noreply address. | Keeps personal email out of public history. |
+| 14 | 2026-11-28 | The job runs `ingest_weather` after `silver_sales_daily`, not first. | Weather is fetched up to the latest loaded sales date, which exists only after silver sales load. |
+| 15 | 2026-11-28 | Weather windows are up to 366 days; one run loops until it catches up (at most 3 calls per city). | A 90-day window per run would need 9 runs to load 730 days. |
+| 16 | 2026-11-28 | `sp_stockout_radar_staging` and `sp_stockout_radar_prod` get CAN_USE on the warehouse. | Their jobs run as the SP, and the gold SQL tasks run on the warehouse. |
+| 17 | 2026-11-28 | `dq_checks` asserts gold row counts (rows at the latest as-of = series in silver); `deploy.yml` checks the run result. | No extra script; the same check protects every environment. |
+| 18 | 2026-11-28 | Table comments live in the DDL; Unity Catalog tags live in `sql/gold/99_tags.sql`, the last gold task. | `SET TAGS` works only on Databricks, so local Spark tests skip file 99. |
+| 19 | 2026-11-28 | `make teardown` destroys the three project stacks and `aws/main`; for the platform stack and the state bucket it prints manual steps. | Catalogs have `prevent_destroy` and other repos may share them. |
+| 20 | 2026-11-28 | `.env.example` sets `STOCKOUT_RADAR_ENV=prod`. | The app SP has grants only in prod, so `dev` would fail on the first query. |
+| 21 | 2026-11-28 | Bronze lands CSV columns as strings. | Bad values reach silver and quarantine instead of failing the stream; quarantine counts become testable. |
+| 22 | 2026-11-28 | The bundle finds the warehouse with a variable lookup by name ("Serverless Starter Warehouse"). | Dev deploys need no warehouse ID; CI takes the ID from a secret. |
+| 23 | 2026-11-28 | Failure emails go to the bundle variable `notification_email` (`TF_VAR_alert_email` locally, secret `ALERT_EMAIL` in CI). | In staging and prod the deployer is an SP with no mailbox, and the email must not be committed. |
+| 24 | 2026-11-28 | Implementation plan for M0–M9 lives in `docs/superpowers/plans/`. | Plans travel with the repo; same place as the orchestrator repo. |

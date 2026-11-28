@@ -162,7 +162,7 @@ set -a; source .env; set +a
 | `DATABRICKS_WAREHOUSE_ID` | `databricks warehouses list -p stockout-radar`, or SQL Warehouses → Connection details → last segment of the HTTP path |
 | `DATABRICKS_APP_CLIENT_ID` | Written by `make sp-secrets` (`sp_stockout_radar_app` application ID) |
 | `DATABRICKS_APP_CLIENT_SECRET` | Written by `make sp-secrets` |
-| `STOCKOUT_RADAR_ENV` | `dev`, `staging` or `prod`; the environment the app reads |
+| `STOCKOUT_RADAR_ENV` | `dev`, `staging` or `prod`; the environment the app reads. Default `prod`, because the app's service principal only has grants in prod |
 | `KAGGLE_API_TOKEN` | kaggle.com → Settings → API → Create new token |
 | `AWS_PROFILE` | Profile name from `aws configure sso` |
 | `AWS_REGION` | Your choice; default `us-east-1` |
@@ -178,6 +178,7 @@ GitHub secrets for CI (not in `.env`):
 | `DATABRICKS_HOST`, `DATABRICKS_WAREHOUSE_ID` | Repository | Same as `.env` |
 | `AWS_ROLE_ARN`, `TF_STATE_BUCKET`, `AWS_REGION` | Repository | Printed by `make tf-aws`; same as `.env` |
 | `DATABRICKS_CLIENT_ID`, `DATABRICKS_CLIENT_SECRET` | Environments `staging` and `prod` | Set by `make sp-secrets` |
+| `ALERT_EMAIL` | Repository | Same as `TF_VAR_alert_email` |
 
 ### 6. Load data and run the pipeline
 
@@ -235,7 +236,7 @@ Terraform `apply` is always run by a person, never by CI.
 | GitHub Actions | US$0 for public repos |
 
 ```bash
-make teardown      # project stacks, platform stack, AWS main stack; the state bucket is removed last, by hand
+make teardown      # project stacks (dev, staging, prod) and the AWS main stack; the shared platform stack and the state bucket are removed by hand with the printed steps
 ```
 
 ## Next steps

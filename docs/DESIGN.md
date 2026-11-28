@@ -107,8 +107,8 @@ Full rules in `docs/NAMING.md`.
 |---|---|---|---|
 | `supply_chain_engineers` | ALL PRIVILEGES on catalog | USE + SELECT; WRITE VOLUME on landing | USE + SELECT; WRITE VOLUME on landing |
 | `supply_chain_analysts` | none | none | USE CATALOG; USE SCHEMA + SELECT on `stockout_radar_gold` |
-| `sp_stockout_radar_staging` | none | USE CATALOG, CREATE/MODIFY on project schemas | none |
-| `sp_stockout_radar_prod` | none | none | USE CATALOG, CREATE/MODIFY on project schemas |
+| `sp_stockout_radar_staging` | none | USE CATALOG, CREATE/MODIFY on project schemas; CAN_USE on the warehouse | none |
+| `sp_stockout_radar_prod` | none | none | USE CATALOG, CREATE/MODIFY on project schemas; CAN_USE on the warehouse |
 | `sp_stockout_radar_app` | none | none | USE CATALOG; USE SCHEMA + SELECT on `stockout_radar_gold` and `stockout_radar_ops`; CAN_USE on the warehouse; CAN_MANAGE_RUN on the prod job |
 
 Whoever triggers a job, it runs as its `run_as` identity, so the app can start the pipeline but cannot write data.
@@ -144,7 +144,7 @@ Stretch: a row filter on `fact_stockout_risk` so `supply_chain_analysts` see onl
 
 - Daily `temperature_2m_max`, `temperature_2m_min`, `precipitation_sum`.
 - M5 has no store locations: CA → Los Angeles, TX → Houston, WI → Milwaukee (documented assumption).
-- Watermark per location in `stockout_radar_ops.ingest_watermarks`; each run fetches the next bounded window (for example 90 days) up to the latest loaded sales date; retries with backoff; deterministic file names make re-runs idempotent.
+- Watermark per location in `stockout_radar_ops.ingest_watermarks`; each run fetches windows of up to 366 days up to the latest loaded sales date, looping until it has caught up; retries with backoff; deterministic file names make re-runs idempotent.
 - An optional API key is read from a Databricks secret scope when present (how a paid API would plug in).
 
 ### Inventory simulation (job task; every row labeled `data_source = 'SIMULATED'`)
@@ -163,7 +163,7 @@ Landing (volumes):
 | `stockout_radar_landing.m5/sales_feed/week=n/` | Weekly feed files |
 | `stockout_radar_landing.m5/calendar/`, `.../sell_prices/` | Reference data |
 
-Bronze (all add `_ingest_ts`, `_source_file`, `_rescued_data`):
+Bronze (all add `_ingest_ts`, `_source_file`, `_rescued_data`; CSV columns land as strings, so bad values reach silver and quarantine):
 
 | Table | Columns |
 |---|---|
@@ -202,7 +202,7 @@ Gold (Kimball; facts clustered by `store_id, item_id`):
 
 Ops: `ingest_watermarks`, `quarantine` (run_id, source_table, rule_name, record_json, quarantined_ts), `dq_results`, `reconciliation`, `pipeline_runs`, volume `checkpoints`.
 
-Every table has a comment, column comments and tags (`layer`, `source`, `simulated`).
+Every table has a comment and column comments in its DDL. Tags (`layer`, `source`, `simulated`) are set in `sql/gold/99_tags.sql`.
 
 ### Forecast and risk
 
@@ -212,8 +212,8 @@ Every table has a comment, column comments and tags (`layer`, `source`, `simulat
 
 ## 8. Pipeline (Databricks Asset Bundle)
 
-- `databricks.yml` targets: `dev` (mode development, default), `staging` and `prod` (mode production, `run_as` the environment's service principal). Variables bind `catalog`, `warehouse_id` and `env`.
-- Job `stockout_radar_pipeline`, in order: `ingest_weather` → bronze streams → silver tasks (parallel) → `simulate_inventory` → `reconcile` → gold SQL tasks (dims → facts → forecast → risk → views) → `dq_checks` (`run_if: ALL_DONE`). Never more than 5 tasks at once.
+- `databricks.yml` targets: `dev` (mode development, default), `staging` and `prod` (mode production, `run_as` the environment's service principal). Variables bind `catalog`, `warehouse_id` and `env`; `warehouse_id` is found by a lookup of the warehouse name, and `notification_email` (`TF_VAR_alert_email` locally, the `ALERT_EMAIL` secret in CI) receives the failure email.
+- Job `stockout_radar_pipeline`, in order: `bronze_m5` → `silver_reference` → `silver_sales_daily` → { `ingest_weather` → `bronze_weather` → `silver_weather_daily`, `simulate_inventory`, `reconcile` } → gold SQL tasks (dims → facts → forecast → risk → views → tags) → `dq_checks` (`run_if: ALL_DONE`). Never more than 5 tasks at once.
 - Job parameters: `as_of_date` (default: latest loaded sales date). Task values pass row counts downstream.
 - `max_concurrent_runs: 1`, retries on ingestion and bronze, timeouts on every task, failure email notification, schedule paused.
 - Permissions in the bundle: `sp_stockout_radar_app` CAN_MANAGE_RUN on the prod job; `supply_chain_engineers` CAN_MANAGE in dev and CAN_VIEW elsewhere.
@@ -225,7 +225,7 @@ Triggers: the app (Jobs API `run-now` as `sp_stockout_radar_app`), CI (`databric
 
 - Rules declared as data per table (not-null keys, `units_sold >= 0`, known store and item, `sell_price > 0`, weather ranges). Failing rows go to `stockout_radar_ops.quarantine`; counts to `dq_results`.
 - Reconciliation: legacy rows × day columns = silver rows from the backfill; total units match. Results to `reconciliation`; a mismatch fails the run.
-- `pipeline_runs` gets one row per task (rows in/out, status, timings). `dq_checks` fails the run on a failed rule or stale gold.
+- `pipeline_runs` gets one row per task (rows in/out, status, timings). `dq_checks` also asserts gold row counts (rows at the latest as-of = series in silver) and fails the run on a failed rule, a wrong count or stale gold.
 - The app's status view also reads `system.lakeflow` job run history when available.
 
 ## 10. The app (`frontend/`)
@@ -245,7 +245,7 @@ Triggers: the app (Jobs API `run-now` as `sp_stockout_radar_app`), CI (`databric
 ## 11. CI/CD
 
 - `ci.yml` (PR and push): ruff, pytest (unit + local Spark on synthetic data), gitleaks full history, `terraform fmt -check` and `validate` for all stacks, `terraform plan` for `infra/databricks/project` (staging) through OIDC state access + plan guard, `databricks bundle validate`, frontend lint/typecheck/tests. Least `permissions`, actions pinned by SHA, concurrency groups, no secrets for fork PRs.
-- `deploy.yml` (push to `main`): deploy to staging as `sp_stockout_radar_staging`, run the job, assert gold row counts; then the `prod` GitHub environment (required reviewer) deploys to prod as `sp_stockout_radar_prod`.
+- `deploy.yml` (push to `main`): deploy to staging as `sp_stockout_radar_staging`, run the job and check its result (`dq_checks` asserts the gold row counts); then the `prod` GitHub environment (required reviewer) deploys to prod as `sp_stockout_radar_prod`.
 - On GitHub Free, environment reviewers need a public repo. While the repo is private, the prod job runs from `workflow_dispatch`.
 - Terraform `apply` is never run by CI.
 

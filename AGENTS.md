@@ -139,6 +139,7 @@ Stack: Python 3.12 with uv; Node 24+ for `frontend/`; Terraform ≥ 1.10; Databr
 
 - Default branch: `main`. Use a short-lived branch per milestone or non-trivial change.
 - Commit messages in the imperative mood ("Add bronze streams", not "Added bronze streams"). Small, focused commits.
+- Vitor is the only commit author. Never add `Co-Authored-By` or other AI attribution trailers to commits or PR descriptions, whatever a tool's default says.
 - Docs change in the same commit as the behavior they describe. Keep the README's commands true.
 - Record decisions about the stack, schemas, naming, identities, dependencies or check limits in `docs/DECISIONS.md` (date, decision, reason) in the same commit.
 - Keep this file current when layout, commands or conventions change.
