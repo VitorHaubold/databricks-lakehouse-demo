@@ -75,7 +75,13 @@ forbidden_modules = ["requests", "pandas", "pyspark", "numpy"]
 name = "simulation is pure pandas"
 type = "forbidden"
 source_modules = ["stockout_radar.simulation"]
-forbidden_modules = ["stockout_radar.config", "stockout_radar.quality", "pyspark", "requests"]
+forbidden_modules = [
+    "stockout_radar.config",
+    "stockout_radar.quality",
+    "stockout_radar.silver",
+    "pyspark",
+    "requests",
+]
 
 [[tool.importlinter.contracts]]
 name = "ingest depends only on config"
@@ -85,6 +91,7 @@ forbidden_modules = [
     "stockout_radar.simulation",
     "stockout_radar.bronze",
     "stockout_radar.quality",
+    "stockout_radar.silver",
     "pyspark",
     "pandas",
 ]
@@ -97,6 +104,7 @@ forbidden_modules = [
     "stockout_radar.ingest",
     "stockout_radar.simulation",
     "stockout_radar.quality",
+    "stockout_radar.silver",
     "pandas",
     "requests",
 ]
@@ -105,6 +113,19 @@ forbidden_modules = [
 name = "quality depends only on config"
 type = "forbidden"
 source_modules = ["stockout_radar.quality"]
+forbidden_modules = [
+    "stockout_radar.ingest",
+    "stockout_radar.bronze",
+    "stockout_radar.simulation",
+    "stockout_radar.silver",
+    "pandas",
+    "requests",
+]
+
+[[tool.importlinter.contracts]]
+name = "silver depends only on config and quality"
+type = "forbidden"
+source_modules = ["stockout_radar.silver"]
 forbidden_modules = [
     "stockout_radar.ingest",
     "stockout_radar.bronze",
@@ -121,6 +142,7 @@ source_modules = [
     "stockout_radar.ingest",
     "stockout_radar.bronze",
     "stockout_radar.quality",
+    "stockout_radar.silver",
     "stockout_radar.simulation",
 ]
 forbidden_modules = ["stockout_radar.tasks"]

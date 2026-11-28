@@ -64,7 +64,7 @@ The goal is a repo that stays small and readable as it grows. These rules apply 
 | `ingest` | Open-Meteo client: date windows, watermark logic, retries, response parsing | `config` | exists |
 | `bronze` | Auto Loader stream definitions per source | `config` | exists |
 | `quality` | Declarative rules, quarantine split, reconciliation | `config` | exists |
-| `silver` | Typing, unpivot, dedupe, MERGE into silver tables | `config`, `quality` | planned |
+| `silver` | Typing, unpivot, dedupe, MERGE into silver tables | `config`, `quality` | exists |
 | `simulation` | Inventory (s, S) simulation as a pure pandas function | Nothing | exists |
 | `tasks` | Job entry points; wires the modules | Any module's `__init__.py` | exists |
 

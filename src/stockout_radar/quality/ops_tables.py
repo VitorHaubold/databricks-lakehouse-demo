@@ -1,6 +1,5 @@
-from datetime import UTC, datetime
-
 from pyspark.sql import DataFrame, SparkSession
+from pyspark.sql import functions as F
 
 from stockout_radar.config import Names
 from stockout_radar.quality.reconcile import ReconResult
@@ -41,11 +40,10 @@ COMMENT 'Legacy versus lakehouse totals for the backfill; a mismatch fails the r
 """
 DQ_COLUMNS = (
     "run_id STRING, table_name STRING, rule_name STRING, rows_checked BIGINT, "
-    "rows_failed BIGINT, passed BOOLEAN, checked_ts TIMESTAMP"
+    "rows_failed BIGINT, passed BOOLEAN"
 )
 RECON_COLUMNS = (
-    "run_id STRING, check_name STRING, legacy_value BIGINT, lakehouse_value BIGINT, "
-    "matches BOOLEAN, checked_ts TIMESTAMP"
+    "run_id STRING, check_name STRING, legacy_value BIGINT, lakehouse_value BIGINT, matches BOOLEAN"
 )
 
 
@@ -63,6 +61,12 @@ def _append(df: DataFrame, table: str) -> None:
     df.write.format("delta").mode("append").saveAsTable(table)
 
 
+def _append_checked(spark: SparkSession, rows: list[tuple], columns: str, table: str) -> None:
+    """Append `rows` stamped with the Spark clock, so callers can filter on it with SQL."""
+    df = spark.createDataFrame(rows, columns).withColumn("checked_ts", F.current_timestamp())
+    _append(df, table)
+
+
 def record(
     spark: SparkSession,
     names: Names,
@@ -71,21 +75,17 @@ def record(
     run_id: str,
 ) -> None:
     """Append the quarantined rows to `ops.quarantine` and the rule results to `ops.dq_results`."""
-    now = datetime.now(UTC)
     _append(quarantined, names.table("ops", "quarantine"))
     rows = [
-        (run_id, r.table_name, r.rule_name, r.rows_checked, r.rows_failed, r.passed, now)
+        (run_id, r.table_name, r.rule_name, r.rows_checked, r.rows_failed, r.passed)
         for r in results
     ]
-    _append(spark.createDataFrame(rows, DQ_COLUMNS), names.table("ops", "dq_results"))
+    _append_checked(spark, rows, DQ_COLUMNS, names.table("ops", "dq_results"))
 
 
 def record_reconciliation(
     spark: SparkSession, names: Names, results: list[ReconResult], run_id: str
 ) -> None:
     """Append the reconciliation results to `ops.reconciliation`."""
-    now = datetime.now(UTC)
-    rows = [
-        (run_id, r.check_name, r.legacy_value, r.lakehouse_value, r.matches, now) for r in results
-    ]
-    _append(spark.createDataFrame(rows, RECON_COLUMNS), names.table("ops", "reconciliation"))
+    rows = [(run_id, r.check_name, r.legacy_value, r.lakehouse_value, r.matches) for r in results]
+    _append_checked(spark, rows, RECON_COLUMNS, names.table("ops", "reconciliation"))

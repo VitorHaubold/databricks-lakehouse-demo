@@ -36,18 +36,27 @@ def spark(tmp_path_factory):
     session.stop()
 
 
-@pytest.fixture(scope="session")
-def synthetic_root(tmp_path_factory) -> Path:
+def _synthetic(out: Path, *args: str) -> Path:
     """Synthetic landing files arranged as `<root>/m5/<subdir>` and `<root>/open_meteo/daily`."""
-    out = tmp_path_factory.mktemp("synthetic")
     script = REPO / "scripts" / "generate_synthetic.py"
-    subprocess.run([sys.executable, str(script), "--out-dir", str(out)], check=True)
+    subprocess.run([sys.executable, str(script), "--out-dir", str(out), *args], check=True)
     m5 = out / "m5"
     m5.mkdir()
     for folder in ("sales_wide", "calendar", "sell_prices"):
         shutil.move(out / "landing" / folder, m5 / folder)
     shutil.move(out / "feed", m5 / "sales_feed")
     return out
+
+
+@pytest.fixture(scope="session")
+def synthetic_root(tmp_path_factory) -> Path:
+    return _synthetic(tmp_path_factory.mktemp("synthetic"))
+
+
+@pytest.fixture(scope="session")
+def synthetic_bad_root(tmp_path_factory) -> Path:
+    """The same files with 5 invalid rows added to feed week 1 (`--bad-rows 5`)."""
+    return _synthetic(tmp_path_factory.mktemp("synthetic_bad"), "--bad-rows", "5")
 
 
 @pytest.fixture
