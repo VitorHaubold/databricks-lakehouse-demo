@@ -54,9 +54,21 @@ def synthetic_root(tmp_path_factory) -> Path:
 
 
 @pytest.fixture(scope="session")
-def synthetic_bad_root(tmp_path_factory) -> Path:
-    """The same files with 5 invalid rows added to feed week 1 (`--bad-rows 5`)."""
-    return _synthetic(tmp_path_factory.mktemp("synthetic_bad"), "--bad-rows", "5")
+def synthetic_with_bad_rows(tmp_path_factory):
+    """Factory: the synthetic files with `count` invalid rows added to feed week 1."""
+
+    def make(count: int) -> Path:
+        return _synthetic(
+            tmp_path_factory.mktemp(f"synthetic_bad_{count}"), "--bad-rows", str(count)
+        )
+
+    return make
+
+
+@pytest.fixture(scope="session")
+def synthetic_bad_root(synthetic_with_bad_rows) -> Path:
+    """The same files with 5 invalid rows added to feed week 1."""
+    return synthetic_with_bad_rows(5)
 
 
 @pytest.fixture
