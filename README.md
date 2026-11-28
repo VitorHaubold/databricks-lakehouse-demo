@@ -125,6 +125,7 @@ set -a; source .env; set +a
    ```bash
    make sp-secrets
    ```
+   The secrets last 90 days. Each `make sp-secrets` run creates a new secret (the old ones expire), so run it again to rotate them. Until the GitHub repository exists, run `make sp-secrets TARGETS=env`.
 7. Create this project's schemas, volumes and grants in each environment:
    ```bash
    make tf-project ENV=dev
@@ -183,7 +184,7 @@ GitHub secrets for CI (not in `.env`):
 |---|---|---|
 | `DATABRICKS_HOST`, `DATABRICKS_WAREHOUSE_ID` | Repository | Same as `.env` |
 | `AWS_ROLE_ARN`, `TF_STATE_BUCKET`, `AWS_REGION` | Repository | Printed by `make tf-aws`; same as `.env` |
-| `DATABRICKS_CLIENT_ID`, `DATABRICKS_CLIENT_SECRET` | Environments `staging` and `prod` | Set by `make sp-secrets` |
+| `DATABRICKS_CLIENT_ID`, `DATABRICKS_CLIENT_SECRET` | Environments `staging` and `prod` | Set by `make sp-secrets`; valid 90 days, rotate by running it again |
 | `ALERT_EMAIL` | Repository | Same as `TF_VAR_alert_email` |
 
 ### 6. Load data and run the pipeline

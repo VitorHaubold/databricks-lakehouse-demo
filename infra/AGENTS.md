@@ -1,7 +1,7 @@
 # infra
 
 ## Purpose
-Terraform stacks for AWS (`aws/bootstrap`, `aws/main`) and later Databricks. Each stack is a folder with its own state and lock file. DESIGN §6 lists what each stack manages and who applies it.
+Terraform stacks for AWS (`aws/bootstrap`, `aws/main`) and `databricks/platform`, `databricks/project` (one state per environment) and `databricks/account` (code only, never planned or applied). Each stack is a folder with its own state and lock file. DESIGN §6 lists what each stack manages and who applies it.
 
 ## Must not
 - Run `terraform apply`, `destroy`, `import` or any `terraform state` command. Agents run `fmt`, `validate` and `plan` only; Vitor applies.
@@ -13,7 +13,9 @@ Terraform stacks for AWS (`aws/bootstrap`, `aws/main`) and later Databricks. Eac
 - `make tf-check`: `fmt -check`, `init -backend=false` and `validate` for every stack.
 - `make tf-plan-bootstrap`: plan for `aws/bootstrap`, then `scripts/plan_guard.py`. Agents may run it.
 - `make tf-plan-aws`: the same for `aws/main` (needs `TF_STATE_BUCKET` and `TF_VAR_alert_email`).
-- `make tf-bootstrap`, `make tf-aws`: plan, guard, then apply. Vitor only.
+- `make tf-plan-platform`: plan for `databricks/platform` (needs `TF_STATE_BUCKET`, `DATABRICKS_CONFIG_PROFILE`, `DATABRICKS_WAREHOUSE_ID`). Agents may run it.
+- `make tf-plan-project ENV=dev|staging|prod`: plan for `databricks/project` (needs `TF_STATE_BUCKET`, `DATABRICKS_CONFIG_PROFILE`; the platform stack must be applied first). Agents may run it.
+- `make tf-bootstrap`, `make tf-aws`, `make tf-platform`, `make tf-project ENV=...`: plan, guard, then apply. Vitor only.
 
 ## Decisions
 | Date | Decision | Reason |

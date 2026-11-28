@@ -5,7 +5,7 @@ MAX_LINES := 300
 SOURCE_GLOBS := '*.py' '*.ts' '*.tsx' '*.sql' '*.tf'
 
 .DEFAULT_GOAL := help
-.PHONY: help setup data lint imports unused test test-spark check tf-check tf-plan-bootstrap tf-bootstrap tf-plan-aws tf-aws
+.PHONY: help setup data lint imports unused test test-spark check tf-check tf-plan-bootstrap tf-bootstrap tf-plan-aws tf-aws tf-plan-platform tf-platform tf-plan-project tf-project sp-secrets
 
 help: ## List the targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -52,9 +52,11 @@ test-spark: ## Local PySpark + Delta tests (exit 5, no tests collected, is OK un
 
 check: lint imports unused test ## Everything that runs in seconds; runs before every commit
 
-TF_STACKS := infra/aws/bootstrap infra/aws/main
+TF_STACKS := infra/aws/bootstrap infra/aws/main infra/databricks/platform infra/databricks/project infra/databricks/account
 BOOTSTRAP := infra/aws/bootstrap
 AWS_MAIN := infra/aws/main
+PLATFORM := infra/databricks/platform
+PROJECT := infra/databricks/project
 
 tf-check: ## terraform fmt -check and validate for every stack
 	for d in $(TF_STACKS); do \
@@ -90,3 +92,38 @@ tf-plan-aws: ## Plan the OIDC role and budget and run the plan guard (no apply)
 tf-aws: tf-plan-aws ## Apply the guarded aws/main plan (Vitor only)
 	terraform -chdir=$(AWS_MAIN) apply -input=false plan.out
 	@echo "Role ARN: $$(terraform -chdir=$(AWS_MAIN) output -raw role_arn) (add as GitHub secret AWS_ROLE_ARN in M8)"
+
+tf-plan-platform: export TF_VAR_warehouse_id = $(DATABRICKS_WAREHOUSE_ID)
+tf-plan-platform: ## Plan catalogs, groups, service principals and the warehouse import, then the plan guard (no apply)
+	$(MAKE) require-AWS_PROFILE require-AWS_REGION require-TF_STATE_BUCKET require-DATABRICKS_CONFIG_PROFILE require-DATABRICKS_WAREHOUSE_ID
+	terraform -chdir=$(PLATFORM) init -input=false -reconfigure \
+		-backend-config=bucket=$$TF_STATE_BUCKET -backend-config=region=$$AWS_REGION
+	$(call tf-plan,$(PLATFORM))
+
+tf-platform: export TF_VAR_warehouse_id = $(DATABRICKS_WAREHOUSE_ID)
+tf-platform: tf-plan-platform ## Apply the guarded platform plan (Vitor only)
+	terraform -chdir=$(PLATFORM) apply -input=false plan.out
+	terraform -chdir=$(PLATFORM) output service_principal_application_ids
+
+# Fails unless ENV is dev, staging or prod.
+require-env-value:
+	@case "$(ENV)" in dev|staging|prod) ;; *) echo "ENV must be dev, staging or prod (got '$(ENV)'). Example: make tf-plan-project ENV=dev" >&2; exit 1;; esac
+
+tf-plan-project: export TF_VAR_env = $(ENV)
+tf-plan-project: ## Plan schemas, volumes and grants for ENV=dev|staging|prod, then the plan guard (no apply)
+	$(MAKE) require-env-value ENV=$(ENV)
+	$(MAKE) require-AWS_PROFILE require-AWS_REGION require-TF_STATE_BUCKET require-DATABRICKS_CONFIG_PROFILE
+	terraform -chdir=$(PROJECT) init -input=false -reconfigure \
+		-backend-config=bucket=$$TF_STATE_BUCKET -backend-config=region=$$AWS_REGION \
+		-backend-config=key=databricks/project/$(ENV).tfstate
+	$(call tf-plan,$(PROJECT))
+
+tf-project: export TF_VAR_env = $(ENV)
+tf-project: tf-plan-project ## Apply the guarded project plan for ENV=... (Vitor only)
+	terraform -chdir=$(PROJECT) apply -input=false plan.out
+
+TARGETS ?= env,github
+
+sp-secrets: ## Create SP OAuth secrets into .env and GitHub (Vitor only)
+	$(MAKE) require-DATABRICKS_CONFIG_PROFILE $(if $(findstring github,$(TARGETS)),require-TF_VAR_github_repository)
+	uv run python scripts/sp_secrets.py --targets $(TARGETS)
