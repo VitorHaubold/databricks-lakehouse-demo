@@ -5,7 +5,10 @@ description = "Databricks lakehouse that shows which stores risk running out of 
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+    "numpy>=1.26",
+    "pandas>=2.1",
+]
 
 [build-system]
 requires = ["uv_build>=0.8,<1"]
@@ -58,6 +61,12 @@ name = "config reads nothing"
 type = "forbidden"
 source_modules = ["stockout_radar.config"]
 forbidden_modules = ["requests", "pandas", "pyspark", "numpy"]
+
+[[tool.importlinter.contracts]]
+name = "simulation is pure pandas"
+type = "forbidden"
+source_modules = ["stockout_radar.simulation"]
+forbidden_modules = ["stockout_radar.config", "pyspark", "requests"]
 
 [tool.deptry]
 # Test code may import dev tools; DEP004 would flag them otherwise.

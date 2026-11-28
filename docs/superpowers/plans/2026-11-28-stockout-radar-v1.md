@@ -249,7 +249,7 @@ def test_output_is_deterministic(m5_mini, tmp_path):          # main() twice →
 Algorithm (the spec fixes the policy; these are the decisions the implementer cannot make alone):
 - Seed = `zlib.crc32(f"{store_id}|{item_id}".encode())`; `rng = numpy.random.default_rng(seed)`.
 - Lead time `L` is drawn once per series: `rng.integers(lo, hi + 1)`.
-- On a day t: mean and std (population, `ddof=0`) of `units_sold` over the previous `window_days` days (expanding before day 28; mean 0 and std 0 on day 0). Then `S = ceil(mean·(7+L) + z·std·sqrt(7+L))` and `s = ceil(mean·L + z·std·sqrt(L))`.
+- On a day t: mean and std (population, `ddof=0`) of `units_sold` over the previous `window_days` days (expanding before day 28; mean 0 and std 0 on day 0). Then `s = ceil(mean·(7+L) + z·std·sqrt(7+L))` (the reorder point covers the review period plus the lead time) and `S = s + ceil(mean·7)`. (Changed in M1: the first version sized s for the lead time only and lost 19% of demand.)
 - Day 0 opening = `S` computed from day 0's first 7 days of sales (the warm start; documented as such).
 - Each day: `opening = previous closing`; `received` = qty of POs whose `actual_arrival_date == t`; `available = opening + received`; `sold = min(demand, available)`; `lost = demand − sold`; `closing = available − sold`.
 - On `review_weekday`: position = closing + open on-order qty. If position ≤ s, order `S − position` (only if > 0). `expected = t + L`. A delay draw `rng.random() < p` adds `rng.integers(3, 8)` days to `actual`. The rng is called in the same order every run, so a longer input keeps every earlier draw.
@@ -542,7 +542,7 @@ Task functions:
 - `silver_reference(ctx)`: calendar_days, items, stores, then item_prices_weekly (with `flag_known`), in that order.
 - `silver_sales_daily(ctx)`: wide, then feed, both with `flag_known`.
 - `silver_weather_daily(ctx)`
-- `simulate_inventory(ctx)`: `groupBy("store_id","item_id").applyInPandas(simulate_inventory, INVENTORY_SCHEMA)` and the same for POs; each is a full overwrite of `silver.sim_inventory_daily` and `silver.sim_purchase_orders`.
+- `simulate_inventory(ctx)`: fills missing days per series with `units_sold = 0` first (the pure function rejects date gaps; a quarantined sales row would leave one), then `groupBy("store_id","item_id").applyInPandas(simulate_inventory, INVENTORY_SCHEMA)` and the same for POs; each is a full overwrite of `silver.sim_inventory_daily` and `silver.sim_purchase_orders`.
 - `reconcile(ctx)`: writes `ops.reconciliation`; raises `RuntimeError` on a mismatch.
 
 Job DAG (A1; ≤ 5 tasks at once):
