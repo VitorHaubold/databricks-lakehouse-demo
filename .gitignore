@@ -1,0 +1,61 @@
+# Secrets and local config (only .env.example is committed)
+.env
+.env.*
+!.env.example
+.databrickscfg
+kaggle.json
+.kaggle/
+
+# Personal notes and design scratch (never public)
+prep/
+
+# Data and generated output (M5 data must never be committed)
+data/
+reports/
+*.zip
+*.parquet
+*.csv
+!tests/fixtures/**/*.csv
+!frontend/**/fixtures/**/*.csv
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+*.tfplan
+plan.out
+plan.json
+
+# Databricks bundle
+.databricks/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+spark-warehouse/
+metastore_db/
+derby.log
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
