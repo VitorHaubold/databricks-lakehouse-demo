@@ -1,0 +1,24 @@
+title = "stockout-radar gitleaks config"
+
+[extend]
+useDefault = true
+
+# Databricks personal access tokens and OAuth secrets
+[[rules]]
+id = "databricks-pat"
+description = "Databricks personal access token"
+regex = '''dapi[a-f0-9]{32}(-\d)?'''
+keywords = ["dapi"]
+
+[[rules]]
+id = "databricks-oauth-secret"
+description = "Databricks service principal OAuth secret"
+regex = '''dose[a-f0-9]{32}'''
+keywords = ["dose"]
+
+[allowlist]
+description = "Template files hold variable names only"
+paths = [
+  '''\.env\.example$''',
+  '''\.tfvars\.example$''',
+]
