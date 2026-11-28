@@ -137,8 +137,8 @@ Terraform, data and deploy targets arrive in M1–M4.
 
 ## Conventions
 
-- Default branch: `main`. Use a short-lived branch per milestone or non-trivial change.
-- Commit messages in the imperative mood ("Add bronze streams", not "Added bronze streams"). Small, focused commits.
+- Trunk-based: `main` is the only long-lived branch. `dev`, `staging` and `prod` are bundle targets and GitHub environments, never branches; CI promotes the same commit. Use a short-lived branch per milestone or change; after the first push, merge through a pull request with CI green.
+- Commit messages follow Conventional Commits: `type(scope): summary`, the summary in the imperative mood and lower case (`feat(bronze): add Auto Loader streams`). Types: `feat`, `fix`, `docs`, `test`, `refactor`, `build`, `ci`, `chore`. Scopes: a module (`config`, `ingest`, `bronze`, `quality`, `silver`, `simulation`, `tasks`) or an area (`sql`, `infra`, `scripts`, `bundle`, `app`, `ci`); omit the scope when a change spans areas. Small, focused commits.
 - Vitor is the only commit author. Never add `Co-Authored-By` or other AI attribution trailers to commits or PR descriptions, whatever a tool's default says.
 - Docs change in the same commit as the behavior they describe. Keep the README's commands true.
 - Record decisions about the stack, schemas, naming, identities, dependencies or check limits in `docs/DECISIONS.md` (date, decision, reason) in the same commit.

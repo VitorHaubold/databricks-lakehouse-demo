@@ -20,7 +20,7 @@
 - AWS: S3 (SSE-S3), IAM, Budgets and SNS only; every resource named `stockout-radar-*` and tagged `Project=stockout-radar`, `ManagedBy=terraform`, `Repo=<owner>/stockout-radar` through `default_tags`; reuse an existing GitHub OIDC provider with `create_github_oidc_provider = false`.
 - Secrets: never in git, Terraform state, logs or chat. Agents never read `.env`, `~/.aws/*`, `~/.databrickscfg` or `~/.kaggle/*`, and never print environment variables. SP secrets come only from `scripts/sp_secrets.py`.
 - Agents never run `terraform apply|destroy|import|state`, `make tf-bootstrap|tf-aws|tf-platform|tf-project|sp-secrets|teardown`, `git push`, or staging and prod deploys. They print the command for Vitor.
-- Commits: imperative mood, small, authored by Vitor only; no `Co-Authored-By` or AI attribution trailers. One branch per milestone (`m0-tooling`, `m1-data`, …). After Vitor's "ok", `git merge --ff-only` into local `main`.
+- Commits: Conventional Commits (`type(scope): summary`, see `AGENTS.md` Conventions), small, authored by Vitor only; no `Co-Authored-By` or AI attribution trailers. Trunk-based: `main` only; environments are bundle targets, not branches. One branch per milestone (`m0-tooling`, `m1-data`, …). After Vitor's "ok", `git merge --ff-only` into local `main`.
 - Docs change in the same commit as the behavior. Decisions (stack, schemas, naming, identities, dependencies, check limits) get a row in `docs/DECISIONS.md` in the same commit.
 - Docs quote only numbers measured in this repo; otherwise `<!-- measured in Mn -->` placeholders.
 - No workspace URL, account ID, ARN or email in committed files. `databricks.yml` has no `host`; the CLI profile or the environment provides it.
@@ -676,6 +676,17 @@ Scripts: `dev` (`next dev`), `build`, `start`, `lint` (`eslint .`), `typecheck` 
 ---
 
 ## M8 · CI/CD (branch `m8-cicd`)
+
+### Task 8.0: Rebuild the local history before the first push
+
+Approved 2026-11-28: one commit per logical area, Conventional Commits, done once, right before the first push.
+
+- [ ] **Step 1:** Polish first, as normal commits: README true end to end for a fresh clone (tools, Free Edition steps incl. `make catalogs` and the UI account groups, AWS Identity Center, `.env` table), `.gitignore` complete (`git status --ignored` shows only expected local files), no fix-up wording left in docs.
+- [ ] **Step 2:** Back up: `git branch pre-rewrite main`.
+- [ ] **Step 3:** Pick boundary commits, oldest first, one per logical area (the grouping lives in the handoff, not here). Each new commit reuses the **tree** of its boundary commit, which already passed `make check` and gitleaks when it was made: `git commit-tree <boundary>^{tree} -p <previous new> -m "<type(scope): summary>"`, with `GIT_AUTHOR_*`/`GIT_COMMITTER_*` set to Vitor's repo identity and the boundary's dates. Merge commits are used as boundaries where a side branch was merged, so the history becomes linear.
+- [ ] **Step 4:** Verify: `git diff pre-rewrite <new tip>` is empty; every new commit message matches Conventional Commits; `git log --format=%B | grep -ci co-authored` is 0; gitleaks over the new history is clean.
+- [ ] **Step 5:** Point `main` at the new tip (`git branch -f main <new tip>`), keep `pre-rewrite` until the push is verified, then delete it. Vitor pushes.
+
 
 ### Task 8.1: Full `ci.yml`
 
