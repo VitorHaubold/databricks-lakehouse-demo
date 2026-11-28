@@ -47,3 +47,16 @@ def test_task_failure_propagates(monkeypatch):
     assert len(recorded) == 1
     assert recorded[0][1] == "failing"
     assert recorded[0][4] == "failed"
+
+
+def test_pipeline_tasks_are_registered():
+    assert {
+        "ingest_weather",
+        "bronze_m5",
+        "silver_reference",
+        "silver_sales_daily",
+        "bronze_weather",
+        "silver_weather_daily",
+        "simulate_inventory",
+        "reconcile",
+    } <= set(TASKS)
