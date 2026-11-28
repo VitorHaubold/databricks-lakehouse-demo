@@ -156,5 +156,5 @@ deploy: ## Deploy the bundle to ENV=dev (staging and prod are deployed by CI)
 
 run: ## Run the pipeline job in ENV=dev
 	$(MAKE) require-env-value ENV=$(ENV)
-	$(MAKE) require-DATABRICKS_CONFIG_PROFILE
-	databricks bundle run -t $(ENV) stockout_radar_pipeline
+	$(MAKE) require-DATABRICKS_CONFIG_PROFILE require-TF_VAR_alert_email
+	databricks bundle run -t $(ENV) --var notification_email=$$TF_VAR_alert_email stockout_radar_pipeline
