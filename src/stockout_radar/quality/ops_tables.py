@@ -1,0 +1,91 @@
+from datetime import UTC, datetime
+
+from pyspark.sql import DataFrame, SparkSession
+
+from stockout_radar.config import Names
+from stockout_radar.quality.reconcile import ReconResult
+from stockout_radar.quality.rules import RuleResult
+
+CREATE_QUARANTINE = """
+CREATE TABLE IF NOT EXISTS {table} (
+    run_id STRING COMMENT 'Job run id of the run that quarantined the row',
+    source_table STRING COMMENT 'Silver table the row was meant for',
+    rule_name STRING COMMENT 'First rule the row failed',
+    record_json STRING COMMENT 'The rejected row as JSON, with the values as they arrived',
+    quarantined_ts TIMESTAMP COMMENT 'When the row was quarantined'
+) USING DELTA
+COMMENT 'Rows rejected by a data quality rule, kept so nothing is lost silently'
+"""
+CREATE_DQ_RESULTS = """
+CREATE TABLE IF NOT EXISTS {table} (
+    run_id STRING COMMENT 'Job run id',
+    table_name STRING COMMENT 'Silver table the rule was checked on',
+    rule_name STRING COMMENT 'Rule name from the rules declared in the quality module',
+    rows_checked BIGINT COMMENT 'Rows the rule was evaluated on',
+    rows_failed BIGINT COMMENT 'Rows that failed the rule, including rows another rule also failed',
+    passed BOOLEAN COMMENT 'TRUE when no row failed',
+    checked_ts TIMESTAMP COMMENT 'When the rule was checked'
+) USING DELTA
+COMMENT 'One row per rule per table per batch: how many rows were checked and how many failed'
+"""
+CREATE_RECONCILIATION = """
+CREATE TABLE IF NOT EXISTS {table} (
+    run_id STRING COMMENT 'Job run id',
+    check_name STRING COMMENT 'Reconciliation check, for example rows_x_day_columns',
+    legacy_value BIGINT COMMENT 'Value computed from the legacy backfill (bronze)',
+    lakehouse_value BIGINT COMMENT 'Value computed from the lakehouse (silver and quarantine)',
+    matches BOOLEAN COMMENT 'TRUE when both values are equal',
+    checked_ts TIMESTAMP COMMENT 'When the check ran'
+) USING DELTA
+COMMENT 'Legacy versus lakehouse totals for the backfill; a mismatch fails the run'
+"""
+DQ_COLUMNS = (
+    "run_id STRING, table_name STRING, rule_name STRING, rows_checked BIGINT, "
+    "rows_failed BIGINT, passed BOOLEAN, checked_ts TIMESTAMP"
+)
+RECON_COLUMNS = (
+    "run_id STRING, check_name STRING, legacy_value BIGINT, lakehouse_value BIGINT, "
+    "matches BOOLEAN, checked_ts TIMESTAMP"
+)
+
+
+def ensure_ops_tables(spark: SparkSession, names: Names) -> None:
+    """Create the quarantine, dq_results and reconciliation tables when missing."""
+    for table, ddl in (
+        ("quarantine", CREATE_QUARANTINE),
+        ("dq_results", CREATE_DQ_RESULTS),
+        ("reconciliation", CREATE_RECONCILIATION),
+    ):
+        spark.sql(ddl.format(table=names.table("ops", table)))
+
+
+def _append(df: DataFrame, table: str) -> None:
+    df.write.format("delta").mode("append").saveAsTable(table)
+
+
+def record(
+    spark: SparkSession,
+    names: Names,
+    quarantined: DataFrame,
+    results: list[RuleResult],
+    run_id: str,
+) -> None:
+    """Append the quarantined rows to `ops.quarantine` and the rule results to `ops.dq_results`."""
+    now = datetime.now(UTC)
+    _append(quarantined, names.table("ops", "quarantine"))
+    rows = [
+        (run_id, r.table_name, r.rule_name, r.rows_checked, r.rows_failed, r.passed, now)
+        for r in results
+    ]
+    _append(spark.createDataFrame(rows, DQ_COLUMNS), names.table("ops", "dq_results"))
+
+
+def record_reconciliation(
+    spark: SparkSession, names: Names, results: list[ReconResult], run_id: str
+) -> None:
+    """Append the reconciliation results to `ops.reconciliation`."""
+    now = datetime.now(UTC)
+    rows = [
+        (run_id, r.check_name, r.legacy_value, r.lakehouse_value, r.matches, now) for r in results
+    ]
+    _append(spark.createDataFrame(rows, RECON_COLUMNS), names.table("ops", "reconciliation"))
