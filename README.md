@@ -50,6 +50,7 @@ M5 has no inventory data, so inventory is simulated. The pipeline replays histor
 | Tool | Version | Used for |
 |---|---|---|
 | git | any recent | Source control |
+| make | any recent | Runs every project command (macOS: included with the Xcode command line tools) |
 | Python | 3.12 | Pipeline code (same version as Databricks serverless) |
 | uv | 0.13 or later | Python environments and packages |
 | Node.js + npm | 24 LTS or later | The app |
@@ -74,13 +75,13 @@ brew tap databricks/tap && brew install databricks
 uv python install 3.12
 ```
 
-Linux (bash, no root needed except for Java):
+Linux (bash, no root needed except for the apt-get line):
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
 curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash && nvm install --lts
 curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh | sh
-sudo apt-get install -y openjdk-17-jdk
+sudo apt-get install -y make libatomic1 openjdk-17-jdk   # libatomic1: Node needs it on minimal Ubuntu
 uv python install 3.12
 # Terraform: https://developer.hashicorp.com/terraform/install
 # AWS CLI v2: https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html

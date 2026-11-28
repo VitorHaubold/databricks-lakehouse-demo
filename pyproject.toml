@@ -1,0 +1,65 @@
+[project]
+name = "stockout-radar"
+version = "0.1.0"
+description = "Databricks lakehouse that shows which stores risk running out of an item next week."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[build-system]
+requires = ["uv_build>=0.8,<1"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "deptry>=0.25.1",
+    "import-linter>=2.17",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+    "vulture>=2.16",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+# Python only: ruff 0.17 would also reformat code blocks in Markdown docs.
+include = ["*.py", "*.pyi", "**/pyproject.toml"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "C90", "PL", "RUF"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-args = 6
+max-branches = 12
+max-statements = 50
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["PLR2004"]
+
+[tool.pytest.ini_options]
+testpaths = ["src", "scripts/tests", "tests"]
+addopts = "-q --import-mode=importlib"
+markers = ["spark: local PySpark + Delta tests"]
+
+[tool.vulture]
+min_confidence = 80
+paths = ["src"]
+
+[tool.importlinter]
+root_package = "stockout_radar"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "config reads nothing"
+type = "forbidden"
+source_modules = ["stockout_radar.config"]
+forbidden_modules = ["requests", "pandas", "pyspark", "numpy"]
+
+[tool.deptry]
+# Test code may import dev tools; DEP004 would flag them otherwise.
+extend_exclude = [".*/tests/.*"]
+per_rule_ignores = { DEP004 = ["pyspark", "delta_spark", "databricks"] }

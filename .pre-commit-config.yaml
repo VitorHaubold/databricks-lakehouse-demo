@@ -1,5 +1,5 @@
-# Installed by `make setup` (pre-commit install). The project checks (`make check`)
-# are added here in milestone M0, once the Makefile exists.
+# Installed by `make setup` (pre-commit install). Runs gitleaks, then the project
+# checks (`make check`), then general file hygiene.
 repos:
   - repo: local
     hooks:
@@ -8,6 +8,12 @@ repos:
         entry: gitleaks git --pre-commit --staged --redact --verbose
         language: system
         pass_filenames: false
+      - id: make-check
+        name: make check
+        entry: make check
+        language: system
+        pass_filenames: false
+        always_run: true
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:

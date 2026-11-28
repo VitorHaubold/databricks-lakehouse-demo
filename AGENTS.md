@@ -56,17 +56,17 @@ The goal is a repo that stays small and readable as it grows. These rules apply 
 - Before editing a module, read its `AGENTS.md`. Its rules add to this file; where they conflict, the module's file wins for that module.
 - To create a module, follow `docs/MODULE_TEMPLATE.md`.
 
-### Module map (planned; a row moves to "exists" in the session that creates its folder)
+### Module map (the Status column moves from `planned` to `exists` in the session that creates the folder)
 
-| Module | Purpose | Depends on |
-|---|---|---|
-| `config` | Settings and names: environment → catalog, schema and table names; reads nothing itself (values are passed in) | Nothing |
-| `ingest` | Open-Meteo client: date windows, watermark logic, retries, response parsing | `config` |
-| `bronze` | Auto Loader stream definitions per source | `config` |
-| `quality` | Declarative rules, quarantine split, reconciliation | `config` |
-| `silver` | Typing, unpivot, dedupe, MERGE into silver tables | `config`, `quality` |
-| `simulation` | Inventory (s, S) simulation as a pure pandas function | Nothing |
-| `tasks` | Job entry points; wires the modules | Any module's `__init__.py` |
+| Module | Purpose | Depends on | Status |
+|---|---|---|---|
+| `config` | Settings and names: environment → catalog, schema and table names; reads nothing itself (values are passed in) | Nothing | exists |
+| `ingest` | Open-Meteo client: date windows, watermark logic, retries, response parsing | `config` | planned |
+| `bronze` | Auto Loader stream definitions per source | `config` | planned |
+| `quality` | Declarative rules, quarantine split, reconciliation | `config` | planned |
+| `silver` | Typing, unpivot, dedupe, MERGE into silver tables | `config`, `quality` | planned |
+| `simulation` | Inventory (s, S) simulation as a pure pandas function | Nothing | planned |
+| `tasks` | Job entry points; wires the modules | Any module's `__init__.py` | planned |
 
 ### Keep the code simple
 
@@ -133,7 +133,7 @@ Stack: Python 3.12 with uv; Node 24+ for `frontend/`; Terraform ≥ 1.10; Databr
 | `make tf-check` | `terraform fmt -check` and `validate` for every stack |
 | `cd frontend && npm run check` | ESLint, `tsc --noEmit`, Vitest |
 
-(These targets are created in milestone M0; until then, only the gitleaks hook runs.)
+Terraform, data and deploy targets arrive in M1–M4.
 
 ## Conventions
 
