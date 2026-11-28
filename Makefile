@@ -5,7 +5,7 @@ MAX_LINES := 300
 SOURCE_GLOBS := '*.py' '*.ts' '*.tsx' '*.sql' '*.tf'
 
 .DEFAULT_GOAL := help
-.PHONY: help setup data lint imports unused test test-spark check tf-check tf-plan-bootstrap tf-bootstrap tf-plan-aws tf-aws tf-plan-platform tf-platform tf-plan-project tf-project sp-secrets deploy run
+.PHONY: help setup data lint imports unused test test-spark check tf-check tf-plan-bootstrap tf-bootstrap tf-plan-aws tf-aws tf-plan-platform tf-platform tf-plan-project tf-project sp-secrets catalogs upload replay deploy run
 
 help: ## List the targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -132,6 +132,21 @@ TARGETS ?= env,github
 sp-secrets: ## Create SP OAuth secrets into .env and GitHub (Vitor only)
 	$(MAKE) require-DATABRICKS_CONFIG_PROFILE $(if $(findstring github,$(TARGETS)),require-TF_VAR_github_repository)
 	uv run python scripts/sp_secrets.py --targets $(TARGETS)
+
+M5_LANDING = dbfs:/Volumes/$(ENV)_supply_chain/stockout_radar_landing/m5
+
+upload: ## Upload the M5 backfill, calendar and prices to ENV's landing volume
+	$(MAKE) require-env-value ENV=$(ENV)
+	$(MAKE) require-DATABRICKS_CONFIG_PROFILE
+	for part in sales_wide calendar sell_prices; do \
+		databricks fs cp -r --overwrite data/m5/landing/$$part $(M5_LANDING)/$$part || exit 1; \
+	done
+
+replay: ## Release one weekly sales file (WEEK=1..4) to ENV's landing volume
+	$(MAKE) require-env-value ENV=$(ENV)
+	$(MAKE) require-DATABRICKS_CONFIG_PROFILE
+	@case "$(WEEK)" in 1|2|3|4) ;; *) echo "WEEK must be 1, 2, 3 or 4 (got '$(WEEK)')" >&2; exit 1;; esac
+	databricks fs cp -r --overwrite "data/m5/feed/week=$(WEEK)" "$(M5_LANDING)/sales_feed/week=$(WEEK)"
 
 deploy: ## Deploy the bundle to ENV=dev (staging and prod are deployed by CI)
 	$(MAKE) require-env-value ENV=$(ENV)
