@@ -2,7 +2,7 @@
 
 How a data engineer takes a new source from "found an API" to "running in prod", in this repo and under its rules. Every step says where it happens, what you produce, and what checks it. Read [GOVERNANCE.md](GOVERNANCE.md) first for who can change what.
 
-> **Status: draft for M10.** Steps marked **(M10)** describe tooling that M10 adds: per-environment secret scopes, schema migrations, CODEOWNERS and the staging consumer check. Until then, follow the rest and ask Vitor about those steps.
+> **Status: draft for M10.** Steps marked **(M10)** describe what M10 adds: the `sources/`, `conformed/`, `datamarts/` layout, the `supply_chain_<env>` secret scopes, CODEOWNERS and the schema drift and consumer contract check. Until then, follow the rest and ask Vitor about those steps.
 
 ## The path at a glance
 
@@ -40,7 +40,7 @@ Anything that holds data or grants access is Terraform, in [infra/databricks/pro
 
 - **Landing volume** for the raw files: `stockout_radar_landing.<source_system>` ([NAMING.md](NAMING.md)). Add it to `volumes.tf`.
 - **Grants**: the project's schemas already grant the environment's service principal what the pipeline needs, so a new table in an existing schema needs no new grant. A new consumer (for example analysts reading a new gold table) does: add it to `grants.tf`.
-- **Secret scope (M10)**: one scope per environment, read by that environment's service principal. Terraform creates the scope and its access list, never the secret value. The value goes in through a script that reads it from `.env` ([scripts/sp_secrets.py](../scripts/sp_secrets.py) is the existing pattern).
+- **Secret scope (M10)**: `supply_chain_<env>`, one per environment, read by that environment's service principal. Terraform creates the scope and its access list, never the secret value. The value goes in through a script that reads it from `.env` ([scripts/sp_secrets.py](../scripts/sp_secrets.py) is the existing pattern).
 
 Open this as its own PR. CI runs `tf-plan` and the plan guard, and a platform admin (Vitor) applies dev, staging and prod with `make tf-project ENV=<env>` after the merge. The job PR in step 4 depends on it, so this one lands first.
 
@@ -57,7 +57,7 @@ Follow the layers and the module map in [AGENTS.md](../AGENTS.md). Each layer is
 
 Rules that make it pass review:
 - **Tables are created by the job's own code** (`CREATE TABLE IF NOT EXISTS` with column comments, or `ensure_*` functions), never by a one-off query, so a fresh environment builds itself on the first run.
-- **Changing an existing table's columns (M10):** add a numbered migration file instead of editing the `CREATE` and hoping. Today the only path is the RUNBOOK's "Drop a gold table after a column change".
+- **Changing an existing table's columns:** update the `CREATE` (the declared schema). Add columns through Delta schema evolution on write; for a breaking change, rebuild gold (it's derived) or follow the RUNBOOK for silver. Delta's `DESCRIBE HISTORY` records every change per table, and the drift check in `dq_checks` (M10) fails a run whose environment doesn't match the code.
 - **Names** follow [NAMING.md](NAMING.md). Simulated data is labeled. Every new table is tagged in `sql/gold/99_tags.sql` (`tests/sql/test_tag_coverage.py` fails otherwise).
 - **Catalogs are never hard-coded**: `config.Names` in Python, `:catalog` in SQL, a `catalog` widget in notebooks.
 - **Heavy payloads**: read incrementally (Auto Loader, watermarks), merge by key, cluster big tables (`CLUSTER BY`). Never `collect()` or `toPandas()` on unbounded data.
@@ -95,7 +95,7 @@ The merge runs `deploy.yml`: it deploys staging as `sp_stockout_radar_staging` a
 Then check what consumers see before you ask for a release:
 - The `vw_*` views kept their columns: the app and analysts read only those.
 - `ops.dq_results`, `ops.quarantine` and `ops.reconciliation` in `staging_supply_chain` look as expected.
-- **(M10)** the consumer check: the app's queries against staging.
+- **(M10)** the consumer contract check in `dq_checks` asserts the columns of the views the app reads.
 
 If staging fails, fix it with a new PR. Staging is never edited by hand.
 
