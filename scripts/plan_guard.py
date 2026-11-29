@@ -26,6 +26,7 @@ class Rule:
 
 _BUCKET = "^stockout-radar-"
 _TOPIC_ARN = ":stockout-radar-"
+_SCOPE = "^supply_chain_(dev|staging|prod)$"
 NAME_RULES: dict[str, Rule] = {
     "aws_s3_bucket": Rule("bucket", _BUCKET),
     "aws_s3_bucket_versioning": Rule("bucket", _BUCKET),
@@ -44,13 +45,10 @@ NAME_RULES: dict[str, Rule] = {
     "aws_sns_topic_subscription": Rule("topic_arn", _TOPIC_ARN, search=True),
     "aws_budgets_budget": Rule("name", "^stockout-radar-"),
     "databricks_catalog": Rule("name", "^(dev|staging|prod)_supply_chain$"),
-    # The stockout_radar_ schemas are legacy until M10 Task 10.2 (DECISIONS #60).
-    "databricks_schema": Rule(
-        "name",
-        "^(landing|bronze|silver|conformed|stockout_risk|ops"
-        "|stockout_radar_(landing|bronze|silver|gold|ops))$",
-    ),
-    "databricks_volume": Rule("schema_name", "^(landing|ops|stockout_radar_(landing|ops))$"),
+    "databricks_schema": Rule("name", "^(landing|bronze|silver|conformed|stockout_risk|ops)$"),
+    "databricks_volume": Rule("schema_name", "^(landing|ops)$"),
+    "databricks_secret_scope": Rule("name", _SCOPE),
+    "databricks_secret_acl": Rule("scope", _SCOPE),
     "databricks_group": Rule("display_name", "^supply_chain_(engineers|analysts)$"),
     "databricks_service_principal": Rule("display_name", "^sp_stockout_radar_(staging|prod|app)$"),
     "databricks_sql_endpoint": Rule("name", "^Serverless Starter Warehouse$"),

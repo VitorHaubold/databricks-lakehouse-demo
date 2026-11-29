@@ -125,7 +125,7 @@ Stretch: a row filter on `fact_stockout_risk` so `supply_chain_analysts` see onl
 | `infra/aws/bootstrap` | local (gitignored) | S3 state bucket `stockout-radar-tfstate-<account_id>` (versioning, public access block, SSE-S3) | Vitor, once |
 | `infra/aws/main` | S3 `aws/main.tfstate` | GitHub OIDC role `stockout-radar-github-actions` (state access only), US$1 budget + SNS email | Vitor |
 | `infra/databricks/platform` | S3 `databricks/platform.tfstate` | 3 catalogs (created with SQL by `make catalogs`, then imported; `prevent_destroy`), 3 service principals and entitlements, warehouse settings (imported) and permissions | Vitor |
-| `infra/databricks/project` | S3 `databricks/project/<env>.tfstate` | The 6 project schemas (`landing`, `bronze`, `silver`, `conformed`, `stockout_risk`, `ops`), volumes, grants; until Task 10.2 also the legacy `stockout_radar_<layer>` schemas | Vitor (`make tf-project ENV=…`); CI runs `plan` |
+| `infra/databricks/project` | S3 `databricks/project/<env>.tfstate` | The 6 project schemas (`landing`, `bronze`, `silver`, `conformed`, `stockout_risk`, `ops`), volumes, grants | Vitor (`make tf-project ENV=…`); CI runs `plan` |
 | `infra/databricks/account` | none | Metastore, per-environment workspaces, catalog bindings, cluster policy | Never applied; `terraform validate` in CI |
 
 - S3 backend with `use_lockfile = true` (Terraform ≥ 1.10), no DynamoDB.

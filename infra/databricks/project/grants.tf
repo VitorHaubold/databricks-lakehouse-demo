@@ -40,13 +40,6 @@ locals {
     for name in keys(local.schemas) : name => concat(local.pipeline_grant, lookup(local.consumers, name, []))
   }
 
-  # Legacy schemas keep their pre-M10 grants: gold had what stockout_risk has now.
-  legacy_grants = local.is_dev ? {} : {
-    for layer in local.legacy_layers : layer => concat(
-      local.pipeline_grant,
-      lookup(local.consumers, layer == "gold" ? "stockout_risk" : layer, []),
-    )
-  }
 }
 
 # databricks_grants is authoritative per schema: it removes any grant not listed here.
@@ -54,21 +47,6 @@ resource "databricks_grants" "this" {
   for_each = local.schema_grants
 
   schema = "${local.catalog}.${databricks_schema.this[each.key].name}"
-
-  dynamic "grant" {
-    for_each = each.value
-    content {
-      principal  = grant.value.principal
-      privileges = grant.value.privileges
-    }
-  }
-}
-
-# Legacy (DECISIONS #60).
-resource "databricks_grants" "schema" {
-  for_each = local.legacy_grants
-
-  schema = "${local.catalog}.${databricks_schema.layer[each.key].name}"
 
   dynamic "grant" {
     for_each = each.value

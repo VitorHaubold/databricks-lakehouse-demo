@@ -2,7 +2,7 @@
 
 How a data engineer takes a new source from "found an API" to "running in prod", in this repo and under its rules. Every step says where it happens, what you produce, and what checks it. Read [GOVERNANCE.md](GOVERNANCE.md) first for who can change what.
 
-> **Status: draft for M10.** The `sources/`, `conformed/`, `datamarts/` layout is done. Steps marked **(M10)** describe what M10 still adds: the `supply_chain_<env>` secret scopes and the schema drift and consumer contract check. Until then, follow the rest and ask Vitor about those steps.
+> **Status: draft for M10.** The `sources/`, `conformed/`, `datamarts/` layout is done. Steps marked **(M10)** describe what M10 still adds: reading the API key in a task, and the schema drift and consumer contract check. Until then, follow the rest and ask Vitor about those steps.
 
 ## The path at a glance
 
@@ -40,7 +40,7 @@ Anything that holds data or grants access is Terraform, in [infra/databricks/pro
 
 - **Landing volume** for the raw files: `landing.<source_system>` ([NAMING.md](NAMING.md)). Add it to `volumes.tf`.
 - **Grants**: the project's schemas already grant the environment's service principal what the pipeline needs, so a new table in an existing schema needs no new grant. A new schema (a new datamart) or a new consumer does: add it to `schemas.tf` and `grants.tf`.
-- **Secret scope (M10)**: `supply_chain_<env>`, one per environment, read by that environment's service principal. Terraform creates the scope and its access list, never the secret value. The value goes in through a script that reads it from `.env` ([scripts/sp_secrets.py](../scripts/sp_secrets.py) is the existing pattern).
+- **API key**: the domain already has one secret scope per environment, `supply_chain_<env>` ([infra/databricks/platform/secrets.tf](../infra/databricks/platform/secrets.tf)), readable by the identity its jobs run as (engineers in dev, the service principal in staging and prod). A new key needs no Terraform: add it to `SECRETS` in [scripts/put_secrets.py](../scripts/put_secrets.py) (environment variable → key, named `<source_system>_<name>`, for example `fred_api_key`), to `.env.example` and the README's variable table; the platform admin puts the value in `.env` and runs `make source-secrets`.
 
 Open this as its own PR. CI runs `tf-plan` and the plan guard, and a platform admin (Vitor) applies dev, staging and prod with `make tf-project ENV=<env>` after the merge. The job PR in step 4 depends on it, so this one lands first.
 

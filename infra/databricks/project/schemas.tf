@@ -10,13 +10,6 @@ locals {
     ops           = { layer = "ops", comment = "Pipeline bookkeeping: watermarks, quarantine, quality results, reconciliation, runs" }
   }
 
-  legacy_comments = {
-    landing = "Raw files as received (volumes only)"
-    bronze  = "Append-only copies of the landed files"
-    silver  = "Cleaned, typed, one row per business key"
-    gold    = "Kimball star schema and consumer views"
-    ops     = "Pipeline bookkeeping: watermarks, quarantine, quality results, reconciliation, runs"
-  }
 }
 
 resource "databricks_schema" "this" {
@@ -27,18 +20,5 @@ resource "databricks_schema" "this" {
   comment      = each.value.comment
   properties = {
     layer = each.value.layer
-  }
-}
-
-# Legacy: the pre-M10 schemas, still read by the job on main until the restructure is released.
-resource "databricks_schema" "layer" {
-  for_each = toset(local.legacy_layers)
-
-  catalog_name = local.catalog
-  name         = "stockout_radar_${each.key}"
-  comment      = local.legacy_comments[each.key]
-  properties = {
-    project = "stockout_radar"
-    layer   = each.key
   }
 }

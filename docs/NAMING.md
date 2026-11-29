@@ -7,8 +7,8 @@ The layout is Kimball's bus architecture on a medallion lakehouse: every source 
 integration layers (`landing`, `bronze`, `silver`), conformed dimensions are built once in
 `conformed`, and each datamart has its own gold schema.
 
-> **Until M10 Task 10.2:** the pre-M10 schemas `stockout_radar_<layer>` still exist next to these
-> ([DECISIONS #60](DECISIONS.md)); new code uses only the names below.
+> The pre-M10 schemas `stockout_radar_<layer>` are no longer managed by Terraform and are dropped
+> once ([DECISIONS #65](DECISIONS.md), RUNBOOK "Drop the pre-M10 schemas").
 
 ## Unity Catalog
 
@@ -20,6 +20,8 @@ integration layers (`landing`, `bronze`, `silver`), conformed dimensions are bui
 | Conformed schema | `conformed` | `conformed.dim_store` | Dimensions built once and shared by every datamart |
 | Datamart schema | `<mart>`, the gold layer of one datamart | `stockout_risk` | Grants can stop at a datamart; the catalog already names the domain |
 | Volume | `<source_system>` inside the landing schema | `landing.open_meteo` | Files grouped by the system they came from |
+| Secret scope | `<domain>_<env>` | `supply_chain_prod` | One per domain and environment, like the catalogs; readable by the identity its jobs run as |
+| Secret key | `<source_system>_<name>` | `fred_api_key` | The scope already names the environment |
 | Bronze table | `<source>_<entity>` | `m5_sell_prices` | Bronze mirrors the source |
 | Silver table | `<entity>[_<grain>]`; `sim_` prefix if simulated | `sales_daily`, `sim_purchase_orders` | Source-agnostic; simulated data is impossible to miss |
 | Gold table | `dim_<entity>`, `fact_<process>[_<grain>]` | `fact_stockout_risk` | Kimball conventions |

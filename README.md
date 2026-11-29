@@ -248,7 +248,7 @@ What the runs measured in this repo (dev from a laptop with `make run`; staging 
 
 <!-- measured: prod job duration -->
 
-In dev, compared with the old `stockout_radar_<layer>` schemas (still there until M10 Task 10.2), the new ones hold the same row count in every bronze, silver, dimension and daily fact table, and the risk view has the same 1,500 rows with the same `risk_level` and `top_reason` (floating-point noise of at most 1.1e-13 units in `forecast_units_7d`). Tables that keep history (ops tables, per-as-of-day snapshots, bronze weather files) have fewer rows because the new schemas hold one run.
+In dev, compared with the old `stockout_radar_<layer>` schemas (since dropped), the new ones hold the same row count in every bronze, silver, dimension and daily fact table, and the risk view has the same 1,500 rows with the same `risk_level` and `top_reason` (floating-point noise of at most 1.1e-13 units in `forecast_units_7d`). Tables that keep history (ops tables, per-as-of-day snapshots, bronze weather files) have fewer rows because the new schemas hold one run.
 
 A green run means `dq_checks` passed: no quality rule failed and the datamart's row counts are right.
 
@@ -353,6 +353,7 @@ Defined in `.env` (copied from `.env.example`, never committed).
 | `DATABRICKS_APP_CLIENT_SECRET` | Written by `make sp-secrets` |
 | `STOCKOUT_RADAR_ENV` | `dev`, `staging` or `prod`; the environment the app reads. Default `prod`, because the app's service principal only has grants in prod |
 | `KAGGLE_API_TOKEN` | kaggle.com, Settings, API, Create new token |
+| `FRED_API_KEY` | fredaccount.stlouisfed.org, API Keys, Request API Key; `make source-secrets` copies it into the `supply_chain_<env>` secret scopes |
 | `AWS_PROFILE` | Profile name from `aws configure sso` (default `stockout-radar`) |
 | `AWS_REGION` | Your choice; default `us-east-1` |
 | `TF_STATE_BUCKET` | Printed by `make tf-bootstrap` |

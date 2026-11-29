@@ -51,6 +51,18 @@ Defined in [infra/databricks/platform/catalogs.tf](../infra/databricks/platform/
 
 Both resources are `databricks_grants`, which is **authoritative**: Terraform owns the complete list. A grant added by hand in the UI appears as drift in the next `make tf-plan-project ENV=prod` and is removed by the next apply ([RUNBOOK.md](RUNBOOK.md), "Terraform drift demo").
 
+## Secrets
+
+Source API keys live in one Databricks secret scope per environment, defined in [infra/databricks/platform/secrets.tf](../infra/databricks/platform/secrets.tf):
+
+| Scope | Who can read | Who can write |
+|---|---|---|
+| `supply_chain_dev` | Engineers (dev jobs run as the engineer) | Workspace admins |
+| `supply_chain_staging` | `sp_stockout_radar_staging` | Workspace admins |
+| `supply_chain_prod` | `sp_stockout_radar_prod` | Workspace admins |
+
+Terraform creates the scopes and their readers, never a value, so no key reaches Terraform state. `make source-secrets` ([scripts/put_secrets.py](../scripts/put_secrets.py)) writes the values from `.env`, on stdin. A job reads a key at run time with `dbutils.secrets.get`; Databricks redacts secret values in notebook and job output. Never put a key in code, a notebook, a job parameter or a log line.
+
 ## Jobs and the code they run
 
 Defined in [databricks.yml](../databricks.yml), [resources/stockout_radar_pipeline.job.yml](../resources/stockout_radar_pipeline.job.yml) and the `job.yml` next to each source, `conformed` and datamart.

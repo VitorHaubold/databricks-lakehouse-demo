@@ -39,7 +39,7 @@ def test_clean_create_passes():
         rc("aws_sns_topic", ["create"], after={"name": "stockout-radar-alerts", "tags_all": TAGS}),
         rc("aws_budgets_budget", ["create"], after={"name": "stockout-radar-monthly"}),
         rc("databricks_catalog", ["create"], after={"name": "dev_supply_chain"}),
-        rc("databricks_schema", ["create"], after={"name": "stockout_radar_bronze"}),
+        rc("databricks_schema", ["create"], after={"name": "bronze"}),
         rc(
             "databricks_service_principal",
             ["create"],
@@ -115,11 +115,27 @@ def test_databricks_names():
         rc("databricks_catalog", ["create"], after={"name": "qa_supply_chain"}),
         rc("databricks_schema", ["create"], after={"name": "other_bronze"}),
         rc("databricks_schema", ["create"], after={"name": "gold"}),
+        rc("databricks_schema", ["create"], after={"name": "stockout_radar_gold"}),
+        rc("databricks_secret_scope", ["create"], after={"name": "stockout_radar_prod"}),
+        rc("databricks_secret_acl", ["create"], after={"scope": "supply_chain_qa"}),
         rc("databricks_volume", ["create"], after={"schema_name": "silver"}),
         rc("databricks_service_principal", ["create"], after={"display_name": "sp_other"}),
     ]
     for change in bad:
         assert len(check_plan(plan(change))) == 1, change["change"]["after"]
+
+
+def test_secret_scopes_and_acls_pass():
+    changes = [
+        rc("databricks_secret_scope", ["create"], after={"name": "supply_chain_prod"}),
+        rc("databricks_secret_acl", ["create"], after={"scope": "supply_chain_dev"}),
+    ]
+    assert check_plan(plan(*changes)) == []
+
+
+def test_a_secret_value_is_never_planned():
+    secret = rc("databricks_secret", ["create"], after={"key": "fred_api_key"})
+    assert len(check_plan(plan(secret))) == 1
 
 
 def test_m10_schemas_pass():
