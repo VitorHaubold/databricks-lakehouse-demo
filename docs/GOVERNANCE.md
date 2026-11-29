@@ -1,0 +1,99 @@
+# Governance
+
+Who can change what in each environment, what enforces it, and how to check it yourself. Three catalogs share one Databricks workspace (Free Edition has one), so the line between environments is drawn by Unity Catalog grants, service principal identities and CI, all defined in this repo.
+
+## The rule in one picture
+
+```mermaid
+flowchart LR
+  eng["Engineers<br/>supply_chain_engineers"]
+  subgraph gh["GitHub"]
+    pr["Pull request<br/>7 CI checks"] -->|if green| main["Merge to main"] -->|same commit| disp["Dispatch target=prod<br/>prod environment"]
+  end
+  subgraph ws["Databricks workspace"]
+    dev[("dev_supply_chain<br/>sandbox")]
+    stg[("staging_supply_chain<br/>prod-like gate")]
+    prd[("prod_supply_chain<br/>locked")]
+  end
+  eng -->|own bundle copy, edits in the UI| dev
+  eng -->|open PR| pr
+  main -->|"CI as sp_stockout_radar_staging: deploy + full run"| stg
+  disp -->|"CI as sp_stockout_radar_prod: deploy"| prd
+  ana["Analysts<br/>supply_chain_analysts"] -->|SELECT gold| prd
+  app["Stockout Radar app<br/>sp_stockout_radar_app"] -->|"SELECT gold, ops; run the job"| prd
+```
+
+People change dev directly. Staging and prod change only through a merged pull request, deployed by CI as each environment's service principal. Hand edits belong in dev: staging is only a useful test while it matches what prod will run.
+
+## Identities
+
+| Identity | Kind | Used by | Can write |
+|---|---|---|---|
+| `supply_chain_engineers` | Account group | Engineers | dev |
+| `supply_chain_analysts` | Account group | Analysts | nothing |
+| `sp_stockout_radar_staging` | Service principal | CI staging deploy, `run_as` of the staging job | staging |
+| `sp_stockout_radar_prod` | Service principal | CI prod deploy, `run_as` of the prod job; owns prod objects | prod |
+| `sp_stockout_radar_app` | Service principal | The Next.js app (OAuth M2M) | nothing; may run the prod job |
+
+Grants go to groups and service principals, never to individual users ([NAMING.md](NAMING.md)). Service principal secrets are created by `scripts/sp_secrets.py`, never by Terraform, so they never reach Terraform state.
+
+## Data permissions
+
+Defined in [infra/databricks/platform/catalogs.tf](../infra/databricks/platform/catalogs.tf) (catalog level) and [infra/databricks/project/grants.tf](../infra/databricks/project/grants.tf) (schema level, one state per environment).
+
+| Who | dev_supply_chain | staging_supply_chain | prod_supply_chain |
+|---|---|---|---|
+| Engineers | `ALL_PRIVILEGES` | read; read/write the landing volumes | read; read/write the landing volumes |
+| Analysts | none | none | `SELECT` on gold |
+| App | none | none | `SELECT` on gold and ops |
+| Staging SP | none | create, modify and read every project schema | none |
+| Prod SP | none | none | create, modify and read every project schema |
+
+Both resources are `databricks_grants`, which is **authoritative**: Terraform owns the complete list. A grant added by hand in the UI appears as drift in the next `make tf-plan-project ENV=prod` and is removed by the next apply ([RUNBOOK.md](RUNBOOK.md), "Terraform drift demo").
+
+## Jobs and the code they run
+
+Defined in [databricks.yml](../databricks.yml) and [resources/stockout_radar_pipeline.job.yml](../resources/stockout_radar_pipeline.job.yml).
+
+| | dev | staging | prod |
+|---|---|---|---|
+| Bundle mode | `development`: one prefixed copy per engineer | `production` | `production` |
+| Runs as | the engineer | `sp_stockout_radar_staging` | `sp_stockout_radar_prod` |
+| Deployed to | `/Workspace/Users/<engineer>/.bundle/…` | `/Workspace/Users/<staging SP>/.bundle/…` | `/Workspace/Users/<prod SP>/.bundle/…` |
+| Engineers on the job | `CAN_MANAGE` | `CAN_VIEW` | `CAN_VIEW` |
+| Others | none | none | app: `CAN_MANAGE_RUN` |
+
+The job reads its SQL files and notebooks from the deployment folder at run time, and installs the wheel from there. So whoever can write that folder controls what the job runs, with the job's identity. That is why staging and prod deploy into each service principal's own folder, which only that principal and workspace admins can open. The bundle uploads only `sql/` and `notebooks/`.
+
+## Promotion
+
+[.github/workflows/deploy.yml](../.github/workflows/deploy.yml):
+
+1. A merge to `main` deploys staging and runs the whole job. The step passes only when the run ends `SUCCESS`. `bundle run` alone also accepts `SUCCESS_WITH_FAILURES`, where a task failed but the last checks passed.
+2. Prod is a manual `workflow_dispatch` of the same commit, through the `prod` GitHub environment, after staging passes again.
+3. CI reaches AWS through GitHub OIDC (no stored keys) and Databricks with each environment's service principal, stored as that GitHub environment's secrets.
+
+## Check it yourself
+
+| Question | Command |
+|---|---|
+| Who has what on a catalog or schema? | `SHOW GRANTS ON CATALOG prod_supply_chain;` and `SHOW GRANTS ON SCHEMA prod_supply_chain.stockout_radar_gold;` in the SQL editor |
+| Has anyone changed grants by hand? | `make tf-plan-project ENV=prod` (should say No changes) |
+| Who can change what the prod job runs? | `databricks jobs get <job id>` shows each task's file path; `databricks permissions get directories <object id of that folder>` lists who can write it |
+| Who can edit or run the prod job? | `databricks permissions get jobs <job id>` |
+| Did the last prod run succeed fully? | `databricks jobs list-runs --job-id <job id> --limit 1` and check `result_state` is `SUCCESS` |
+
+## Found and fixed
+
+| Date | Finding | Evidence | Fix |
+|---|---|---|---|
+| 2026-11-29 | Any workspace user could change what the prod job runs. | Staging and prod deployed to `/Workspace/Shared/.bundle/…`. `databricks permissions get directories` showed `users: CAN_MANAGE (inherited)` on the prod folder and on each SQL file; the prod job's SQL tasks read those files (`source: WORKSPACE`). Inherited folder permissions can't be narrowed, so the bundle's `CAN_VIEW` for engineers couldn't help. | Deploy into the `run_as` service principal's folder ([DECISIONS #57](DECISIONS.md)). |
+| 2026-11-29 | The staging gate promoted a run in which a task had failed. | Staging run 192679143852157 ended `SUCCESS_WITH_FAILURES` (`gold_comments` failed); `bundle run` exited 0 and the workflow was green. | The deploy step requires the run's `result_state` to be `SUCCESS`. |
+
+## Known limits
+
+- **Workspace admins bypass all of this.** Vitor is a workspace admin and owns the three catalogs (created with SQL, [DECISIONS #46](DECISIONS.md)). In a company, catalog ownership would belong to a platform group and admin rights would be kept for emergencies.
+- **One workspace.** Free Edition has no account console, so the three catalogs can't be bound to separate workspaces. [infra/databricks/account](../infra/databricks/account) holds that setup as code: one workspace per environment, the prod catalog bound read-only into dev, and a cluster policy. CI validates it; nobody applies it.
+- **The staging SP sees only its own grants.** Unity Catalog shows a principal only the grants on objects it owns or manages, so CI's `tf-plan` (run as the staging SP) reports a change to the landing schema's engineer grant that a plan run by an admin doesn't show.
+- **Analysts have no sandbox and no row filter.** The per-state row filter was cut ([DESIGN.md](DESIGN.md), cut order).
+- **No group sync from an identity provider.** The groups were created in the workspace UI ([DECISIONS #47](DECISIONS.md)). In a company they would be synced from the identity provider to both Databricks and GitHub teams.

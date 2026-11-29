@@ -349,6 +349,7 @@ Defined in `.env` (copied from `.env.example`, never committed).
 - `docs/DECISIONS.md`: decision log
 - `docs/LIMITATIONS_LOG.md`: Databricks Free Edition limits found and their workarounds
 - `docs/RUNBOOK.md`: run, replay, debug, triage, rotate secrets, tear down
+- `docs/GOVERNANCE.md`: who can change what in each environment, how it is enforced and how to check it
 
 ## Cost and teardown
 
