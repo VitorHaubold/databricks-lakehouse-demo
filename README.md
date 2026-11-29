@@ -1,5 +1,7 @@
 # Stockout Radar
 
+[![CI](https://github.com/VitorHaubold/stockout-radar/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/VitorHaubold/stockout-radar/actions/workflows/ci.yml?query=branch%3Amain)
+
 Which stores risk running out of an item next week, and why?
 
 Stockout Radar answers that question with a Databricks lakehouse built entirely as code. Real Walmart M5 sales and real historical weather flow from an API and legacy files through bronze, silver and gold Delta tables into a Kimball star schema. A local Next.js app reads the gold layer through a service principal, shows data quality checks and pipeline status, and can trigger the pipeline.
@@ -217,16 +219,17 @@ make run ENV=dev             # run again to ingest it
 
 `databricks bundle run` can keep waiting after the job has ended. Watch the run in the workspace (**Jobs & Pipelines**, the job `[dev <your user>] stockout_radar_pipeline`), or check it from another shell with `databricks jobs get-run <run-id> -p stockout-radar` (the run ID is in the URL that `make run` prints). Stop the waiting command once the run shows a final state.
 
-What the first dev runs measured in this repo:
+What the first runs measured in this repo (dev from a laptop with `make run`; staging from `deploy.yml` in CI):
 
-| Measurement | Dev |
-|---|---|
-| Job tasks, at most 5 in parallel | 20 |
-| Job duration (serverless, Free Edition) | about 6 minutes |
-| Bronze to silver reconciliation (backfill sales rows) | 1,053,000 rows on both sides, 0 quarantined |
-| Series per as-of date in `fact_stockout_risk` (10 stores x 150 items) | 1,500 |
-| `make check` | about 3 seconds, 84 tests |
-| Staging and prod job duration | <!-- measured in M8 --> |
+| Measurement | Dev | Staging |
+|---|---|---|
+| Job tasks, at most 5 in parallel | 20 | 20 |
+| Job run | green, about 6 minutes (serverless, Free Edition) | green <!-- measured: staging job duration --> |
+| Bronze to silver reconciliation (backfill sales rows) | 1,053,000 rows on both sides, 0 quarantined | 1,053,000 = 1,053,000 rows and 7,619,424 = 7,619,424 units, 0 quarantined |
+| Series per as-of date in `fact_stockout_risk` (10 stores x 150 items) | 1,500 | 1,500 |
+| `make check` | about 3 seconds, 84 tests | n/a |
+
+<!-- measured: prod job duration -->
 
 Each run ends with the `dq_checks` task, which fails the run if a quality rule failed or the gold row counts are wrong. A green run means those checks passed.
 
@@ -313,6 +316,8 @@ Secrets and variables the workflows read:
 | Pull request and push to `main` | `ci.yml` | Jobs `python` (`make check`), `spark` (local Spark tests), `gitleaks`, `terraform` (fmt and validate, all stacks), `tf-plan` (staging project plan and plan guard, same-repo runs only), `bundle` (validate for staging, same-repo runs only), `frontend` (lint, typecheck, tests) |
 | Push to `main`, or manual run with `target=staging` | `deploy.yml` | Deploy the bundle to **staging**, run the job, check gold row counts |
 | Manual run with `target=prod` | `deploy.yml` | Deploy to staging first, then deploy the bundle to **prod** (no job run). On GitHub Free, required reviewers on the `prod` environment need a public repository; add one when you make the repository public |
+
+On GitHub, a CI run measured about 8 minutes in total: the `spark` job took about 8 minutes (467 s), the longest job, and `python` about 1 minute.
 
 Terraform `apply` is always run by a person, never by CI.
 
