@@ -7,11 +7,24 @@ How to run, inspect and fix the pipeline. Load `.env` into the shell first (`set
 | Where | How |
 |---|---|
 | Dev | `make run ENV=dev` (deploy first with `make deploy ENV=dev` after a code change) |
-| Staging | CI: a push to `main` runs `deploy.yml`, which deploys staging and runs the job. Manual: `gh workflow run deploy.yml -f target=staging` |
-| Prod | CI: `gh workflow run deploy.yml -f target=prod` deploys staging, then the bundle to prod, without running the job. Start the job with the app (below) or from the Jobs page |
+| Staging | CI: a push to `main` runs `deploy.yml`, which deploys staging and runs the job. Manual: `gh workflow run deploy.yml` |
+| Prod | Release by tag (below): `release.yml` deploys the bundle to prod without running the job. Start the job with the app (below) or from the Jobs page |
 | The app | **Run pipeline** on the status page starts the prod job as `sp_stockout_radar_app` |
 
 `make deploy` and `make run` work for `ENV=dev` only. A green run means `dq_checks` passed (quality rules, gold row counts, fresh gold).
+
+## Release to prod and roll back
+
+1. Merge the pull request. `deploy.yml` deploys staging and runs the job; it is green only when the run ended `SUCCESS`.
+2. Check staging if the change needs a look (the staging job's run, the quality tables in `staging_supply_chain`).
+3. Tag the commit that staging validated and push the tag:
+   ```bash
+   git fetch origin && git tag v0.3.0 origin/main && git push origin v0.3.0
+   ```
+   `release.yml` refuses a tag whose commit is not on `main` or has no successful `deploy.yml` run, then deploys exactly that commit to prod. Once the repository is public, the `prod` environment's required reviewer approves it in the Actions run first.
+4. Start the prod job (the app's **Run pipeline**, or the Jobs page).
+
+To roll back, deploy an older tag: `gh workflow run release.yml -f tag=v0.2.0`, then run the job. Data written by the newer version stays; re-run the affected tasks after the rollback if it changed table contents.
 
 ## Replay a week
 

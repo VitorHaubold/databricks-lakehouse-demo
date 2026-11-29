@@ -1,0 +1,89 @@
+name: release
+
+# Prod gets only a commit that staging already validated: push a v* tag on it (git tag v0.3.0 <sha>
+# && git push origin v0.3.0). To roll back, run this workflow by hand with an older tag.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to deploy to prod (an older tag rolls back)
+        required: true
+
+permissions:
+  contents: read
+  actions: read  # verify reads deploy.yml's run history
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.check.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0  # all of main and the tags
+      # deploy.yml succeeds only when the staging run ended SUCCESS, so one successful deploy.yml
+      # run for the commit means staging validated exactly this code.
+      - name: Check the tag is on main and passed staging
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          sha=$(git rev-parse "refs/tags/$TAG^{commit}")
+          if ! git merge-base --is-ancestor "$sha" origin/main; then
+            echo "::error::$TAG ($sha) is not on main"
+            exit 1
+          fi
+          passed=$(gh api \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/runs?head_sha=$sha&status=success" \
+            --jq '.total_count')
+          if [ "$passed" -eq 0 ]; then
+            echo "::error::staging has not passed for $TAG ($sha): merge it and let deploy.yml finish"
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "$TAG is $sha; staging passed in $passed deploy.yml run(s)"
+
+  # The prod environment holds the prod service principal's secrets and, once the repository is
+  # public, a required reviewer: the job then waits for an approval before it deploys.
+  prod:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: prod
+    env:
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+      ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+      APP_APPLICATION_ID: ${{ vars.APP_APPLICATION_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - uses: databricks/setup-cli@2da6132749245fbffb3c10d57cec219de3669967 # v1.26.0
+        with:
+          version: 1.28.0  # the CLI version verified locally
+      # Deploy only: prod data changes at the next prod run (the app's Run pipeline or the Jobs page).
+      - name: Deploy the bundle
+        run: >
+          databricks bundle deploy -t prod
+          --var run_as_application_id="$DATABRICKS_CLIENT_ID"
+          --var app_application_id="$APP_APPLICATION_ID"
+          --var notification_email="$ALERT_EMAIL"
