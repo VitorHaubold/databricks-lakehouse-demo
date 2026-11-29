@@ -240,9 +240,9 @@ What the runs measured in this repo (dev from a laptop with `make run`; staging 
 
 | Measurement | Dev | Staging |
 |---|---|---|
-| Job run, a fresh build of the new schemas from the landing files (serverless, Free Edition) | `SUCCESS` in 610 s (run 41224010332532); the single job before the split took about 350 to 375 s | <measured after the staging run> |
-| Task runs and rule results under the orchestrator's run id | 9 task runs, 15 rule results | <measured after the staging run> |
-| Bronze to silver reconciliation (backfill sales rows) | 1,053,000 = 1,053,000 rows and 7,619,424 = 7,619,424 units | 1,053,000 = 1,053,000 rows and 7,619,424 = 7,619,424 units, 0 quarantined (before the split) |
+| Job run, a fresh build of the new schemas from the landing files (serverless, Free Edition) | `SUCCESS` in 610 s (run 41224010332532); the single job before the split took about 350 to 375 s | `SUCCESS` in 596 s (run 671028694098723); every data table has the same row count as the legacy staging schemas |
+| Task runs and rule results under the orchestrator's run id | 9 task runs, 15 rule results | 9 task runs, 15 rule results |
+| Bronze to silver reconciliation (backfill sales rows) | 1,053,000 = 1,053,000 rows and 7,619,424 = 7,619,424 units | 1,053,000 = 1,053,000 rows and 7,619,424 = 7,619,424 units, 0 quarantined |
 | Series per as-of date in `fact_stockout_risk` (10 stores x 150 items) | 1,500 | 1,500 |
 | `make check` | about 3 seconds, 84 tests | n/a |
 
