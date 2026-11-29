@@ -12,7 +12,10 @@ The gold layer as SQL files, run by the job's SQL tasks on a serverless SQL ware
 - Missing days count as 0 units: a series without a `sales_daily` row on a day of a window sold 0 that day (as in the simulation's gap fill). Means divide by the window length (28, 56, 8 per weekday), and the residual std runs over a `sequence` date grid times the series, left-joined to sales.
 - `fact_stockout_risk.on_hand_units` is 0 when the simulation has no row for the series on the as-of day, so `p_stockout` is never NULL.
 - `vw_stockout_risk_latest` is `CREATE OR REPLACE VIEW name (cols with COMMENT) COMMENT '...' AS SELECT ...` and shows only `max(as_of_date_key)` of `fact_stockout_risk`.
-- Every table, view and column has a `COMMENT`.
+- Every table, view and column has a `COMMENT`. Gold DDL carries its own comments. `98_comments.sql` comments the five bronze tables (created by streams, so they have no DDL) with `COMMENT ON TABLE` and `ALTER TABLE ... ALTER COLUMN ... COMMENT`; the 702 day columns of `m5_sales_wide` are described in its table comment, not one by one. Silver and ops tables have comments in their DDL.
+- `99_tags.sql` sets the Unity Catalog tags `layer` (bronze, silver, gold, ops), `source` (m5, open_meteo, simulation, pipeline) and `simulated` (`true` for `sim_*`, `fact_inventory_daily`, `fact_stockout_risk` and `vw_stockout_risk_latest`) on every project table and the view with `ALTER TABLE|VIEW <schema>.<name> SET TAGS (...)`. A new table needs a line there.
+- `98` and `99` are Databricks only: local Spark can't run `SET TAGS`, so they run in the job (tasks `gold_comments`, then `gold_tags`, after every task that creates a table) and are not in the local gold tests.
+- `sql/analysis/*.sql` are example queries on gold with two-part names (`stockout_radar_gold.<table>`) and no parameters. They are not part of the job.
 - `dim_date.date_key = CAST(date_format(calendar_date, 'yyyyMMdd') AS INT)`; `event_name = event_name_1`, `event_type = event_type_1`; `day_of_week = dayofweek(calendar_date)` (1 = Sunday); `is_weekend` for Saturday and Sunday.
 - `fact_sales_daily.revenue = units_sold * sell_price` (NULL when the week has no price).
 - `fact_inventory_daily` and `fact_stockout_risk` carry `data_source`.
@@ -24,7 +27,7 @@ The gold layer as SQL files, run by the job's SQL tasks on a serverless SQL ware
 - Use a table or column without a `COMMENT`.
 
 ## Tests
-`tests/spark/test_gold.py` (dims and base facts) and `tests/spark/test_gold_risk.py` (forecast, risk, view; expected values from the formulas in Python) run the files on local Spark with hand-made silver rows. Local Spark does not bind named parameters (`UNBOUND_SQL_PARAMETER`, and `IDENTIFIER` rejects a concatenated parameter as not constant), so the `run_gold_sql` fixture in `tests/spark/conftest.py` replaces `USE IDENTIFIER(:catalog || '.stockout_radar_gold')` and `:as_of_date` in the text; the files keep the parameters. Run it with `make test-spark`.
+`tests/spark/test_gold.py` (dims and base facts) and `tests/spark/test_gold_risk.py` (forecast, risk, view; expected values from the formulas in Python) run the files on local Spark with hand-made silver rows. Local Spark does not bind named parameters (`UNBOUND_SQL_PARAMETER`, and `IDENTIFIER` rejects a concatenated parameter as not constant), so the `run_gold_sql` fixture in `tests/spark/conftest.py` replaces `USE IDENTIFIER(:catalog || '.stockout_radar_gold')` and `:as_of_date` in the text; the files keep the parameters. `tests/spark/test_gold_analysis.py` runs each `sql/analysis` query on the gold files built from hand-made rows and checks that it returns rows. `tests/sql/test_tag_coverage.py` (no Spark) checks that every table the gold files create, every bronze source, every silver table and both `sim_` tables appear in a `SET TAGS` statement of `99_tags.sql`. Run the Spark tests with `make test-spark`.
 
 ## Decisions
 | Date | Decision | Reason |

@@ -59,4 +59,5 @@ def test_pipeline_tasks_are_registered():
         "silver_weather_daily",
         "simulate_inventory",
         "reconcile",
+        "dq_checks",
     } <= set(TASKS)

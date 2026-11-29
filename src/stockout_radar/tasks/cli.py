@@ -9,7 +9,7 @@ from stockout_radar.config import ENVIRONMENTS, Names, catalog_for
 from stockout_radar.tasks.bronze_tasks import bronze_m5, bronze_weather
 from stockout_radar.tasks.context import TaskContext
 from stockout_radar.tasks.ingest_tasks import ingest_weather
-from stockout_radar.tasks.quality_tasks import reconcile
+from stockout_radar.tasks.quality_tasks import dq_checks, reconcile
 from stockout_radar.tasks.runs import record_run, was_recorded
 from stockout_radar.tasks.silver_tasks import (
     silver_reference,
@@ -29,6 +29,7 @@ TASKS: dict[str, Callable[[TaskContext], int]] = {
     "silver_weather_daily": silver_weather_daily,
     "simulate_inventory": simulate_inventory,
     "reconcile": reconcile,
+    "dq_checks": dq_checks,
 }
 
 

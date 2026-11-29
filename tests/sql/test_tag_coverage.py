@@ -1,0 +1,34 @@
+"""Every table the project creates is tagged in sql/gold/99_tags.sql.
+
+98 and 99 run on Databricks only (local Spark has no `SET TAGS`), so this checks the text.
+"""
+
+import re
+from pathlib import Path
+
+from stockout_radar.bronze.sources import SOURCES
+from stockout_radar.silver import KEYS
+
+GOLD_SQL = Path(__file__).resolve().parents[2] / "sql" / "gold"
+CREATED = re.compile(
+    r"CREATE\s+(?:TABLE\s+IF\s+NOT\s+EXISTS|OR\s+REPLACE\s+VIEW)\s+(\w+)", re.IGNORECASE
+)
+TAGGED = re.compile(
+    r"ALTER\s+(?:TABLE|VIEW)\s+\w+\.(\w+)\s+SET\s+TAGS\s*\(([^)]*)\)", re.IGNORECASE
+)
+
+
+def _tagged() -> dict[str, str]:
+    return {m[1]: m[2] for m in TAGGED.finditer((GOLD_SQL / "99_tags.sql").read_text())}
+
+
+def test_every_project_table_and_view_is_tagged():
+    gold = {m[1] for f in GOLD_SQL.glob("0*.sql") for m in CREATED.finditer(f.read_text())}
+    expected = gold | set(SOURCES) | set(KEYS) | {"sim_inventory_daily", "sim_purchase_orders"}
+
+    assert expected - set(_tagged()) == set()
+
+
+def test_each_tagged_table_has_the_three_tags():
+    for table, tags in _tagged().items():
+        assert {"layer", "source", "simulated"} == set(re.findall(r"'(\w+)'\s*=", tags)), table

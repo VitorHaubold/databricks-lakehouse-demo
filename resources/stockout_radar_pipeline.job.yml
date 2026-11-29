@@ -235,3 +235,109 @@ resources:
             parameters:
               catalog: ${var.catalog}
               as_of_date: "{{job.parameters.as_of_date}}"
+        - task_key: gold_fact_demand_forecast
+          depends_on:
+            - task_key: gold_fact_sales_daily
+          timeout_seconds: 900
+          sql_task:
+            file:
+              path: ../sql/gold/07_fact_demand_forecast.sql
+            warehouse_id: ${var.warehouse_id}
+            parameters:
+              catalog: ${var.catalog}
+              as_of_date: "{{job.parameters.as_of_date}}"
+        - task_key: gold_fact_stockout_risk
+          depends_on:
+            - task_key: gold_fact_demand_forecast
+            - task_key: simulate_inventory
+          timeout_seconds: 900
+          sql_task:
+            file:
+              path: ../sql/gold/08_fact_stockout_risk.sql
+            warehouse_id: ${var.warehouse_id}
+            parameters:
+              catalog: ${var.catalog}
+              as_of_date: "{{job.parameters.as_of_date}}"
+        - task_key: gold_vw_stockout_risk_latest
+          depends_on:
+            - task_key: gold_fact_stockout_risk
+            - task_key: gold_dim_date
+            - task_key: gold_dim_store
+            - task_key: gold_dim_item
+          timeout_seconds: 900
+          sql_task:
+            file:
+              path: ../sql/gold/09_vw_stockout_risk_latest.sql
+            warehouse_id: ${var.warehouse_id}
+            parameters:
+              catalog: ${var.catalog}
+              as_of_date: "{{job.parameters.as_of_date}}"
+        - task_key: gold_comments
+          depends_on:
+            - task_key: bronze_m5
+            - task_key: silver_weather_daily
+          timeout_seconds: 900
+          sql_task:
+            file:
+              path: ../sql/gold/98_comments.sql
+            warehouse_id: ${var.warehouse_id}
+            parameters:
+              catalog: ${var.catalog}
+              as_of_date: "{{job.parameters.as_of_date}}"
+        - task_key: gold_tags
+          depends_on:
+            - task_key: gold_comments
+            - task_key: gold_vw_stockout_risk_latest
+            - task_key: gold_fact_sales_daily
+            - task_key: gold_fact_weather_daily
+            - task_key: gold_fact_inventory_daily
+            - task_key: gold_fact_demand_forecast
+            - task_key: gold_fact_stockout_risk
+            - task_key: silver_weather_daily
+            - task_key: reconcile
+          timeout_seconds: 900
+          sql_task:
+            file:
+              path: ../sql/gold/99_tags.sql
+            warehouse_id: ${var.warehouse_id}
+            parameters:
+              catalog: ${var.catalog}
+              as_of_date: "{{job.parameters.as_of_date}}"
+        - task_key: dq_checks
+          depends_on:
+            - task_key: bronze_m5
+            - task_key: silver_reference
+            - task_key: silver_sales_daily
+            - task_key: ingest_weather
+            - task_key: bronze_weather
+            - task_key: silver_weather_daily
+            - task_key: simulate_inventory
+            - task_key: reconcile
+            - task_key: gold_dim_date
+            - task_key: gold_dim_store
+            - task_key: gold_dim_item
+            - task_key: gold_fact_sales_daily
+            - task_key: gold_fact_weather_daily
+            - task_key: gold_fact_inventory_daily
+            - task_key: gold_fact_demand_forecast
+            - task_key: gold_fact_stockout_risk
+            - task_key: gold_vw_stockout_risk_latest
+            - task_key: gold_comments
+            - task_key: gold_tags
+          run_if: ALL_DONE
+          environment_key: default
+          timeout_seconds: 900
+          python_wheel_task:
+            package_name: stockout_radar
+            entry_point: stockout-radar-task
+            parameters:
+              - --task
+              - dq_checks
+              - --catalog
+              - ${var.catalog}
+              - --env
+              - ${var.env}
+              - --run-id
+              - "{{job.run_id}}"
+              - --as-of-date
+              - "{{job.parameters.as_of_date}}"
