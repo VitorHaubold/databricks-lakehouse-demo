@@ -200,3 +200,12 @@ def test_weather_explodes_one_row_per_day(spark, names, tmp_path, synthetic_root
         ("houston", "TX"),
     }
     assert weather.where("temp_max_c IS NULL OR precipitation_mm IS NULL").count() == 0
+
+
+def test_missing_bronze_table_reads_zero_rows(spark, names, tmp_path):
+    # Bronze skips a landing folder that doesn't exist yet (no weekly file before the first
+    # replay), so its table is missing too; silver must report 0 rows, not fail.
+    read = _silver(spark, names, tmp_path, "m5_sales_feed", "sales_daily", sales_from_feed)
+
+    assert read == 0
+    assert _table(spark, names, "sales_daily").count() == 0
