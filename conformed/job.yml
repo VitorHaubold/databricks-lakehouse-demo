@@ -1,0 +1,56 @@
+resources:
+  jobs:
+    conformed_dimensions:
+      name: conformed_dimensions
+      max_concurrent_runs: 1
+      parameters:
+        - name: as_of_date
+          default: ""
+        # Run by the orchestrator, which passes its own run id so the whole run records under one id.
+        - name: run_id
+          default: "{{job.run_id}}"
+      tasks:
+        - task_key: gold_dim_date
+          timeout_seconds: 900
+          sql_task:
+            file:
+              path: sql/01_dim_date.sql
+            warehouse_id: ${var.warehouse_id}
+            parameters:
+              catalog: ${var.catalog}
+              as_of_date: "{{job.parameters.as_of_date}}"
+        - task_key: gold_dim_store
+          depends_on:
+            - task_key: gold_dim_date
+          timeout_seconds: 900
+          sql_task:
+            file:
+              path: sql/02_dim_store.sql
+            warehouse_id: ${var.warehouse_id}
+            parameters:
+              catalog: ${var.catalog}
+              as_of_date: "{{job.parameters.as_of_date}}"
+        - task_key: gold_dim_item
+          depends_on:
+            - task_key: gold_dim_store
+          timeout_seconds: 900
+          sql_task:
+            file:
+              path: sql/03_dim_item.sql
+            warehouse_id: ${var.warehouse_id}
+            parameters:
+              catalog: ${var.catalog}
+              as_of_date: "{{job.parameters.as_of_date}}"
+        - task_key: conformed_tags
+          depends_on:
+            - task_key: gold_dim_date
+            - task_key: gold_dim_store
+            - task_key: gold_dim_item
+          timeout_seconds: 900
+          sql_task:
+            file:
+              path: sql/99_tags.sql
+            warehouse_id: ${var.warehouse_id}
+            parameters:
+              catalog: ${var.catalog}
+              as_of_date: "{{job.parameters.as_of_date}}"

@@ -1,4 +1,4 @@
-"""The example queries in sql/analysis run on the gold tables built from hand-made silver rows."""
+"""The mart's example queries (`sql/analysis`) run on gold tables built from hand-made rows."""
 
 from datetime import date, timedelta
 from pathlib import Path
@@ -8,7 +8,7 @@ from pipeline_parts import ensure_all_silver_tables
 
 pytestmark = pytest.mark.spark
 
-ANALYSIS = Path(__file__).resolve().parents[2] / "sql" / "analysis"
+ANALYSIS = Path(__file__).resolve().parents[2] / "datamarts" / "stockout_risk" / "sql" / "analysis"
 SILVER = ("sales_daily", "calendar_days", "weather_daily", "items", "stores", "sim_inventory_daily")
 GOLD = (
     "dim_date",

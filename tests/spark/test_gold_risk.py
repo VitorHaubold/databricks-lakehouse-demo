@@ -1,4 +1,4 @@
-"""Forecast, stockout risk and the latest view (sql/gold/07 to 09) on hand-made silver rows.
+"""Forecast, stockout risk and the latest view (mart SQL files 07 to 09) on hand-made silver rows.
 
 Expected values come from the formulas in plain Python, with the true Normal CDF (math.erf).
 """

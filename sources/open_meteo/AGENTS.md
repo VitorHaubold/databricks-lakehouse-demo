@@ -3,6 +3,8 @@
 ## Purpose
 Everything for the Open-Meteo weather source, from the API to silver: the archive client (date windows, request URLs, fetch with retries, payload checks), the bronze source definition, the `weather_daily` transform, its silver table spec and rules, and the tasks `ingest_weather`, `bronze_weather` and `silver_weather_daily`. `client.py` and `windows.py` know nothing about Spark, files or where the watermark is stored; `tasks.py` does the I/O. It knows nothing about M5 or any mart.
 
+The source also owns its job `source_open_meteo` (`job.yml`, paths relative to the file) and `sql/98_comments.sql` and `sql/99_tags.sql` (tasks `open_meteo_comments`, `open_meteo_tags`, Databricks only): the bronze table comments, and tags of `open_meteo_daily`, `weather_daily` and the ops table `ingest_watermarks`. The orchestrator runs the job after `source_m5`, because `ingest_weather` reads the latest M5 sales date.
+
 ## Public entry
 `__init__.py` exports:
 - `TASKS`: `dict[str, Callable[[TaskContext], int]]` with `ingest_weather`, `bronze_weather`, `silver_weather_daily`.

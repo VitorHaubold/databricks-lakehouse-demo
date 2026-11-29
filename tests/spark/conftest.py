@@ -10,7 +10,7 @@ from pyspark.sql import SparkSession
 from lakehouse.config import LAYERS, Names
 
 REPO = Path(__file__).resolve().parents[2]
-GOLD_SQL = REPO / "sql" / "gold"
+SQL_FOLDERS = (REPO / "conformed" / "sql", REPO / "datamarts" / "stockout_risk" / "sql")
 USE_GOLD = "USE IDENTIFIER(:catalog || '.stockout_radar_gold')"
 
 
@@ -88,7 +88,7 @@ def run_gold_sql(spark, names):
 
     def run(files: list[str], as_of_date: str = "") -> None:
         for name in files:
-            text = (GOLD_SQL / name).read_text()
+            text = next(d / name for d in SQL_FOLDERS if (d / name).exists()).read_text()
             text = text.replace(USE_GOLD, f"USE {names.catalog}.stockout_radar_gold")
             text = text.replace(":as_of_date", f"'{as_of_date}'")
             for statement in text.split(";\n"):

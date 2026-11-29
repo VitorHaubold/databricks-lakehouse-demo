@@ -1,4 +1,4 @@
-"""Every table the project creates is tagged in sql/gold/99_tags.sql.
+"""Every table the project creates is tagged in a `99_tags.sql` next to its owner.
 
 Job notebooks name the table they write in a `target = f"{catalog}.<schema>.<table>"` line.
 
@@ -11,7 +11,7 @@ from pathlib import Path
 from pipeline_parts import KEYS, SOURCES
 
 REPO = Path(__file__).resolve().parents[2]
-GOLD_SQL = REPO / "sql" / "gold"
+OWNERS = ("sources/*", "conformed", "datamarts/*")
 NOTEBOOK_TARGET = re.compile(r'target = f"\{catalog\}\.stockout_radar_\w+\.(\w+)"')
 CREATED = re.compile(
     r"CREATE\s+(?:TABLE\s+IF\s+NOT\s+EXISTS|OR\s+REPLACE\s+VIEW)\s+(\w+)", re.IGNORECASE
@@ -21,13 +21,17 @@ TAGGED = re.compile(
 )
 
 
+def _files(pattern: str) -> list[Path]:
+    return [f for owner in OWNERS for f in REPO.glob(f"{owner}/{pattern}")]
+
+
 def _tagged() -> dict[str, str]:
-    return {m[1]: m[2] for m in TAGGED.finditer((GOLD_SQL / "99_tags.sql").read_text())}
+    return {m[1]: m[2] for f in _files("sql/99_tags.sql") for m in TAGGED.finditer(f.read_text())}
 
 
 def test_every_project_table_and_view_is_tagged():
-    gold = {m[1] for f in GOLD_SQL.glob("0*.sql") for m in CREATED.finditer(f.read_text())}
-    notebooks = (REPO / "notebooks").glob("*.ipynb")
+    gold = {m[1] for f in _files("sql/0*.sql") for m in CREATED.finditer(f.read_text())}
+    notebooks = _files("notebooks/*.ipynb")
     gold |= {m[1] for f in notebooks for m in NOTEBOOK_TARGET.finditer(f.read_text())}
     expected = gold | set(SOURCES) | set(KEYS) | {"sim_inventory_daily", "sim_purchase_orders"}
 
