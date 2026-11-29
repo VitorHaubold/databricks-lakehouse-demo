@@ -12,6 +12,11 @@ artifacts:
 include:
   - resources/*.yml
 
+# Upload only what the job reads at run time; the wheel is built and uploaded separately.
+sync:
+  paths:
+    - sql
+
 variables:
   env:
     description: dev, staging or prod; set by the target
@@ -46,7 +51,9 @@ targets:
   staging:
     mode: production
     workspace:
-      root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}
+      # The service principal's own folder: only it and admins can change what the job runs.
+      # /Workspace/Shared would give every workspace user CAN_MANAGE on the job's files.
+      root_path: /Workspace/Users/${var.run_as_application_id}/.bundle/${bundle.name}/${bundle.target}
     variables:
       env: staging
       catalog: staging_supply_chain
@@ -59,7 +66,9 @@ targets:
   prod:
     mode: production
     workspace:
-      root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}
+      # The service principal's own folder: only it and admins can change what the job runs.
+      # /Workspace/Shared would give every workspace user CAN_MANAGE on the job's files.
+      root_path: /Workspace/Users/${var.run_as_application_id}/.bundle/${bundle.name}/${bundle.target}
     variables:
       env: prod
       catalog: prod_supply_chain
