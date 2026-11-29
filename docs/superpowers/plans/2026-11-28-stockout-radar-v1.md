@@ -603,7 +603,7 @@ Formulas (DESIGN §7, with the decisions pinned):
   - `p_stockout` = `1 − Φ((supply − μ)/σ)` when σ > 0, else `IF(μ > supply, 1.0, 0.0)`. Φ(z) ≈ `1/(1+exp(−(1.5976·z + 0.070566·z³)))` (Bowling et al. 2009, max error 1.4e-4); z is clamped to ±8.
   - `days_of_cover` = `on_hand / (μ/7)`, NULL when μ = 0. `est_stockout_date` = `as_of + ceil(days_of_cover)` when `days_of_cover ≤ 7`, else NULL.
   - `risk_level` = `high` when p ≥ 0.6, `medium` when p ≥ 0.3, else `low`
-  - `top_reason`, first match: `delayed_po` (any overdue PO), `demand_spike` (sales over the last 7 days > 1.5 · 7 · m_prev, where m_prev is the 28-day mean ending as_of − 7), `no_inbound` (inbound = 0), else `low_cover`
+  - `top_reason` (NULL when `risk_level = 'low'`, decided 2026-11-28 after the M6 dev run), first match: `delayed_po` (any overdue PO), `demand_spike` (sales over the last 7 days > 1.5 · 7 · m_prev, where m_prev is the 28-day mean ending as_of − 7), `no_inbound` (inbound = 0), else `low_cover`
   - `data_source = 'SIMULATED'`
 - The view `vw_stockout_risk_latest` uses the columns listed in the architecture artifact (`as_of_date, store_id, state_id, item_id, dept_id, category_id, on_hand_units, inbound_units_7d, forecast_units_7d, days_of_cover, est_stockout_date, p_stockout, risk_level, top_reason, data_source`) and keeps only `as_of_date_key = max(as_of_date_key)`.
 

@@ -14,7 +14,7 @@ CREATE OR REPLACE VIEW vw_stockout_risk_latest (
     est_stockout_date COMMENT 'Estimated stockout day when it is within 7 days, else NULL',
     p_stockout COMMENT 'Probability that 7-day demand exceeds on hand plus inbound',
     risk_level COMMENT 'high, medium or low',
-    top_reason COMMENT 'Main driver: delayed_po, demand_spike, no_inbound or low_cover',
+    top_reason COMMENT 'Main driver of a medium or high risk: delayed_po, demand_spike, no_inbound or low_cover. NULL for low risk',
     data_source COMMENT 'Always SIMULATED: stock and orders come from the simulation'
 )
 COMMENT 'SIMULATED stockout risk per store and item at the latest as-of day, with store and item attributes'

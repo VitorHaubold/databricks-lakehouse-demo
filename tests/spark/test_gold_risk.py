@@ -159,7 +159,7 @@ def test_risk_matches_normal_cdf(spark, names, run_gold_sql, insert_silver):
     noisy = {d: (i * 7) % 5 + i % 3 for i, d in enumerate(_days()) if i % 11}  # gaps sell 0
     spike = {d: 10 if d > AS_OF - timedelta(7) else 1 for d in _days()}
     orders = [("A", -3, 6, 2, 2)]  # open, expected in 2 days: inbound
-    _fill(insert_silver, {"A": noisy, "B": spike}, {"A": 8, "B": 200}, orders)
+    _fill(insert_silver, {"A": noisy, "B": spike}, {"A": 8, "B": 5}, orders)  # B: risky spike
 
     run_gold_sql(FORECAST_AND_RISK, AS_OF.isoformat())
 
@@ -195,14 +195,14 @@ def test_risk_zero_std_and_zero_forecast(spark, names, run_gold_sql, insert_silv
     assert zero["risk_level"] == "low"
     assert zero["days_of_cover"] is None
     assert zero["est_stockout_date"] is None
-    assert zero["top_reason"] == "no_inbound"
+    assert zero["top_reason"] is None  # low risk has no reason
     assert not _rows(spark, names, "fact_stockout_risk", "p_stockout IS NULL")
 
 
 def test_overdue_po_is_delayed_reason_and_not_inbound(spark, names, run_gold_sql, insert_silver):
     orders = [
         ("A", -10, 50, -2, 3),  # open and overdue: a reason, never inbound
-        ("A", -2, 20, 3, 3),  # open, expected within 7 days: inbound
+        ("A", -2, 10, 3, 3),  # open, expected within 7 days: inbound
         ("A", -9, 40, -4, -1),  # already arrived
         ("A", 0, 30, 9, 9),  # expected after the 7-day horizon
         ("B", -1, 15, 4, 4),
@@ -218,7 +218,8 @@ def test_overdue_po_is_delayed_reason_and_not_inbound(spark, names, run_gold_sql
 
     delayed = _risk(spark, names, "A")
     assert delayed["top_reason"] == "delayed_po"
-    assert delayed["inbound_units_7d"] == 20
+    assert delayed["inbound_units_7d"] == 10
+    assert delayed["risk_level"] == "high"  # supply 15 < mu 21
     assert delayed["on_hand_units"] == 5
     covered = _risk(spark, names, "B")
     assert covered["inbound_units_7d"] == 15

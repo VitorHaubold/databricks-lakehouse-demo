@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS fact_stockout_risk (
     est_stockout_date DATE COMMENT 'As-of day plus days_of_cover rounded up, when that is within 7 days, else NULL',
     p_stockout DOUBLE COMMENT 'Probability that 7-day demand exceeds on hand plus inbound (Normal approximation)',
     risk_level STRING COMMENT 'high when p_stockout is 0.6 or more, medium from 0.3, else low',
-    top_reason STRING COMMENT 'Main driver, first match: delayed_po, demand_spike, no_inbound, low_cover',
+    top_reason STRING COMMENT 'Main driver of a medium or high risk, first match: delayed_po, demand_spike, no_inbound, low_cover. NULL for low risk',
     data_source STRING COMMENT 'Always SIMULATED: stock and orders come from the simulation, not real M5 data'
 ) USING DELTA
 CLUSTER BY (store_id, item_id)
@@ -117,6 +117,7 @@ USING (
         CASE WHEN p_stockout >= 0.6 THEN 'high' WHEN p_stockout >= 0.3 THEN 'medium' ELSE 'low' END
             AS risk_level,
         CASE
+            WHEN p_stockout < 0.3 THEN NULL
             WHEN has_overdue THEN 'delayed_po'
             WHEN units_7d > 1.5 * 7 * mean_prev_28 THEN 'demand_spike'
             WHEN inbound_units_7d = 0 THEN 'no_inbound'

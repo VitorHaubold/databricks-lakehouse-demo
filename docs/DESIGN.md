@@ -207,7 +207,7 @@ Every table has a comment and column comments in its DDL. Tags (`layer`, `source
 ### Forecast and risk
 
 - Forecast: level = mean of the last 28 days × day-of-week factor from the last 8 weeks; `forecast_std` from 28-day residuals.
-- Risk, 7-day horizon: `p_stockout` = P(demand > on_hand + inbound) with a Normal approximation; `risk_level` high ≥ 0.6, medium ≥ 0.3, else low; `top_reason` ∈ {`low_cover`, `delayed_po`, `demand_spike`, `no_inbound`}.
+- Risk, 7-day horizon: `p_stockout` = P(demand > on_hand + inbound) with a Normal approximation; `risk_level` high ≥ 0.6, medium ≥ 0.3, else low; `top_reason` ∈ {`low_cover`, `delayed_po`, `demand_spike`, `no_inbound`} for medium and high risk, NULL for low risk.
 - Weather is used for analysis in v1, not as a forecast input.
 
 ## 8. Pipeline (Databricks Asset Bundle)
