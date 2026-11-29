@@ -64,8 +64,8 @@ def stream_to_silver(
     """
     source = names.table("bronze", stream.bronze_table)
     if not spark.catalog.tableExists(source):
-        # Bronze skips a landing folder that doesn't exist yet (no weekly file before the first
-        # replay), so its table is missing too: nothing to merge.
+        # Bronze creates its tables even before anything lands; this guards partial re-runs
+        # (`--only`) of silver tasks before bronze ever ran: nothing to merge.
         return 0
     root = checkpoint_root or names.volume("ops", "checkpoints")
     table_name = stream.target_table
