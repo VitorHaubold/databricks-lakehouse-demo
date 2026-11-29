@@ -10,8 +10,8 @@ ENV_EXAMPLE = Path(__file__).parents[2] / ".env.example"
 SECRET = "dose1234secretvalue5678"
 APP_IDS = {
     "sp_stockout_radar_app": ("11", "app-uuid-app"),
-    "sp_supply_chain_staging": ("22", "app-uuid-staging"),
-    "sp_supply_chain_prod": ("33", "app-uuid-prod"),
+    "sp_stockout_radar_staging": ("22", "app-uuid-staging"),
+    "sp_stockout_radar_prod": ("33", "app-uuid-prod"),
 }
 
 

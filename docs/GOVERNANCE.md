@@ -17,8 +17,8 @@ flowchart LR
   end
   eng -->|own bundle copy, edits in the UI| dev
   eng -->|open PR| pr
-  main -->|"CI as sp_supply_chain_staging: deploy + full run"| stg
-  disp -->|"CI as sp_supply_chain_prod: deploy"| prd
+  main -->|"CI as sp_stockout_radar_staging: deploy + full run"| stg
+  disp -->|"CI as sp_stockout_radar_prod: deploy"| prd
   ana["Analysts<br/>supply_chain_analysts"] -->|SELECT gold| prd
   app["Stockout Radar app<br/>sp_stockout_radar_app"] -->|"SELECT gold, ops; run the job"| prd
 ```
@@ -31,8 +31,8 @@ People change dev directly. Staging and prod change only through a merged pull r
 |---|---|---|---|
 | `supply_chain_engineers` | Account group | Engineers | dev |
 | `supply_chain_analysts` | Account group | Analysts | nothing |
-| `sp_supply_chain_staging` | Service principal | CI staging deploy, `run_as` of the staging job | staging |
-| `sp_supply_chain_prod` | Service principal | CI prod deploy, `run_as` of the prod job; owns prod objects | prod |
+| `sp_stockout_radar_staging` | Service principal | CI staging deploy, `run_as` of the staging job | staging |
+| `sp_stockout_radar_prod` | Service principal | CI prod deploy, `run_as` of the prod job; owns prod objects | prod |
 | `sp_stockout_radar_app` | Service principal | The Next.js app (OAuth M2M) | nothing; may run the prod job |
 
 Grants go to groups and service principals, never to individual users ([NAMING.md](NAMING.md)). Service principal secrets are created by `scripts/sp_secrets.py`, never by Terraform, so they never reach Terraform state.
@@ -58,7 +58,7 @@ Defined in [databricks.yml](../databricks.yml) and [resources/stockout_radar_pip
 | | dev | staging | prod |
 |---|---|---|---|
 | Bundle mode | `development`: one prefixed copy per engineer | `production` | `production` |
-| Runs as | the engineer | `sp_supply_chain_staging` | `sp_supply_chain_prod` |
+| Runs as | the engineer | `sp_stockout_radar_staging` | `sp_stockout_radar_prod` |
 | Deployed to | `/Workspace/Users/<engineer>/.bundle/…` | `/Workspace/Users/<staging SP>/.bundle/…` | `/Workspace/Users/<prod SP>/.bundle/…` |
 | Engineers on the job | `CAN_MANAGE` | `CAN_VIEW` | `CAN_VIEW` |
 | Others | none | none | app: `CAN_MANAGE_RUN` |

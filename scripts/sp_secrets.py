@@ -143,7 +143,7 @@ def main(argv: Sequence[str] | None = None, *, run: Runner = _run_cli) -> int:
                 print(f"wrote {key} to {args.env_file}")
         if "github" in targets:
             for environment in CI_ENVIRONMENTS:
-                client_id, secret = create_secret(f"sp_supply_chain_{environment}", run)
+                client_id, secret = create_secret(f"sp_stockout_radar_{environment}", run)
                 _set_github_secret("DATABRICKS_CLIENT_ID", client_id, environment, args.repo, run)
                 _set_github_secret("DATABRICKS_CLIENT_SECRET", secret, environment, args.repo, run)
     except (RuntimeError, ValueError, KeyError, json.JSONDecodeError) as error:

@@ -117,17 +117,12 @@ def test_databricks_names():
         rc("databricks_schema", ["create"], after={"name": "gold"}),
         rc("databricks_volume", ["create"], after={"schema_name": "silver"}),
         rc("databricks_service_principal", ["create"], after={"display_name": "sp_other"}),
-        rc(
-            "databricks_service_principal",
-            ["create"],
-            after={"display_name": "sp_supply_chain_dev"},
-        ),
     ]
     for change in bad:
         assert len(check_plan(plan(change))) == 1, change["change"]["after"]
 
 
-def test_m10_schemas_and_service_principal_renames_pass():
+def test_m10_schemas_pass():
     changes = [
         *(
             rc("databricks_schema", ["create"], after={"name": name})
@@ -135,12 +130,6 @@ def test_m10_schemas_and_service_principal_renames_pass():
         ),
         rc("databricks_volume", ["create"], after={"schema_name": "landing"}),
         rc("databricks_volume", ["create"], after={"schema_name": "ops"}),
-        rc(
-            "databricks_service_principal",
-            ["update"],
-            before={"display_name": "sp_stockout_radar_prod"},
-            after={"display_name": "sp_supply_chain_prod"},
-        ),
     ]
     assert check_plan(plan(*changes)) == []
 

@@ -48,7 +48,7 @@ integration layers (`landing`, `bronze`, `silver`), conformed dimensions are bui
 | Object | Pattern | Example |
 |---|---|---|
 | Group | `<domain>_<role>` | `supply_chain_engineers`, `supply_chain_analysts` |
-| Service principal | `sp_<domain>_<env>` for a pipeline, `sp_<app>_app` for an app | `sp_supply_chain_prod`, `sp_stockout_radar_app` |
+| Service principal | `sp_<project>_<env or purpose>` | `sp_stockout_radar_prod`, `sp_stockout_radar_app` |
 
 Grants go to groups and service principals, never to individual users.
 
