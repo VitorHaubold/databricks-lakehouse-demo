@@ -1,7 +1,7 @@
 import pytest
+from pipeline_parts import M5_SOURCES, SOURCES
 
-from stockout_radar.bronze import M5_SOURCES, SOURCES
-from stockout_radar.tasks import main
+from lakehouse.tasks import main
 
 pytestmark = pytest.mark.spark
 

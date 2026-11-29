@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 import prepare_m5
 
-from stockout_radar.config import HISTORY_START, REPLAY_TODAY, WEATHER_LOCATIONS, WeatherLocation
+from lakehouse.config import HISTORY_START, REPLAY_TODAY, WEATHER_LOCATIONS, WeatherLocation
 
 FIRST_DATE = date(2011, 1, 29)  # d_1, a Saturday
 FIRST_WEEK = 11101  # wm_yr_wk of d_1

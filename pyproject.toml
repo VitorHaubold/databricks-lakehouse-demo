@@ -12,11 +12,16 @@ dependencies = [
 ]
 
 [project.scripts]
-stockout-radar-task = "stockout_radar.tasks:main"
+stockout-radar-task = "lakehouse.tasks:main"
 
 [build-system]
 requires = ["uv_build>=0.8,<1"]
 build-backend = "uv_build"
+
+# One wheel, three top-level packages, found at the repository root.
+[tool.uv.build-backend]
+module-root = ""
+module-name = ["lakehouse", "sources", "datamarts"]
 
 [dependency-groups]
 dev = [
@@ -54,46 +59,42 @@ max-statements = 50
 "notebooks/*.ipynb" = ["F821"]
 
 [tool.pytest.ini_options]
-testpaths = ["src", "scripts/tests", "tests"]
+testpaths = ["lakehouse", "sources", "datamarts", "scripts/tests", "tests"]
 addopts = "-q --import-mode=importlib"
-pythonpath = ["scripts"]
+pythonpath = ["scripts", "tests"]
 markers = ["spark: local PySpark + Delta tests"]
 
 [tool.vulture]
 min_confidence = 80
-paths = ["src", "scripts"]
+paths = ["lakehouse", "sources", "datamarts", "scripts"]
 
 [tool.importlinter]
-root_package = "stockout_radar"
+root_packages = ["lakehouse", "sources", "datamarts"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "config reads nothing"
 type = "forbidden"
-source_modules = ["stockout_radar.config"]
+source_modules = ["lakehouse.config"]
 forbidden_modules = ["requests", "pandas", "pyspark", "numpy"]
 
 [[tool.importlinter.contracts]]
 name = "simulation is pure pandas"
 type = "forbidden"
-source_modules = ["stockout_radar.simulation"]
-forbidden_modules = [
-    "stockout_radar.config",
-    "stockout_radar.quality",
-    "stockout_radar.silver",
-    "pyspark",
-    "requests",
-]
+source_modules = ["datamarts.stockout_risk.simulation"]
+forbidden_modules = ["lakehouse", "sources", "pyspark", "requests"]
 
 [[tool.importlinter.contracts]]
-name = "ingest depends only on config"
+name = "the open_meteo client and windows depend only on config"
 type = "forbidden"
-source_modules = ["stockout_radar.ingest"]
+source_modules = ["sources.open_meteo.client", "sources.open_meteo.windows"]
 forbidden_modules = [
-    "stockout_radar.simulation",
-    "stockout_radar.bronze",
-    "stockout_radar.quality",
-    "stockout_radar.silver",
+    "lakehouse.bronze",
+    "lakehouse.quality",
+    "lakehouse.silver",
+    "lakehouse.runtime",
+    "lakehouse.tasks",
+    "datamarts",
     "pyspark",
     "pandas",
 ]
@@ -101,12 +102,11 @@ forbidden_modules = [
 [[tool.importlinter.contracts]]
 name = "bronze depends only on config"
 type = "forbidden"
-source_modules = ["stockout_radar.bronze"]
+source_modules = ["lakehouse.bronze"]
 forbidden_modules = [
-    "stockout_radar.ingest",
-    "stockout_radar.simulation",
-    "stockout_radar.quality",
-    "stockout_radar.silver",
+    "lakehouse.quality",
+    "lakehouse.silver",
+    "lakehouse.runtime",
     "pandas",
     "requests",
 ]
@@ -114,12 +114,11 @@ forbidden_modules = [
 [[tool.importlinter.contracts]]
 name = "quality depends only on config"
 type = "forbidden"
-source_modules = ["stockout_radar.quality"]
+source_modules = ["lakehouse.quality"]
 forbidden_modules = [
-    "stockout_radar.ingest",
-    "stockout_radar.bronze",
-    "stockout_radar.simulation",
-    "stockout_radar.silver",
+    "lakehouse.bronze",
+    "lakehouse.silver",
+    "lakehouse.runtime",
     "pandas",
     "requests",
 ]
@@ -127,29 +126,60 @@ forbidden_modules = [
 [[tool.importlinter.contracts]]
 name = "silver depends only on config and quality"
 type = "forbidden"
-source_modules = ["stockout_radar.silver"]
+source_modules = ["lakehouse.silver"]
+forbidden_modules = ["lakehouse.bronze", "lakehouse.runtime", "pandas", "requests"]
+
+[[tool.importlinter.contracts]]
+name = "runtime depends only on config"
+type = "forbidden"
+source_modules = ["lakehouse.runtime"]
 forbidden_modules = [
-    "stockout_radar.ingest",
-    "stockout_radar.bronze",
-    "stockout_radar.simulation",
+    "lakehouse.bronze",
+    "lakehouse.quality",
+    "lakehouse.silver",
     "pandas",
     "requests",
 ]
 
 [[tool.importlinter.contracts]]
+name = "the platform imports no source and no mart, except tasks"
+type = "forbidden"
+source_modules = [
+    "lakehouse.config",
+    "lakehouse.bronze",
+    "lakehouse.quality",
+    "lakehouse.silver",
+    "lakehouse.runtime",
+]
+forbidden_modules = ["sources", "datamarts"]
+
+[[tool.importlinter.contracts]]
+name = "sources are independent"
+type = "independence"
+modules = ["sources.m5", "sources.open_meteo"]
+
+[[tool.importlinter.contracts]]
+name = "sources never import marts"
+type = "forbidden"
+source_modules = ["sources"]
+forbidden_modules = ["datamarts"]
+
+[[tool.importlinter.contracts]]
 name = "nobody imports tasks"
 type = "forbidden"
 source_modules = [
-    "stockout_radar.config",
-    "stockout_radar.ingest",
-    "stockout_radar.bronze",
-    "stockout_radar.quality",
-    "stockout_radar.silver",
-    "stockout_radar.simulation",
+    "sources",
+    "datamarts",
+    "lakehouse.config",
+    "lakehouse.bronze",
+    "lakehouse.quality",
+    "lakehouse.silver",
+    "lakehouse.runtime",
 ]
-forbidden_modules = ["stockout_radar.tasks"]
+forbidden_modules = ["lakehouse.tasks"]
 
 [tool.deptry]
+known_first_party = ["lakehouse", "sources", "datamarts"]
 # Test code may import dev tools; DEP004 would flag them otherwise.
 extend_exclude = [".*/tests/.*"]
 per_rule_ignores = { DEP004 = ["pyspark", "delta_spark", "databricks"] }

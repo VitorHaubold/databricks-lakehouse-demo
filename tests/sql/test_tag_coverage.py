@@ -8,8 +8,7 @@ Job notebooks name the table they write in a `target = f"{catalog}.<schema>.<tab
 import re
 from pathlib import Path
 
-from stockout_radar.bronze.sources import SOURCES
-from stockout_radar.silver import KEYS
+from pipeline_parts import KEYS, SOURCES
 
 REPO = Path(__file__).resolve().parents[2]
 GOLD_SQL = REPO / "sql" / "gold"

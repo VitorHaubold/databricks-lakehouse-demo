@@ -8,8 +8,7 @@ from datetime import date, datetime, timedelta
 from statistics import pstdev
 
 import pytest
-
-from stockout_radar.silver import ensure_silver_tables
+from pipeline_parts import ensure_all_silver_tables
 
 pytestmark = pytest.mark.spark
 
@@ -38,7 +37,7 @@ def _drop_all(spark, names):
 @pytest.fixture(autouse=True)
 def empty_tables(spark, names):
     _drop_all(spark, names)
-    ensure_silver_tables(spark, names)
+    ensure_all_silver_tables(spark, names)
     yield
     spark.sql("USE spark_catalog.default")
     _drop_all(spark, names)

@@ -2,23 +2,20 @@ import json
 from datetime import date, datetime
 
 import pytest
+from pipeline_parts import KEYS, RULES, SOURCES, ensure_all_silver_tables
 
-from stockout_radar.bronze import SOURCES, stream_to_bronze
-from stockout_radar.quality import ensure_ops_tables
-from stockout_radar.silver import (
-    KEYS,
-    SilverStream,
+from lakehouse.bronze import stream_to_bronze
+from lakehouse.quality import ensure_ops_tables
+from lakehouse.silver import SilverStream, merge, stream_to_silver
+from sources.m5 import (
     calendar_days,
-    ensure_silver_tables,
     flag_known,
     items,
-    merge,
     sales_from_feed,
     sales_from_wide,
     stores,
-    stream_to_silver,
-    weather_daily,
 )
+from sources.open_meteo import weather_daily
 
 pytestmark = pytest.mark.spark
 
@@ -49,7 +46,7 @@ def empty_tables(spark, names):
         spark.sql(f"DROP TABLE IF EXISTS {names.table('ops', table)}")
     for source in SOURCES.values():
         spark.sql(f"DROP TABLE IF EXISTS {names.table('bronze', source.table)}")
-    ensure_silver_tables(spark, names)
+    ensure_all_silver_tables(spark, names)
     ensure_ops_tables(spark, names)
 
 
@@ -69,7 +66,7 @@ def _silver(spark, names, tmp_path, bronze_table, target, transform):
     return stream_to_silver(
         spark,
         names,
-        SilverStream(bronze_table, target, transform),
+        SilverStream(bronze_table, target, transform, KEYS[target], RULES[target]),
         "run-1",
         checkpoint_root=str(tmp_path / "silver_checkpoints"),
     )
