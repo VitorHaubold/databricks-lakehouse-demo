@@ -239,7 +239,7 @@ Triggers (all start the orchestrator): the app (Jobs API `run-now` as `sp_stocko
 
 - Rules declared as data per table (not-null keys, `units_sold >= 0`, known store and item, `sell_price > 0`, weather ranges). Failing rows go to `ops.quarantine`; counts to `dq_results`.
 - Reconciliation: legacy rows × day columns = silver rows from the backfill; total units match. Results to `reconciliation`; a mismatch fails the run.
-- `pipeline_runs` gets one row per task (rows in/out, status, timings). `dq_checks` also asserts gold row counts (rows at the latest as-of = series in silver) and fails the run on a failed rule, a wrong count or stale gold.
+- `pipeline_runs` gets one row per task (rows in/out, status, timings). `dq_checks` also asserts gold row counts (rows at the latest as-of = series in silver), compares every declared table's columns and types with the environment (schema drift) and the objects the app reads with `datamarts/stockout_risk/contract.json` (consumer contract), and fails the run on a failed rule, a wrong count, stale gold, drift or a broken contract ([DECISIONS #66](DECISIONS.md)).
 - The app's status view also reads `system.lakeflow` job run history when available.
 
 ## 10. The app (`frontend/`)
