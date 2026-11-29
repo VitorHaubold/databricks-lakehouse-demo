@@ -30,14 +30,14 @@ If unsure which bucket a change is in, treat it as Vitor's.
 - `README.md`: pitch and the full setup guide. It is a contract: every command in it must work.
 - `AGENTS.md`: this file. `CLAUDE.md`: imports it.
 - `.claude/settings.json`: shared Claude Code permission rules.
-- `docs/`: `DESIGN.md`, `NAMING.md`, `DECISIONS.md`, `MODULE_TEMPLATE.md`, `LIMITATIONS_LOG.md`, `RUNBOOK.md`.
+- `docs/`: `DESIGN.md`, `NAMING.md`, `DECISIONS.md`, `MODULE_TEMPLATE.md`, `LIMITATIONS_LOG.md`.
 - `src/stockout_radar/<module>/`: Python pipeline code, one folder per module (see Architecture).
 - `sql/gold/`: gold-layer SQL files run by the job's SQL tasks, in numbered order. `sql/analysis/`: example queries.
 - `databricks.yml`, `resources/`: the Databricks Asset Bundle (job definition, targets dev, staging, prod).
 - `infra/`: Terraform stacks (`aws/bootstrap`, `aws/main`, `databricks/platform`, `databricks/project`, `databricks/account`).
 - `frontend/`: the Next.js app.
-- `scripts/`: repo scripts run from a laptop (`prepare_m5.py`, `generate_synthetic.py`, `sp_secrets.py`, `plan_guard.py`). Not imported by `src/`.
-- `tests/`: cross-module tests only (`tests/spark/` local Spark integration on synthetic data, `tests/fixtures/`). Module tests live in their module.
+- `scripts/`: repo scripts run from a laptop (`prepare_m5.py`, `generate_synthetic.py`, `create_catalogs.py`, `sp_secrets.py`, `plan_guard.py`). Not imported by `src/`.
+- `tests/`: cross-module tests only (`tests/spark/` local Spark integration on synthetic data, `tests/sql/`). Module tests live in their module.
 - `.github/workflows/`: `ci.yml`, `deploy.yml`.
 - Local only, gitignored: `.env`, `data/`, `reports/`, `prep/`, `.databricks/`, Terraform state.
 
@@ -56,7 +56,7 @@ The goal is a repo that stays small and readable as it grows. These rules apply 
 - Before editing a module, read its `AGENTS.md`. Its rules add to this file; where they conflict, the module's file wins for that module.
 - To create a module, follow `docs/MODULE_TEMPLATE.md`.
 
-### Module map (the Status column moves from `planned` to `exists` in the session that creates the folder)
+### Module map (Status is `planned` until the folder is created, then `exists`)
 
 | Module | Purpose | Depends on | Status |
 |---|---|---|---|
@@ -124,16 +124,22 @@ Stack: Python 3.12 with uv; Node 24+ for `frontend/`; Terraform ≥ 1.10; Databr
 | Command | What it does |
 |---|---|
 | `make setup` | Python env, pre-commit hooks, frontend packages |
-| `make check` | Everything below that runs in seconds; runs before every commit |
+| `make check` | `lint`, `imports`, `unused` and `test`; runs before every commit |
 | `make lint` | ruff (lint + format check, size and complexity limits) and the 300-line file check |
 | `make imports` | import-linter: module boundaries from the module map |
 | `make unused` | vulture (dead code) and deptry (unused or missing packages) |
 | `make test` | pytest unit tests |
 | `make test-spark` | local PySpark + Delta tests on synthetic data |
 | `make tf-check` | `terraform fmt -check` and `validate` for every stack |
+| `make tf-plan-bootstrap\|aws\|platform` and `tf-plan-project ENV=` | `terraform plan` of a stack, then `scripts/plan_guard.py`; never applies |
+| `make data` | Kaggle download and M5 subset into `data/m5/` (needs `KAGGLE_API_TOKEN`) |
+| `make upload ENV=` / `make replay WEEK= ENV=` | Copy the M5 files / one weekly sales file into the environment's landing volume |
+| `make deploy ENV=dev` / `make run ENV=dev` | Deploy the bundle / run the pipeline job in dev (staging and prod: CI) |
+| `make tf-bootstrap`, `tf-aws`, `tf-platform`, `tf-project ENV=`, `make catalogs`, `make sp-secrets` | Apply or create: Vitor only |
+| `cd frontend && npm run dev` | The app at http://localhost:3000, reads the root `.env` |
 | `cd frontend && npm run check` | ESLint, `tsc --noEmit`, Vitest |
 
-Terraform, data and deploy targets arrive in M1–M4.
+Targets read `.env` only through the shell: `set -a; source .env; set +a` first (never print it). Local Spark tests need `JAVA_HOME` pointing at Java 17.
 
 ## Conventions
 

@@ -92,7 +92,7 @@ tf-plan-aws: ## Plan the OIDC role and budget and run the plan guard (no apply)
 
 tf-aws: tf-plan-aws ## Apply the guarded aws/main plan (Vitor only)
 	terraform -chdir=$(AWS_MAIN) apply -input=false plan.out
-	@echo "Role ARN: $$(terraform -chdir=$(AWS_MAIN) output -raw role_arn) (add as GitHub secret AWS_ROLE_ARN in M8)"
+	@echo "Role ARN: $$(terraform -chdir=$(AWS_MAIN) output -raw role_arn) (the GitHub secret AWS_ROLE_ARN)"
 
 catalogs: ## Create the three catalogs with SQL, before tf-platform (Free Edition workaround; Vitor only)
 	$(MAKE) require-DATABRICKS_CONFIG_PROFILE require-DATABRICKS_WAREHOUSE_ID
