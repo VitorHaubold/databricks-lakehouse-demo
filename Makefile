@@ -174,8 +174,8 @@ teardown: ## Destroy the dev bundle, the three project stacks and aws/main (Vito
 	$(MAKE) require-AWS_PROFILE require-AWS_REGION require-TF_STATE_BUCKET require-DATABRICKS_CONFIG_PROFILE require-TF_VAR_alert_email require-TF_VAR_github_repository
 	@echo "Staging and prod bundles were deployed by CI as their service principals, so this target does not destroy them."
 	@echo "Run these yourself (they need the application IDs: terraform -chdir=$(PLATFORM) output service_principal_application_ids):"
-	@echo '  databricks bundle destroy -t staging --var run_as_application_id=<application ID of sp_stockout_radar_staging> --var notification_email="$$TF_VAR_alert_email"'
-	@echo '  databricks bundle destroy -t prod --var run_as_application_id=<application ID of sp_stockout_radar_prod> --var app_application_id=<application ID of sp_stockout_radar_app> --var notification_email="$$TF_VAR_alert_email"'
+	@echo '  databricks bundle destroy -t staging --var run_as_application_id=<application ID of sp_supply_chain_staging> --var notification_email="$$TF_VAR_alert_email"'
+	@echo '  databricks bundle destroy -t prod --var run_as_application_id=<application ID of sp_supply_chain_prod> --var app_application_id=<application ID of sp_stockout_radar_app> --var notification_email="$$TF_VAR_alert_email"'
 	@echo "If a project destroy stops because a schema still holds tables, run DROP SCHEMA ... CASCADE in the SQL editor and run make teardown CONFIRM=yes again."
 	databricks bundle destroy -t dev --auto-approve --var notification_email="$$TF_VAR_alert_email"
 	for env in prod staging dev; do \

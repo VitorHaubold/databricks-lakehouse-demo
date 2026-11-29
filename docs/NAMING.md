@@ -1,7 +1,14 @@
 # Naming conventions
 
-Fully qualified example: `prod_supply_chain.stockout_radar_gold.fact_stockout_risk`
-(catalog = environment + domain, schema = project + layer, table = model).
+Fully qualified example: `prod_supply_chain.stockout_risk.fact_stockout_risk`
+(catalog = environment + domain, schema = layer or datamart, table = model).
+
+The layout is Kimball's bus architecture on a medallion lakehouse: every source system shares the
+integration layers (`landing`, `bronze`, `silver`), conformed dimensions are built once in
+`conformed`, and each datamart has its own gold schema.
+
+> **Until M10 Task 10.2:** the pre-M10 schemas `stockout_radar_<layer>` still exist next to these
+> ([DECISIONS #60](DECISIONS.md)); new code uses only the names below.
 
 ## Unity Catalog
 
@@ -9,9 +16,10 @@ Fully qualified example: `prod_supply_chain.stockout_radar_gold.fact_stockout_ri
 |---|---|---|---|
 | Environment | `dev`, `staging`, `prod` | `staging` | Databricks' own vocabulary. Staging is the prod-like test environment, deployed only by CI |
 | Catalog | `<env>_<domain>` | `prod_supply_chain` | Environment first, so sorted lists group by environment. Named for the business domain, so several repos can share it |
-| Schema | `<project>_<layer>` | `stockout_radar_silver` | Each repo owns a schema prefix; grants can stop at a layer |
-| Layers | `landing`, `bronze`, `silver`, `gold`, `ops` | `stockout_radar_ops` | `landing` holds only volumes; `ops` holds pipeline bookkeeping |
-| Volume | `<source_system>` inside the landing schema | `stockout_radar_landing.open_meteo` | Files grouped by the system they came from |
+| Integration schema | `landing`, `bronze`, `silver`, `ops` | `silver` | Shared by every source system; `landing` holds only volumes; `ops` holds pipeline bookkeeping |
+| Conformed schema | `conformed` | `conformed.dim_store` | Dimensions built once and shared by every datamart |
+| Datamart schema | `<mart>`, the gold layer of one datamart | `stockout_risk` | Grants can stop at a datamart; the catalog already names the domain |
+| Volume | `<source_system>` inside the landing schema | `landing.open_meteo` | Files grouped by the system they came from |
 | Bronze table | `<source>_<entity>` | `m5_sell_prices` | Bronze mirrors the source |
 | Silver table | `<entity>[_<grain>]`; `sim_` prefix if simulated | `sales_daily`, `sim_purchase_orders` | Source-agnostic; simulated data is impossible to miss |
 | Gold table | `dim_<entity>`, `fact_<process>[_<grain>]` | `fact_stockout_risk` | Kimball conventions |
@@ -40,7 +48,7 @@ Fully qualified example: `prod_supply_chain.stockout_radar_gold.fact_stockout_ri
 | Object | Pattern | Example |
 |---|---|---|
 | Group | `<domain>_<role>` | `supply_chain_engineers`, `supply_chain_analysts` |
-| Service principal | `sp_<project>_<env or purpose>` | `sp_stockout_radar_prod`, `sp_stockout_radar_app` |
+| Service principal | `sp_<domain>_<env>` for a pipeline, `sp_<app>_app` for an app | `sp_supply_chain_prod`, `sp_stockout_radar_app` |
 
 Grants go to groups and service principals, never to individual users.
 

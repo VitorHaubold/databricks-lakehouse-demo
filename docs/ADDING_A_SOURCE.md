@@ -90,7 +90,7 @@ CI must pass all 7 checks. Then a **code owner** of the area reviews it (CODEOWN
 
 ## 5. Staging validates it (automatic)
 
-The merge runs `deploy.yml`: it deploys staging as `sp_stockout_radar_staging` and runs the **whole** job. The workflow is green only if the run ends `SUCCESS`, which covers your tasks, every other task, quality rules, gold row counts and reconciliation.
+The merge runs `deploy.yml`: it deploys staging as `sp_supply_chain_staging` and runs the **whole** job. The workflow is green only if the run ends `SUCCESS`, which covers your tasks, every other task, quality rules, gold row counts and reconciliation.
 
 Then check what consumers see before you ask for a release:
 - The `vw_*` views kept their columns: the app and analysts read only those.
@@ -107,7 +107,7 @@ When staging is green and checked, the release admin tags that exact commit:
 git fetch origin && git tag v0.4.0 <commit> && git push origin v0.4.0
 ```
 
-`release.yml` refuses a commit that isn't on `main` or didn't pass staging. It then waits for the prod reviewer (once the repository is public) and deploys that commit as `sp_stockout_radar_prod`. Deploying doesn't run the job, so finish the release:
+`release.yml` refuses a commit that isn't on `main` or didn't pass staging. It then waits for the prod reviewer (once the repository is public) and deploys that commit as `sp_supply_chain_prod`. Deploying doesn't run the job, so finish the release:
 
 1. Start a prod run (the app's **Run pipeline**, or the Jobs page) and confirm it ends `SUCCESS`.
 2. Check the app's quality page: rules pass, quarantine as expected, reconciliation matches.
