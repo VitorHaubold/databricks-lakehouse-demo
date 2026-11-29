@@ -8,6 +8,17 @@ variable "github_repository" {
   }
 }
 
+variable "github_oidc_subject_prefix" {
+  type        = string
+  default     = ""
+  description = "OIDC sub prefix GitHub uses for the repository; empty means repo:<github_repository>. Repos with immutable subjects use repo:<owner>@<owner_id>/<name>@<repo_id> (gh api repos/<owner>/<name>/actions/oidc/customization/sub)."
+
+  validation {
+    condition     = var.github_oidc_subject_prefix == "" || can(regex("^repo:[^:]+$", var.github_oidc_subject_prefix))
+    error_message = "github_oidc_subject_prefix must be empty or look like repo:<owner>@<id>/<name>@<id> (no colon after repo:)."
+  }
+}
+
 variable "alert_email" {
   type        = string
   description = "Email address that receives the budget alerts."
