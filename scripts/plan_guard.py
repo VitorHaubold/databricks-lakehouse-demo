@@ -52,9 +52,7 @@ NAME_RULES: dict[str, Rule] = {
     ),
     "databricks_volume": Rule("schema_name", "^(landing|ops|stockout_radar_(landing|ops))$"),
     "databricks_group": Rule("display_name", "^supply_chain_(engineers|analysts)$"),
-    "databricks_service_principal": Rule(
-        "display_name", "^(sp_supply_chain_(staging|prod)|sp_stockout_radar_app)$"
-    ),
+    "databricks_service_principal": Rule("display_name", "^sp_stockout_radar_(staging|prod|app)$"),
     "databricks_sql_endpoint": Rule("name", "^Serverless Starter Warehouse$"),
     # These only attach to the objects above.
     "databricks_grants": Rule(None, None),

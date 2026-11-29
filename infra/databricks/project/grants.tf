@@ -2,7 +2,7 @@
 # catalog, so nothing is granted here.
 data "databricks_service_principal" "env" {
   count        = local.is_dev ? 0 : 1
-  display_name = "sp_supply_chain_${var.env}"
+  display_name = "sp_stockout_radar_${var.env}"
 }
 
 data "databricks_service_principal" "app" {
