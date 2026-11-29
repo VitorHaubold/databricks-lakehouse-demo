@@ -294,9 +294,9 @@ Do this after sections 1 to 7. Commands run from the repository root with `gh` l
    git push -u origin main
    ```
    Open a pull request from a test branch to watch the checks run.
-6. Deploy to prod (it deploys staging first, then the bundle to prod, without running the job):
+6. Release to prod once staging has passed for the commit on `main`: tag it. `release.yml` checks that staging passed for that exact commit, then deploys the bundle to prod, without running the job:
    ```bash
-   gh workflow run deploy.yml -f target=prod
+   git tag v0.1.0 origin/main && git push origin v0.1.0
    ```
    Then press **Run pipeline** in the app, or release the first weekly file with `make replay WEEK=1 ENV=prod` and run again.
 
@@ -314,8 +314,8 @@ Secrets and variables the workflows read:
 | Trigger | Workflow | What happens |
 |---|---|---|
 | Pull request and push to `main` | `ci.yml` | Jobs `python` (`make check`), `spark` (local Spark tests), `gitleaks`, `terraform` (fmt and validate, all stacks), `tf-plan` (staging project plan and plan guard, same-repo runs only), `bundle` (validate for staging, same-repo runs only), `frontend` (lint, typecheck, tests) |
-| Push to `main`, or manual run with `target=staging` | `deploy.yml` | Deploy the bundle to **staging**, run the job, check gold row counts |
-| Manual run with `target=prod` | `deploy.yml` | Deploy to staging first, then deploy the bundle to **prod** (no job run). On GitHub Free, required reviewers on the `prod` environment need a public repository; add one when you make the repository public |
+| Push to `main`, or a manual run | `deploy.yml` | Deploy the bundle to **staging**, run the job; the run must end `SUCCESS` |
+| Push of a `v*` tag, or a manual run with an older tag (rollback) | `release.yml` | Check the tagged commit is on `main` and passed staging, then deploy the bundle to **prod** (no job run). On GitHub Free, required reviewers on the `prod` environment need a public repository; add one when you make the repository public |
 
 On GitHub, a CI run measured about 8 minutes in total: the `spark` job took about 8 minutes (467 s), the longest job, and `python` about 1 minute.
 

@@ -245,8 +245,8 @@ Triggers: the app (Jobs API `run-now` as `sp_stockout_radar_app`), CI (`databric
 ## 11. CI/CD
 
 - `ci.yml` (PR and push): ruff, pytest (unit + local Spark on synthetic data), gitleaks full history, `terraform fmt -check` and `validate` for all stacks, `terraform plan` for `infra/databricks/project` (staging) through OIDC state access + plan guard, `databricks bundle validate`, frontend lint/typecheck/tests. Least `permissions`, actions pinned by SHA, concurrency groups, no secrets for fork PRs.
-- `deploy.yml` (push to `main`): deploy to staging as `sp_stockout_radar_staging`, run the job and check its result (`dq_checks` asserts the gold row counts); then the `prod` GitHub environment (required reviewer) deploys to prod as `sp_stockout_radar_prod`.
-- On GitHub Free, environment reviewers need a public repo. While the repo is private, the prod job runs from `workflow_dispatch`.
+- `deploy.yml` (push to `main`): deploy to staging as `sp_stockout_radar_staging`, run the job and require a `SUCCESS` result (`dq_checks` asserts the gold row counts). It never deploys prod.
+- `release.yml` (push of a `v*` tag): check that the tagged commit is on `main` and passed `deploy.yml`, then deploy it to prod as `sp_stockout_radar_prod` through the `prod` GitHub environment (required reviewer once the repo is public; GitHub Free needs a public repo for it). A manual run with an older tag rolls back.
 - Terraform `apply` is never run by CI.
 
 ## 12. Make targets (the README's contract)

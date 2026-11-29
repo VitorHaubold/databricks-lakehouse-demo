@@ -8,7 +8,7 @@ Who can change what in each environment, what enforces it, and how to check it y
 flowchart LR
   eng["Engineers<br/>supply_chain_engineers"]
   subgraph gh["GitHub"]
-    pr["Pull request<br/>7 CI checks"] -->|if green| main["Merge to main"] -->|same commit| disp["Dispatch target=prod<br/>prod environment"]
+    pr["Pull request<br/>7 CI checks"] -->|if green| main["Merge to main"] -->|"staging passed, you tag it"| disp["Tag v*<br/>prod environment"]
   end
   subgraph ws["Databricks workspace"]
     dev[("dev_supply_chain<br/>sandbox")]
@@ -67,11 +67,12 @@ The job reads its SQL files and notebooks from the deployment folder at run time
 
 ## Promotion
 
-[.github/workflows/deploy.yml](../.github/workflows/deploy.yml):
+1. **Staging, automatic.** A merge to `main` runs [deploy.yml](../.github/workflows/deploy.yml): deploy staging and run the whole job. It passes only when the run ends `SUCCESS`; `bundle run` alone also accepts `SUCCESS_WITH_FAILURES`, where a task failed but the last checks passed. Nothing reaches prod.
+2. **Prod, by decision.** Pushing a `v*` tag runs [release.yml](../.github/workflows/release.yml). It deploys the tagged commit only if that commit is on `main` and has a successful `deploy.yml` run, so prod gets exactly the code staging validated, without running staging again. The deploy goes through the `prod` GitHub environment: its secrets, and once the repository is public a required reviewer.
+3. **Rollback** is a manual run of `release.yml` with an older tag.
+4. CI reaches AWS through GitHub OIDC (no stored keys) and Databricks with each environment's service principal, stored as that GitHub environment's secrets.
 
-1. A merge to `main` deploys staging and runs the whole job. The step passes only when the run ends `SUCCESS`. `bundle run` alone also accepts `SUCCESS_WITH_FAILURES`, where a task failed but the last checks passed.
-2. Prod is a manual `workflow_dispatch` of the same commit, through the `prod` GitHub environment, after staging passes again.
-3. CI reaches AWS through GitHub OIDC (no stored keys) and Databricks with each environment's service principal, stored as that GitHub environment's secrets.
+Who may push `v*` tags is the real release permission, so a tag ruleset limits it to repository admins (public-flip checklist).
 
 ## Check it yourself
 
