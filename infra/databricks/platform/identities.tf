@@ -31,13 +31,13 @@ removed {
 }
 
 resource "databricks_service_principal" "staging" {
-  display_name          = "sp_stockout_radar_staging"
+  display_name          = "sp_supply_chain_staging"
   workspace_access      = true
   databricks_sql_access = true
 }
 
 resource "databricks_service_principal" "prod" {
-  display_name          = "sp_stockout_radar_prod"
+  display_name          = "sp_supply_chain_prod"
   workspace_access      = true
   databricks_sql_access = true
 }

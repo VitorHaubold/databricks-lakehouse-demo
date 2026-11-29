@@ -44,10 +44,17 @@ NAME_RULES: dict[str, Rule] = {
     "aws_sns_topic_subscription": Rule("topic_arn", _TOPIC_ARN, search=True),
     "aws_budgets_budget": Rule("name", "^stockout-radar-"),
     "databricks_catalog": Rule("name", "^(dev|staging|prod)_supply_chain$"),
-    "databricks_schema": Rule("name", "^stockout_radar_(landing|bronze|silver|gold|ops)$"),
-    "databricks_volume": Rule("schema_name", "^stockout_radar_(landing|ops)$"),
+    # The stockout_radar_ schemas are legacy until M10 Task 10.2 (DECISIONS #60).
+    "databricks_schema": Rule(
+        "name",
+        "^(landing|bronze|silver|conformed|stockout_risk|ops"
+        "|stockout_radar_(landing|bronze|silver|gold|ops))$",
+    ),
+    "databricks_volume": Rule("schema_name", "^(landing|ops|stockout_radar_(landing|ops))$"),
     "databricks_group": Rule("display_name", "^supply_chain_(engineers|analysts)$"),
-    "databricks_service_principal": Rule("display_name", "^sp_stockout_radar_(staging|prod|app)$"),
+    "databricks_service_principal": Rule(
+        "display_name", "^(sp_supply_chain_(staging|prod)|sp_stockout_radar_app)$"
+    ),
     "databricks_sql_endpoint": Rule("name", "^Serverless Starter Warehouse$"),
     # These only attach to the objects above.
     "databricks_grants": Rule(None, None),

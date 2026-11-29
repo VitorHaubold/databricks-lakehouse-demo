@@ -99,16 +99,16 @@ Full rules in `docs/NAMING.md`.
 | Vitor (workspace admin) | User, OAuth U2M via CLI profile | Runs Terraform and dev deploys locally |
 | `supply_chain_engineers` | Account group (created in the workspace UI) | Engineers; Vitor is a member |
 | `supply_chain_analysts` | Group | Read-only consumers of gold |
-| `sp_stockout_radar_staging` | Service principal | CI deploys to staging; `run_as` of the staging job |
-| `sp_stockout_radar_prod` | Service principal | CI deploys to prod; `run_as` of the prod job; owns prod objects |
+| `sp_supply_chain_staging` | Service principal | CI deploys to staging; `run_as` of the staging job |
+| `sp_supply_chain_prod` | Service principal | CI deploys to prod; `run_as` of the prod job; owns prod objects |
 | `sp_stockout_radar_app` | Service principal | The Next.js app: reads gold and ops, triggers the prod job |
 
 | Grant | dev | staging | prod |
 |---|---|---|---|
 | `supply_chain_engineers` | ALL PRIVILEGES on catalog | USE + SELECT; WRITE VOLUME on landing | USE + SELECT; WRITE VOLUME on landing |
 | `supply_chain_analysts` | none | none | USE CATALOG; USE SCHEMA + SELECT on `stockout_radar_gold` |
-| `sp_stockout_radar_staging` | none | USE CATALOG, CREATE/MODIFY on project schemas; CAN_USE on the warehouse | none |
-| `sp_stockout_radar_prod` | none | none | USE CATALOG, CREATE/MODIFY on project schemas; CAN_USE on the warehouse |
+| `sp_supply_chain_staging` | none | USE CATALOG, CREATE/MODIFY on project schemas; CAN_USE on the warehouse | none |
+| `sp_supply_chain_prod` | none | none | USE CATALOG, CREATE/MODIFY on project schemas; CAN_USE on the warehouse |
 | `sp_stockout_radar_app` | none | none | USE CATALOG; USE SCHEMA + SELECT on `stockout_radar_gold` and `stockout_radar_ops`; CAN_USE on the warehouse; CAN_MANAGE_RUN on the prod job |
 
 Whoever triggers a job, it runs as its `run_as` identity, so the app can start the pipeline but cannot write data.
@@ -245,8 +245,8 @@ Triggers: the app (Jobs API `run-now` as `sp_stockout_radar_app`), CI (`databric
 ## 11. CI/CD
 
 - `ci.yml` (PR and push): ruff, pytest (unit + local Spark on synthetic data), gitleaks full history, `terraform fmt -check` and `validate` for all stacks, `terraform plan` for `infra/databricks/project` (staging) through OIDC state access + plan guard, `databricks bundle validate`, frontend lint/typecheck/tests. Least `permissions`, actions pinned by SHA, concurrency groups, no secrets for fork PRs.
-- `deploy.yml` (push to `main`): deploy to staging as `sp_stockout_radar_staging`, run the job and require a `SUCCESS` result (`dq_checks` asserts the gold row counts). It never deploys prod.
-- `release.yml` (push of a `v*` tag): check that the tagged commit is on `main` and passed `deploy.yml`, then deploy it to prod as `sp_stockout_radar_prod` through the `prod` GitHub environment (required reviewer once the repo is public; GitHub Free needs a public repo for it). A manual run with an older tag rolls back.
+- `deploy.yml` (push to `main`): deploy to staging as `sp_supply_chain_staging`, run the job and require a `SUCCESS` result (`dq_checks` asserts the gold row counts). It never deploys prod.
+- `release.yml` (push of a `v*` tag): check that the tagged commit is on `main` and passed `deploy.yml`, then deploy it to prod as `sp_supply_chain_prod` through the `prod` GitHub environment (required reviewer once the repo is public; GitHub Free needs a public repo for it). A manual run with an older tag rolls back.
 - Terraform `apply` is never run by CI.
 
 ## 12. Make targets (the README's contract)
