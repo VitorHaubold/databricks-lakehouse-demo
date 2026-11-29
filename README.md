@@ -184,7 +184,7 @@ GitHub secrets for CI (not in `.env`):
 
 | Secret | Scope | Value |
 |---|---|---|
-| `DATABRICKS_HOST`, `DATABRICKS_WAREHOUSE_ID` | Repository | Same as `.env` |
+| `DATABRICKS_HOST` | Repository | Same as `.env` |
 | `AWS_ROLE_ARN`, `TF_STATE_BUCKET`, `AWS_REGION` | Repository | Printed by `make tf-aws`; same as `.env` |
 | `DATABRICKS_CLIENT_ID`, `DATABRICKS_CLIENT_SECRET` | Environments `staging` and `prod` | Set by `make sp-secrets`; valid 90 days, rotate by running it again |
 | `ALERT_EMAIL` | Repository | Same as `TF_VAR_alert_email` |
@@ -222,7 +222,7 @@ The app reads the environment in `STOCKOUT_RADAR_ENV` using the `sp_stockout_rad
 
 | Trigger | Workflow | What happens |
 |---|---|---|
-| Pull request | `ci.yml` | Lint, tests (unit + local Spark), gitleaks, Terraform fmt/validate/plan, bundle validate, frontend lint/typecheck/tests |
+| Pull request and push to `main` | `ci.yml` | Jobs `python` (`make check`), `spark` (local Spark tests), `gitleaks`, `terraform` (fmt and validate, all stacks), `tf-plan` (staging project plan and plan guard, same-repo runs only), `bundle` (validate for staging, same-repo runs only), `frontend` (lint, typecheck, tests) |
 | Merge to `main` | `deploy.yml` | Deploy the bundle to **staging**, run the job, check gold row counts |
 | Approval in the `prod` environment | `deploy.yml` | Deploy the bundle to **prod** |
 

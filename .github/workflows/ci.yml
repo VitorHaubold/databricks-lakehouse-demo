@@ -25,6 +25,22 @@ jobs:
       - run: uv sync --frozen
       - run: make check
 
+  spark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: make test-spark
+
   terraform:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -50,3 +66,96 @@ jobs:
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz" | sha256sum -c -
           tar -xzf gitleaks.tar.gz gitleaks
       - run: ./gitleaks git --redact --verbose --config .gitleaks.toml
+
+  # Same-repo runs only: fork PRs get no secrets, and nothing here uses pull_request_target.
+  tf-plan:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: staging
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ secrets.AWS_REGION }}
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+      TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+      TF_VAR_env: staging
+      PROJECT: infra/databricks/project
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ secrets.AWS_REGION }}
+      - name: Init the staging state
+        run: |
+          terraform -chdir="$PROJECT" init -input=false -reconfigure \
+            -backend-config=bucket="$TF_STATE_BUCKET" -backend-config=region="$AWS_REGION" \
+            -backend-config=key=databricks/project/staging.tfstate
+      - name: Plan
+        run: |
+          terraform -chdir="$PROJECT" plan -input=false -lock=false -no-color -out=plan.out | tee plan.txt
+          terraform -chdir="$PROJECT" show -json plan.out > "$PROJECT/plan.json"
+      - name: Plan guard
+        id: guard
+        run: uv run --frozen python scripts/plan_guard.py "$PROJECT/plan.json" 2>&1 | tee guard.txt
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Terraform plan (staging, infra/databricks/project)"
+            echo
+            echo "- Plan: $(grep -E '^(Plan:|No changes)' plan.txt | head -n 1 || true)"
+            echo "- Plan guard: ${{ steps.guard.outcome }}"
+            if [ -s guard.txt ]; then
+              echo
+              echo '```'
+              cat guard.txt
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  bundle:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: staging
+    env:
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+      ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: databricks/setup-cli@2da6132749245fbffb3c10d57cec219de3669967 # v1.26.0
+      - run: >
+          databricks bundle validate -t staging
+          --var run_as_application_id="$DATABRICKS_CLIENT_ID"
+          --var notification_email="$ALERT_EMAIL"
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run check
