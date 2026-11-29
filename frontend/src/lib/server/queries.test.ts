@@ -64,7 +64,7 @@ describe("getRisk", () => {
     expect(executed).toHaveLength(1);
     const { sql, namedParameters } = executed[0];
     expect(namedParameters).toEqual({ store: "CA_1", item: "FOODS_3_090", level: "high" });
-    expect(sql).toContain("prod_supply_chain.stockout_radar_gold.vw_stockout_risk_latest");
+    expect(sql).toContain("prod_supply_chain.stockout_risk.vw_stockout_risk_latest");
     expect(sql).toContain("store_id = :store");
     expect(sql).toContain("ORDER BY p_stockout DESC");
     expect(sql).toContain("LIMIT 500");
@@ -79,7 +79,7 @@ describe("getQuality", () => {
     await getQuality();
 
     const [first, ...rest] = executed;
-    expect(first.sql).toContain("prod_supply_chain.stockout_radar_ops.pipeline_runs");
+    expect(first.sql).toContain("prod_supply_chain.ops.pipeline_runs");
     expect(rest.length).toBeGreaterThanOrEqual(4);
     for (const statement of rest.filter((s) => s.sql.includes("run_id = :run_id"))) {
       expect(Object.keys(statement.namedParameters)).toEqual(["run_id"]);

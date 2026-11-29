@@ -9,7 +9,7 @@ The conformed dimensions shared by every datamart: `dim_date`, `dim_store` and `
 - `job.yml`: the job `conformed_dimensions`. Paths in it are relative to the file. The orchestrator `stockout_radar_pipeline` runs it after both sources.
 
 ## Conventions
-- The first statement of every file is `USE IDENTIFIER(:catalog || '.stockout_radar_gold');`. Other schemas are referenced by two-part names (`stockout_radar_silver.stores`).
+- The first statement of every file is `USE IDENTIFIER(:catalog || '.conformed');`. Other schemas are referenced by two-part names (`silver.stores`).
 - Parameters are only `:catalog` and `:as_of_date`. Never put a `;` inside a string literal or comment: the local test harness splits statements on a semicolon at the end of a line.
 - Dimensions are rebuilt on each run: `CREATE TABLE IF NOT EXISTS name (columns, each with COMMENT) USING DELTA COMMENT '...';` followed by `INSERT OVERWRITE name SELECT ...;`. A column change needs the table dropped once (dev: by hand; staging/prod: Vitor). The `SELECT` lists columns in the DDL order.
 - Every table and column has a `COMMENT`; the DDL carries its own comments.

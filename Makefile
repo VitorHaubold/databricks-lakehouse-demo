@@ -133,7 +133,7 @@ sp-secrets: ## Create SP OAuth secrets into .env and GitHub (Vitor only)
 	$(MAKE) require-DATABRICKS_CONFIG_PROFILE $(if $(findstring github,$(TARGETS)),require-TF_VAR_github_repository)
 	uv run python scripts/sp_secrets.py --targets $(TARGETS)
 
-M5_LANDING = dbfs:/Volumes/$(ENV)_supply_chain/stockout_radar_landing/m5
+M5_LANDING = dbfs:/Volumes/$(ENV)_supply_chain/landing/m5
 
 upload: ## Upload the M5 backfill, calendar and prices to ENV's landing volume
 	$(MAKE) require-env-value ENV=$(ENV)

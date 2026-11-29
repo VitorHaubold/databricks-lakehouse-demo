@@ -4,7 +4,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
-from pipeline_parts import ensure_all_silver_tables
+from pipeline_parts import ensure_all_silver_tables, gold_schema
 
 pytestmark = pytest.mark.spark
 
@@ -34,9 +34,9 @@ GOLD_FILES = [
 
 
 def _drop_all(spark, names):
-    spark.sql(f"DROP VIEW IF EXISTS {names.table('gold', 'vw_stockout_risk_latest')}")
+    spark.sql(f"DROP VIEW IF EXISTS {names.table('stockout_risk', 'vw_stockout_risk_latest')}")
     for table in GOLD:
-        spark.sql(f"DROP TABLE IF EXISTS {names.table('gold', table)}")
+        spark.sql(f"DROP TABLE IF EXISTS {names.table(gold_schema(table), table)}")
     for table in SILVER:
         spark.sql(f"DROP TABLE IF EXISTS {names.table('silver', table)}")
 

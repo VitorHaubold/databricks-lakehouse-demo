@@ -1,4 +1,4 @@
-USE IDENTIFIER(:catalog || '.stockout_radar_gold');
+USE IDENTIFIER(:catalog || '.conformed');
 
 CREATE TABLE IF NOT EXISTS dim_date (
     date_key INT COMMENT 'Day as a number yyyymmdd, for example 20160424',
@@ -34,4 +34,4 @@ SELECT
     is_snap_ca,
     is_snap_tx,
     is_snap_wi
-FROM stockout_radar_silver.calendar_days;
+FROM silver.calendar_days;

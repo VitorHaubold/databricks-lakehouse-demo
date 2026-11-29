@@ -1,4 +1,4 @@
-USE IDENTIFIER(:catalog || '.stockout_radar_gold');
+USE IDENTIFIER(:catalog || '.stockout_risk');
 
 CREATE TABLE IF NOT EXISTS fact_inventory_daily (
     date_key INT COMMENT 'Simulated day as yyyymmdd; joins to dim_date',
@@ -21,4 +21,4 @@ SELECT
     received_units,
     lost_sales_units,
     data_source
-FROM stockout_radar_silver.sim_inventory_daily;
+FROM silver.sim_inventory_daily;

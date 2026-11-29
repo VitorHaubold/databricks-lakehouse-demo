@@ -8,6 +8,6 @@ SELECT
     count_if(risk_level = 'medium') AS medium_risk,
     round(avg(p_stockout), 3) AS avg_p_stockout,
     round(max(p_stockout), 3) AS max_p_stockout
-FROM stockout_radar_gold.vw_stockout_risk_latest
+FROM stockout_risk.vw_stockout_risk_latest
 GROUP BY store_id, state_id
 ORDER BY high_risk DESC, avg_p_stockout DESC;

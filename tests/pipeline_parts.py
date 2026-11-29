@@ -14,5 +14,10 @@ RULES = {**m5.RULES, **open_meteo.RULES}
 SILVER_TABLES = {**m5.TABLES, **open_meteo.TABLES, **stockout_risk.TABLES}
 
 
+def gold_schema(table: str) -> str:
+    """The schema of a gold table: the dimensions are conformed, every fact is the mart's."""
+    return "conformed" if table.startswith("dim_") else "stockout_risk"
+
+
 def ensure_all_silver_tables(spark, names) -> None:
     ensure_silver_tables(spark, names, SILVER_TABLES)

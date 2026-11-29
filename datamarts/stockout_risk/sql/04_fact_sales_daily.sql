@@ -1,4 +1,4 @@
-USE IDENTIFIER(:catalog || '.stockout_radar_gold');
+USE IDENTIFIER(:catalog || '.stockout_risk');
 
 CREATE TABLE IF NOT EXISTS fact_sales_daily (
     date_key INT COMMENT 'Day of the sales as yyyymmdd; joins to dim_date',
@@ -19,8 +19,8 @@ SELECT
     s.units_sold,
     p.sell_price,
     CAST(s.units_sold * p.sell_price AS DECIMAL(18,2)) AS revenue
-FROM stockout_radar_silver.sales_daily AS s
-LEFT JOIN stockout_radar_silver.calendar_days AS c
+FROM silver.sales_daily AS s
+LEFT JOIN silver.calendar_days AS c
     ON s.sales_date = c.calendar_date
-LEFT JOIN stockout_radar_silver.item_prices_weekly AS p
+LEFT JOIN silver.item_prices_weekly AS p
     ON s.store_id = p.store_id AND s.item_id = p.item_id AND c.wm_yr_wk = p.wm_yr_wk;

@@ -1,4 +1,4 @@
-USE IDENTIFIER(:catalog || '.stockout_radar_gold');
+USE IDENTIFIER(:catalog || '.conformed');
 
 CREATE TABLE IF NOT EXISTS dim_store (
     store_id STRING COMMENT 'M5 store id, for example CA_1',
@@ -18,4 +18,4 @@ SELECT
         WHEN 'WI' THEN 'Wisconsin'
     END AS state_name,
     weather_location_id
-FROM stockout_radar_silver.stores;
+FROM silver.stores;

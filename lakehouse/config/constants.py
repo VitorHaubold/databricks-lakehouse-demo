@@ -1,9 +1,8 @@
 from dataclasses import dataclass
 from datetime import date
 
-PROJECT = "stockout_radar"
 ENVIRONMENTS = ("dev", "staging", "prod")
-LAYERS = ("landing", "bronze", "silver", "gold", "ops")
+SCHEMAS = ("landing", "bronze", "silver", "conformed", "stockout_risk", "ops")
 
 # M5 day d_1184, d_1885 and d_1913.
 HISTORY_START = date(2014, 4, 26)
