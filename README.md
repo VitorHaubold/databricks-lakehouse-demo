@@ -343,6 +343,7 @@ Defined in `.env` (copied from `.env.example`, never committed).
 - `docs/NAMING.md`: catalog, schema, table, column and identity naming
 - `docs/DECISIONS.md`: decision log
 - `docs/LIMITATIONS_LOG.md`: Databricks Free Edition limits found and their workarounds
+- `docs/RUNBOOK.md`: run, replay, debug, triage, rotate secrets, tear down
 
 ## Cost and teardown
 
