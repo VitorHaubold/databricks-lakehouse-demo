@@ -1,5 +1,8 @@
 locals {
   github_oidc_url = "https://token.actions.githubusercontent.com"
+  # GitHub's default sub starts with repo:<owner>/<name>; a repository with immutable subjects
+  # uses repo:<owner>@<owner_id>/<name>@<repo_id> instead.
+  github_sub_prefix = coalesce(var.github_oidc_subject_prefix, "repo:${var.github_repository}")
   oidc_provider_arn = (
     var.create_github_oidc_provider
     ? aws_iam_openid_connect_provider.github[0].arn
@@ -36,10 +39,10 @@ resource "aws_iam_role" "github_actions" {
         }
         StringLike = {
           "token.actions.githubusercontent.com:sub" = [
-            "repo:${var.github_repository}:pull_request",
-            "repo:${var.github_repository}:ref:refs/heads/main",
-            "repo:${var.github_repository}:environment:staging",
-            "repo:${var.github_repository}:environment:prod",
+            "${local.github_sub_prefix}:pull_request",
+            "${local.github_sub_prefix}:ref:refs/heads/main",
+            "${local.github_sub_prefix}:environment:staging",
+            "${local.github_sub_prefix}:environment:prod",
           ]
         }
       }

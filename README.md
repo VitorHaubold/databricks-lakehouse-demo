@@ -261,6 +261,13 @@ Do this after sections 1 to 7. Commands run from the repository root with `gh` l
    gh api -X PUT repos/<owner>/stockout-radar/environments/staging
    gh api -X PUT repos/<owner>/stockout-radar/environments/prod
    ```
+   New GitHub repositories sign OIDC tokens with an immutable subject built from IDs (`repo:<owner>@<owner_id>/<repo>@<repo_id>:...`), which the AWS role must trust. If this prints `"use_immutable_subject":true`, copy its `sub_claim_prefix` into `.env` as `TF_VAR_github_oidc_subject_prefix`, load `.env` again and re-apply the AWS stack:
+   ```bash
+   gh api repos/<owner>/stockout-radar/actions/oidc/customization/sub
+   set -a; source .env; set +a
+   make tf-aws
+   ```
+   Without it, CI fails at the AWS step with `Not authorized to perform sts:AssumeRoleWithWebIdentity`.
 2. Set the repository secrets and the variable that the workflows read (names below match `ci.yml` and `deploy.yml`; values go through stdin):
    ```bash
    set -a; source .env; set +a
@@ -328,6 +335,7 @@ Defined in `.env` (copied from `.env.example`, never committed).
 | `TF_VAR_alert_email` | Your email for the budget alert and job failure emails |
 | `TF_VAR_github_repository` | `<owner>/<repo>` of your copy |
 | `TF_VAR_create_github_oidc_provider` | `true`, unless section 4 step 3 found an existing provider |
+| `TF_VAR_github_oidc_subject_prefix` | Empty, or the `sub_claim_prefix` from section 8 step 1 when the repo uses immutable OIDC subjects |
 
 ## Documentation
 
