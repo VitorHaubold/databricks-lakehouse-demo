@@ -7,7 +7,12 @@ The gold layer as SQL files, run by the job's SQL tasks on a serverless SQL ware
 - The first statement of every gold file is `USE IDENTIFIER(:catalog || '.stockout_radar_gold');`. Other schemas are referenced by two-part names (`stockout_radar_silver.sales_daily`).
 - Parameters are only `:catalog` and `:as_of_date`. Never put a `;` inside a string literal or comment: the local test harness splits statements on a semicolon at the end of a line.
 - Dims and full-history facts are rebuilt on each run: `CREATE TABLE IF NOT EXISTS name (columns, each with COMMENT) USING DELTA [CLUSTER BY (...)] COMMENT '...';` followed by `INSERT OVERWRITE name SELECT ...;`. A column change needs the table dropped once (dev: by hand; staging/prod: Vitor). Facts add `CLUSTER BY (store_id, item_id)` (`fact_weather_daily`: `CLUSTER BY (state_id)`). The `SELECT` lists columns in the DDL order.
-- Every table and every column has a `COMMENT`.
+- Snapshot facts (`fact_demand_forecast`, `fact_stockout_risk`) keep one snapshot per as-of day: `CREATE TABLE IF NOT EXISTS ...;` then `MERGE INTO name USING (WITH ... SELECT ...) ON <keys> WHEN MATCHED THEN UPDATE SET * WHEN NOT MATCHED THEN INSERT *;`. Snapshots of other as-of days accumulate, a re-run for the same as-of day replaces its rows, and nothing is deleted. Keys: `(as_of_date_key, forecast_date_key, store_id, item_id)` and `(as_of_date_key, store_id, item_id)`.
+- The as-of day is `COALESCE(TRY_CAST(NULLIF(:as_of_date, '') AS DATE), (SELECT max(sales_date) FROM stockout_radar_silver.sales_daily))`. Each statement computes it in its own CTE: no session variables or temp views.
+- Missing days count as 0 units: a series without a `sales_daily` row on a day of a window sold 0 that day (as in the simulation's gap fill). Means divide by the window length (28, 56, 8 per weekday), and the residual std runs over a `sequence` date grid times the series, left-joined to sales.
+- `fact_stockout_risk.on_hand_units` is 0 when the simulation has no row for the series on the as-of day, so `p_stockout` is never NULL.
+- `vw_stockout_risk_latest` is `CREATE OR REPLACE VIEW name (cols with COMMENT) COMMENT '...' AS SELECT ...` and shows only `max(as_of_date_key)` of `fact_stockout_risk`.
+- Every table, view and column has a `COMMENT`.
 - `dim_date.date_key = CAST(date_format(calendar_date, 'yyyyMMdd') AS INT)`; `event_name = event_name_1`, `event_type = event_type_1`; `day_of_week = dayofweek(calendar_date)` (1 = Sunday); `is_weekend` for Saturday and Sunday.
 - `fact_sales_daily.revenue = units_sold * sell_price` (NULL when the week has no price).
 - `fact_inventory_daily` and `fact_stockout_risk` carry `data_source`.
@@ -19,7 +24,7 @@ The gold layer as SQL files, run by the job's SQL tasks on a serverless SQL ware
 - Use a table or column without a `COMMENT`.
 
 ## Tests
-`tests/spark/test_gold.py` runs the files on local Spark with hand-made silver rows. Local Spark does not bind named parameters (`UNBOUND_SQL_PARAMETER`, and `IDENTIFIER` rejects a concatenated parameter as not constant), so its `run_gold_sql` helper replaces `USE IDENTIFIER(:catalog || '.stockout_radar_gold')` and `:as_of_date` in the text; the files keep the parameters. Run it with `make test-spark`.
+`tests/spark/test_gold.py` (dims and base facts) and `tests/spark/test_gold_risk.py` (forecast, risk, view; expected values from the formulas in Python) run the files on local Spark with hand-made silver rows. Local Spark does not bind named parameters (`UNBOUND_SQL_PARAMETER`, and `IDENTIFIER` rejects a concatenated parameter as not constant), so the `run_gold_sql` fixture in `tests/spark/conftest.py` replaces `USE IDENTIFIER(:catalog || '.stockout_radar_gold')` and `:as_of_date` in the text; the files keep the parameters. Run it with `make test-spark`.
 
 ## Decisions
 | Date | Decision | Reason |

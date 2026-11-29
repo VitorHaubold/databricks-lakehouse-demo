@@ -10,6 +10,8 @@ from pyspark.sql import SparkSession
 from stockout_radar.config import LAYERS, Names
 
 REPO = Path(__file__).resolve().parents[2]
+GOLD_SQL = REPO / "sql" / "gold"
+USE_GOLD = "USE IDENTIFIER(:catalog || '.stockout_radar_gold')"
 
 
 @pytest.fixture(scope="session")
@@ -74,3 +76,39 @@ def synthetic_bad_root(synthetic_with_bad_rows) -> Path:
 @pytest.fixture
 def names(spark) -> Names:
     return Names("spark_catalog")
+
+
+@pytest.fixture
+def run_gold_sql(spark, names):
+    """Run gold SQL files like the job's SQL tasks.
+
+    Local Spark does not bind named parameters, so `:catalog` and `:as_of_date` are replaced in
+    the text. Statements are split on a semicolon at the end of a line.
+    """
+
+    def run(files: list[str], as_of_date: str = "") -> None:
+        for name in files:
+            text = (GOLD_SQL / name).read_text()
+            text = text.replace(USE_GOLD, f"USE {names.catalog}.stockout_radar_gold")
+            text = text.replace(":as_of_date", f"'{as_of_date}'")
+            for statement in text.split(";\n"):
+                if statement.strip():
+                    spark.sql(statement)
+
+    return run
+
+
+@pytest.fixture
+def insert_silver(spark, names):
+    """Insert hand-made rows into some columns of a silver table."""
+
+    def insert(table: str, schema: str, rows: list[tuple]) -> None:
+        frame = spark.createDataFrame(rows, schema)
+        columns = ", ".join(frame.columns)
+        frame.createOrReplaceTempView("hand_made")
+        spark.sql(
+            f"INSERT INTO {names.table('silver', table)} ({columns}) "
+            f"SELECT {columns} FROM hand_made"
+        )
+
+    return insert

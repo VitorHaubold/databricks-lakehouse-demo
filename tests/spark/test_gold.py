@@ -1,6 +1,5 @@
 from datetime import date
 from decimal import Decimal
-from pathlib import Path
 
 import pytest
 
@@ -8,8 +7,6 @@ from stockout_radar.silver import ensure_silver_tables
 
 pytestmark = pytest.mark.spark
 
-GOLD_SQL = Path(__file__).resolve().parents[2] / "sql" / "gold"
-USE_GOLD = "USE IDENTIFIER(:catalog || '.stockout_radar_gold')"
 SILVER = (
     "sales_daily",
     "item_prices_weekly",
@@ -48,39 +45,8 @@ def empty_tables(spark, names):
     _drop_all(spark, names)
 
 
-@pytest.fixture
-def run_gold_sql(spark, names):
-    """Run gold SQL files like the job's SQL tasks.
-
-    Local Spark does not bind named parameters, so `:catalog` and `:as_of_date` are replaced in
-    the text. Statements are split on a semicolon at the end of a line.
-    """
-
-    def run(files: list[str], as_of_date: str = "") -> None:
-        for name in files:
-            text = (GOLD_SQL / name).read_text()
-            text = text.replace(USE_GOLD, f"USE {names.catalog}.stockout_radar_gold")
-            text = text.replace(":as_of_date", f"'{as_of_date}'")
-            for statement in text.split(";\n"):
-                if statement.strip():
-                    spark.sql(statement)
-
-    return run
-
-
-def _insert(spark, names, table, schema, rows):
-    frame = spark.createDataFrame(rows, schema)
-    columns = ", ".join(frame.columns)
-    frame.createOrReplaceTempView("hand_made")
-    spark.sql(
-        f"INSERT INTO {names.table('silver', table)} ({columns}) SELECT {columns} FROM hand_made"
-    )
-
-
-def _fill_silver(spark, names):
-    _insert(
-        spark,
-        names,
+def _fill_silver(insert):
+    insert(
         "calendar_days",
         "calendar_date DATE, wm_yr_wk INT, day_name STRING, event_name_1 STRING, "
         "event_type_1 STRING, is_snap_ca BOOLEAN, is_snap_tx BOOLEAN, is_snap_wi BOOLEAN",
@@ -90,9 +56,7 @@ def _fill_silver(spark, names):
             (NEXT_WEEK, 11614, "Saturday", None, None, False, False, False),
         ],
     )
-    _insert(
-        spark,
-        names,
+    insert(
         "item_prices_weekly",
         "store_id STRING, item_id STRING, wm_yr_wk INT, sell_price DECIMAL(10,2)",
         [
@@ -100,9 +64,7 @@ def _fill_silver(spark, names):
             ("TX_1", "A", 11613, Decimal("9.99")),
         ],
     )
-    _insert(
-        spark,
-        names,
+    insert(
         "sales_daily",
         "store_id STRING, item_id STRING, sales_date DATE, units_sold INT",
         [
@@ -111,9 +73,7 @@ def _fill_silver(spark, names):
             ("CA_1", "B", SUNDAY, 2),
         ],
     )
-    _insert(
-        spark,
-        names,
+    insert(
         "weather_daily",
         "location_id STRING, weather_date DATE, state_id STRING, temp_max_c DOUBLE, "
         "temp_min_c DOUBLE, precipitation_mm DOUBLE",
@@ -123,9 +83,7 @@ def _fill_silver(spark, names):
             ("houston", SUNDAY, "TX", 28.0, 18.0, 5.5),
         ],
     )
-    _insert(
-        spark,
-        names,
+    insert(
         "sim_inventory_daily",
         "store_id STRING, item_id STRING, inventory_date DATE, received_units INT, "
         "lost_sales_units INT, closing_units INT, data_source STRING",
@@ -137,8 +95,8 @@ def _fill_silver(spark, names):
     )
 
 
-def test_dim_date_keys(spark, names, run_gold_sql):
-    _fill_silver(spark, names)
+def test_dim_date_keys(spark, names, run_gold_sql, insert_silver):
+    _fill_silver(insert_silver)
 
     run_gold_sql(["01_dim_date.sql"])
 
@@ -155,10 +113,8 @@ def test_dim_date_keys(spark, names, run_gold_sql):
     assert dim.count() == 3
 
 
-def test_dim_store_state_names(spark, names, run_gold_sql):
-    _insert(
-        spark,
-        names,
+def test_dim_store_state_names(spark, names, run_gold_sql, insert_silver):
+    insert_silver(
         "stores",
         "store_id STRING, state_id STRING, weather_location_id STRING",
         [
@@ -178,8 +134,8 @@ def test_dim_store_state_names(spark, names, run_gold_sql):
     }
 
 
-def test_fact_sales_joins_weekly_price(spark, names, run_gold_sql):
-    _fill_silver(spark, names)
+def test_fact_sales_joins_weekly_price(spark, names, run_gold_sql, insert_silver):
+    _fill_silver(insert_silver)
 
     run_gold_sql(["04_fact_sales_daily.sql"])
 
@@ -196,8 +152,8 @@ def test_fact_sales_joins_weekly_price(spark, names, run_gold_sql):
     assert row("B", 20160424)["units_sold"] == 2
 
 
-def test_fact_grains_unique(spark, names, run_gold_sql):
-    _fill_silver(spark, names)
+def test_fact_grains_unique(spark, names, run_gold_sql, insert_silver):
+    _fill_silver(insert_silver)
 
     files = ["04_fact_sales_daily.sql", "05_fact_weather_daily.sql", "06_fact_inventory_daily.sql"]
     run_gold_sql(files)
