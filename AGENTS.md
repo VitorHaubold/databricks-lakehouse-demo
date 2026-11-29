@@ -30,9 +30,10 @@ If unsure which bucket a change is in, treat it as Vitor's.
 - `README.md`: pitch and the full setup guide. It is a contract: every command in it must work.
 - `AGENTS.md`: this file. `CLAUDE.md`: imports it.
 - `.claude/settings.json`: shared Claude Code permission rules.
-- `docs/`: `DESIGN.md`, `NAMING.md`, `DECISIONS.md`, `MODULE_TEMPLATE.md`, `LIMITATIONS_LOG.md`, `RUNBOOK.md`.
+- `docs/`: `DESIGN.md`, `NAMING.md`, `DECISIONS.md`, `MODULE_TEMPLATE.md`, `LIMITATIONS_LOG.md`, `RUNBOOK.md`, `GOVERNANCE.md`.
 - `src/stockout_radar/<module>/`: Python pipeline code, one folder per module (see Architecture).
 - `sql/gold/`: gold-layer SQL files run by the job's SQL tasks, in numbered order. `sql/analysis/`: example queries.
+- `notebooks/`: PySpark notebooks run by the job's notebook tasks. Each reads the catalog from a `catalog` widget (never hard-coded), names the table it writes in a `target = f"{catalog}.<schema>.<table>"` line, and has a local test in `tests/spark/test_notebooks.py`. Shared logic stays in `src/stockout_radar`.
 - `databricks.yml`, `resources/`: the Databricks Asset Bundle (job definition, targets dev, staging, prod).
 - `infra/`: Terraform stacks (`aws/bootstrap`, `aws/main`, `databricks/platform`, `databricks/project`, `databricks/account`).
 - `frontend/`: the Next.js app.

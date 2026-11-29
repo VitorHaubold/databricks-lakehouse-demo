@@ -35,7 +35,7 @@ dev = [
 line-length = 100
 target-version = "py312"
 # Python only: ruff 0.17 would also reformat code blocks in Markdown docs.
-include = ["*.py", "*.pyi", "**/pyproject.toml"]
+include = ["*.py", "*.pyi", "*.ipynb", "**/pyproject.toml"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "C90", "PL", "RUF"]
@@ -50,6 +50,8 @@ max-statements = 50
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["PLR2004"]
+# Databricks provides `spark` and `dbutils` to notebooks.
+"notebooks/*.ipynb" = ["F821"]
 
 [tool.pytest.ini_options]
 testpaths = ["src", "scripts/tests", "tests"]

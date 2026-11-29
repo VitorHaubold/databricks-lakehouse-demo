@@ -1,5 +1,7 @@
 """Every table the project creates is tagged in sql/gold/99_tags.sql.
 
+Job notebooks name the table they write in a `target = f"{catalog}.<schema>.<table>"` line.
+
 98 and 99 run on Databricks only (local Spark has no `SET TAGS`), so this checks the text.
 """
 
@@ -9,7 +11,9 @@ from pathlib import Path
 from stockout_radar.bronze.sources import SOURCES
 from stockout_radar.silver import KEYS
 
-GOLD_SQL = Path(__file__).resolve().parents[2] / "sql" / "gold"
+REPO = Path(__file__).resolve().parents[2]
+GOLD_SQL = REPO / "sql" / "gold"
+NOTEBOOK_TARGET = re.compile(r'target = f"\{catalog\}\.stockout_radar_\w+\.(\w+)"')
 CREATED = re.compile(
     r"CREATE\s+(?:TABLE\s+IF\s+NOT\s+EXISTS|OR\s+REPLACE\s+VIEW)\s+(\w+)", re.IGNORECASE
 )
@@ -24,6 +28,8 @@ def _tagged() -> dict[str, str]:
 
 def test_every_project_table_and_view_is_tagged():
     gold = {m[1] for f in GOLD_SQL.glob("0*.sql") for m in CREATED.finditer(f.read_text())}
+    notebooks = (REPO / "notebooks").glob("*.ipynb")
+    gold |= {m[1] for f in notebooks for m in NOTEBOOK_TARGET.finditer(f.read_text())}
     expected = gold | set(SOURCES) | set(KEYS) | {"sim_inventory_daily", "sim_purchase_orders"}
 
     assert expected - set(_tagged()) == set()
