@@ -39,7 +39,7 @@ If unsure which bucket a change is in, treat it as Vitor's.
 - `frontend/`: the Next.js app.
 - `scripts/`: repo scripts run from a laptop (`prepare_m5.py`, `generate_synthetic.py`, `create_catalogs.py`, `sp_secrets.py`, `plan_guard.py`). Not imported by the Python packages.
 - `tests/`: cross-module tests only (`tests/spark/` local Spark integration on synthetic data, `tests/sql/`; `tests/pipeline_parts.py` puts every source and mart together for them). Module tests live in their module.
-- `.github/workflows/`: `ci.yml`, `deploy.yml` (staging), `release.yml` (prod, by tag).
+- `.github/workflows/`: `ci.yml`, `deploy.yml` (staging), `release.yml` (prod, by tag). `.github/CODEOWNERS`: who reviews each area; a new source or mart adds its line.
 - Local only, gitignored: `.env`, `data/`, `reports/`, `prep/`, `.databricks/`, Terraform state.
 
 Nothing else goes at the top level without a line in `docs/DECISIONS.md`.

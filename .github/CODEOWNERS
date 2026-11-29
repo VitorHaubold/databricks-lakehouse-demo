@@ -1,0 +1,32 @@
+# Who reviews what (docs/GOVERNANCE.md, Review). GitHub uses the LAST matching line, so the default
+# comes first and narrower paths follow. Vitor is the only person today, so every line names him; the
+# comment after each block names the team that would own it in a company. Review is not required
+# yet (DECISIONS #63): GitHub does not let authors approve their own pull requests.
+# tests/test_codeowners.py fails if a source or datamart folder has no line of its own.
+
+# Default: the platform team.
+*                       @VitorHaubold
+
+# Platform: infrastructure, CI, the bundle and the shared engines. Team: platform.
+/infra/                 @VitorHaubold
+/.github/               @VitorHaubold
+/databricks.yml         @VitorHaubold
+/resources/             @VitorHaubold
+/lakehouse/             @VitorHaubold
+/scripts/               @VitorHaubold
+/pyproject.toml         @VitorHaubold
+/uv.lock                @VitorHaubold
+/Makefile               @VitorHaubold
+
+# Sources: one line per source system. Team: the engineers who own that integration.
+/sources/m5/            @VitorHaubold
+/sources/open_meteo/    @VitorHaubold
+
+# Conformed dimensions, shared by every datamart: changes need the agreement of every mart. Team: data modeling.
+/conformed/             @VitorHaubold
+
+# Datamarts: one line per mart. Team: the mart's domain engineers.
+/datamarts/stockout_risk/  @VitorHaubold
+
+# The app. Team: the app's developers.
+/frontend/              @VitorHaubold
