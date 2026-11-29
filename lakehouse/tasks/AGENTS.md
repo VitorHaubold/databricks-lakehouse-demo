@@ -1,7 +1,7 @@
 # lakehouse.tasks
 
 ## Purpose
-The job's command line: parses the arguments, builds the `TaskContext` and runs one task. It holds the `TASKS` registry, merged from the `TASKS` dict that each source and mart exports, and the `DECLARED` schema of every table, merged from what each package declares. It is the only place that reads command-line arguments, `dbutils` or environment variables. It holds no business logic.
+The job's command line: parses the arguments, builds the `TaskContext` and runs one task. It holds the `TASKS` registry, merged from the `TASKS` dict that each source and mart exports, and the `DECLARED` schema of every table, merged from what each package declares. It is the only place that reads command-line arguments or environment variables, and the only one that uses `dbutils`, except that a source's task code reads its own API key from its secret scope (root AGENTS.md, DECISIONS #67). It holds no business logic.
 
 ## Public entry
 `__init__.py` exports:

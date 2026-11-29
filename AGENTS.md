@@ -53,6 +53,7 @@ The goal is a repo that stays small and readable as it grows. These rules apply 
 - All Python pipeline code lives in three top-level packages, in **one folder per feature** (a module): `lakehouse/` (the shared platform), `sources/` (one folder per source system) and `datamarts/` (one folder per mart). One wheel holds all three. A module holds its code, its tests and its own `AGENTS.md`.
 - Each module has **one public entry**: its `__init__.py`. Other modules import only that, never internal files.
 - `lakehouse.tasks` is the only module that wires the others together: it holds the command line and the `TASKS` registry, merged from the `TASKS` dict that each source and mart exports, and is the only place that reads job parameters or environment variables. No module imports `lakehouse.tasks`.
+- One exception for secrets: a source's own task code may read that source's API key with `dbutils.secrets.get(scope=f"supply_chain_{ctx.env}", key="<source_system>_<name>")` (`from databricks.sdk.runtime import dbutils`) and pass it to its client. Nothing else reads `dbutils`, and a key never goes into a log line, a job parameter or a table ([DECISIONS #67](docs/DECISIONS.md)).
 - Sources never import each other or a datamart. The `lakehouse` engines never import a source or a mart.
 - A module may depend only on the modules listed under "Depends on" in its own `AGENTS.md`. No circular dependencies. import-linter enforces this.
 - Before editing a module, read its `AGENTS.md`. Its rules add to this file; where they conflict, the module's file wins for that module.
