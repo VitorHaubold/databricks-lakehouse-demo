@@ -213,6 +213,7 @@ GitHub secrets for CI (not in `.env`):
 cd frontend
 npm install
 npm run dev        # http://localhost:3000
+npm run check      # ESLint, tsc --noEmit, Vitest
 ```
 
 The app reads the environment in `STOCKOUT_RADAR_ENV` using the `sp_stockout_radar_app` service principal.
