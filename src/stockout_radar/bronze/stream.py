@@ -2,6 +2,7 @@ import os
 
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
+from pyspark.sql.types import StringType, StructField, StructType, TimestampType
 
 from stockout_radar.bronze.sources import BronzeSource
 from stockout_radar.config import Names
@@ -54,9 +55,12 @@ def stream_to_bronze(
     volume_path = f"{landing_root}/{source.volume}" if landing_root else None
     path = f"{volume_path or names.volume('landing', source.volume)}/{source.subdir}"
     checkpoint = f"{checkpoint_root or names.volume('ops', 'checkpoints')}/{source.table}"
+    table = names.table("bronze", source.table)
     if not os.path.isdir(path):
         # Nothing has landed yet (e.g. no weekly file before the first `make replay`); Auto Loader
-        # fails on a missing path, so report 0 rows. /Volumes paths are local files on Databricks.
+        # fails on a missing path, so report 0 rows. The empty table lets downstream SQL (comments,
+        # tags) run anyway. /Volumes paths are local files on Databricks.
+        _create_empty(spark, source, table)
         return 0
 
     df = _read(spark, source, path, checkpoint, autoloader)
@@ -68,7 +72,6 @@ def stream_to_bronze(
             "location_id", F.regexp_extract(F.col("_metadata.file_path"), LOCATION_PATTERN, 1)
         )
 
-    table = names.table("bronze", source.table)
     before = _row_count(spark, table)
     query = (
         df.writeStream.format("delta")
@@ -80,6 +83,20 @@ def stream_to_bronze(
     # Bronze is append-only, so the rows read are the growth of the table. Stream progress can't
     # be used: on serverless (Spark Connect) numInputRows comes back as None.
     return _row_count(spark, table) - before
+
+
+def _create_empty(spark: SparkSession, source: BronzeSource, table: str) -> None:
+    """Create the bronze table with the stream's columns, in its order; keep it if it exists."""
+    fields = [
+        *source.schema.fields,
+        StructField("_rescued_data", StringType()),
+        StructField("_ingest_ts", TimestampType()),
+        StructField("_source_file", StringType()),
+    ]
+    if source.table == "open_meteo_daily":
+        fields.append(StructField("location_id", StringType()))
+    empty = spark.createDataFrame([], StructType(fields))
+    empty.write.format("delta").mode("ignore").saveAsTable(table)
 
 
 def _row_count(spark: SparkSession, table: str) -> int:

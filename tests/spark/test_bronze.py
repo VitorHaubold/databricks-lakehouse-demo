@@ -69,6 +69,25 @@ def test_new_file_ingests_only_that_file(spark, names, tmp_path, synthetic_root)
     assert {row["week"] for row in table.select("week").distinct().collect()} == {"1", "2"}
 
 
+def test_missing_landing_folder_creates_empty_table(spark, names, tmp_path, synthetic_root):
+    # Downstream SQL (comments, tags) reads every bronze table, even before the first weekly file.
+    _load(spark, names, tmp_path / "direct", "m5_sales_feed", synthetic_root)
+    table = names.table("bronze", "m5_sales_feed")
+    filled = [(f.name, f.dataType) for f in spark.table(table).schema]
+    spark.sql(f"DROP TABLE {table}")
+
+    landing = tmp_path / "landing"
+    landing.mkdir()
+    assert _load(spark, names, tmp_path, "m5_sales_feed", landing) == 0
+    assert _count(spark, names, "m5_sales_feed") == 0
+    assert [(f.name, f.dataType) for f in spark.table(table).schema] == filled
+
+    feed = synthetic_root / "m5" / "sales_feed"
+    shutil.copytree(feed / "week=1", landing / "m5" / "sales_feed" / "week=1")
+    week_1 = _load(spark, names, tmp_path, "m5_sales_feed", landing)
+    assert week_1 == _csv_data_rows(feed / "week=1")
+
+
 def test_weather_location_from_path(spark, names, tmp_path, synthetic_root):
     _load(spark, names, tmp_path, "open_meteo_daily", synthetic_root)
     rows = spark.table(names.table("bronze", "open_meteo_daily")).collect()
