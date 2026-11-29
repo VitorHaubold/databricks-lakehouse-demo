@@ -62,6 +62,11 @@ def stream_to_silver(
     batch function runs on the server, so the count is read back from `ops.dq_results`.
     `checkpoint_root` replaces the checkpoints volume (local tests).
     """
+    source = names.table("bronze", stream.bronze_table)
+    if not spark.catalog.tableExists(source):
+        # Bronze skips a landing folder that doesn't exist yet (no weekly file before the first
+        # replay), so its table is missing too: nothing to merge.
+        return 0
     root = checkpoint_root or names.volume("ops", "checkpoints")
     table_name = stream.target_table
     target = names.table("silver", table_name)
@@ -76,7 +81,7 @@ def stream_to_silver(
 
     started = spark.sql("SELECT current_timestamp()").first()[0]
     query = (
-        spark.readStream.table(names.table("bronze", stream.bronze_table))
+        spark.readStream.table(source)
         .writeStream.option("checkpointLocation", f"{root}/{stream.name}")
         .trigger(availableNow=True)
         .foreachBatch(merge_batch)
