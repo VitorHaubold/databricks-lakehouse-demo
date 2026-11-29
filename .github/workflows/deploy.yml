@@ -1,0 +1,85 @@
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Where to deploy (prod also deploys staging first)
+        type: choice
+        options: [staging, prod]
+        default: staging
+
+permissions:
+  contents: read
+
+# Explicit bash adds -o pipefail, so a failing command piped into tee fails its step.
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: deploy-${{ inputs.target || 'staging' }}
+  cancel-in-progress: false
+
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: staging
+    env:
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+      ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The bundle artifact runs `uv build --wheel`.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - uses: databricks/setup-cli@2da6132749245fbffb3c10d57cec219de3669967 # v1.26.0
+        with:
+          version: 1.28.0  # the CLI version verified locally
+      - name: Deploy the bundle
+        run: >
+          databricks bundle deploy -t staging
+          --var run_as_application_id="$DATABRICKS_CLIENT_ID"
+          --var notification_email="$ALERT_EMAIL"
+      # A green run means dq_checks passed, including the gold row counts.
+      - name: Run the pipeline job
+        run: >
+          databricks bundle run -t staging
+          --var run_as_application_id="$DATABRICKS_CLIENT_ID"
+          --var notification_email="$ALERT_EMAIL"
+          stockout_radar_pipeline
+
+  prod:
+    if: github.event_name == 'workflow_dispatch' && inputs.target == 'prod'
+    needs: staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: prod
+    env:
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+      ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+      APP_APPLICATION_ID: ${{ vars.APP_APPLICATION_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - uses: databricks/setup-cli@2da6132749245fbffb3c10d57cec219de3669967 # v1.26.0
+        with:
+          version: 1.28.0  # the CLI version verified locally
+      - name: Deploy the bundle
+        run: >
+          databricks bundle deploy -t prod
+          --var run_as_application_id="$DATABRICKS_CLIENT_ID"
+          --var app_application_id="$APP_APPLICATION_ID"
+          --var notification_email="$ALERT_EMAIL"
