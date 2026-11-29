@@ -8,7 +8,7 @@ from lakehouse.runtime import TaskContext, tracked
 
 def _latest_risk(ctx: TaskContext) -> tuple[date | None, int]:
     """The as-of day of the newest gold risk snapshot and its row count; (None, 0) when none."""
-    table = ctx.names.table("gold", "fact_stockout_risk")
+    table = ctx.names.table("stockout_risk", "fact_stockout_risk")
     if not ctx.spark.catalog.tableExists(table):
         return None, 0
     latest = (

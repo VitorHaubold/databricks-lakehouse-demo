@@ -1,4 +1,4 @@
-USE IDENTIFIER(:catalog || '.stockout_radar_gold');
+USE IDENTIFIER(:catalog || '.stockout_risk');
 
 CREATE TABLE IF NOT EXISTS fact_weather_daily (
     date_key INT COMMENT 'Day of the observation as yyyymmdd; joins to dim_date',
@@ -17,4 +17,4 @@ SELECT
     temp_max_c,
     temp_min_c,
     precipitation_mm
-FROM stockout_radar_silver.weather_daily;
+FROM silver.weather_daily;

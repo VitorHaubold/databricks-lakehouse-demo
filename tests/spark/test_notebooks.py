@@ -48,7 +48,8 @@ def _run_notebook(spark, name: str, **widgets: str) -> None:
 
 @pytest.fixture
 def risk(spark, names):
-    tables = [names.table("gold", t) for t in ("fact_stockout_risk", "fact_stockout_risk_store")]
+    risk_tables = ("fact_stockout_risk", "fact_stockout_risk_store")
+    tables = [names.table("stockout_risk", t) for t in risk_tables]
     for table in tables:
         spark.sql(f"DROP TABLE IF EXISTS {table}")
     spark.createDataFrame(RISK_ROWS, RISK_COLUMNS).write.saveAsTable(tables[0])

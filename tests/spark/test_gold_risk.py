@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta
 from statistics import pstdev
 
 import pytest
-from pipeline_parts import ensure_all_silver_tables
+from pipeline_parts import ensure_all_silver_tables, gold_schema
 
 pytestmark = pytest.mark.spark
 
@@ -27,9 +27,9 @@ DAYS = 70
 
 
 def _drop_all(spark, names):
-    spark.sql(f"DROP VIEW IF EXISTS {names.table('gold', 'vw_stockout_risk_latest')}")
+    spark.sql(f"DROP VIEW IF EXISTS {names.table('stockout_risk', 'vw_stockout_risk_latest')}")
     for table in GOLD[:-1]:
-        spark.sql(f"DROP TABLE IF EXISTS {names.table('gold', table)}")
+        spark.sql(f"DROP TABLE IF EXISTS {names.table(gold_schema(table), table)}")
     for table in SILVER:
         spark.sql(f"DROP TABLE IF EXISTS {names.table('silver', table)}")
 
@@ -105,7 +105,7 @@ def _expected_forecast(by_day, as_of=AS_OF):
 
 
 def _rows(spark, names, table, where=""):
-    frame = spark.table(names.table("gold", table))
+    frame = spark.table(names.table(gold_schema(table), table))
     return frame.where(where).collect() if where else frame.collect()
 
 
@@ -237,10 +237,10 @@ def test_one_row_per_series_per_as_of(spark, names, run_gold_sql, insert_silver)
     run_gold_sql(FORECAST_AND_RISK, week_before)
     run_gold_sql(FORECAST_AND_RISK, AS_OF.isoformat())  # a re-run replaces that snapshot
 
-    risk = spark.table(names.table("gold", "fact_stockout_risk"))
+    risk = spark.table(names.table("stockout_risk", "fact_stockout_risk"))
     assert risk.count() == 2 * 2
     assert risk.dropDuplicates(["as_of_date_key", "store_id", "item_id"]).count() == 4
-    forecast = spark.table(names.table("gold", "fact_demand_forecast"))
+    forecast = spark.table(names.table("stockout_risk", "fact_demand_forecast"))
     assert forecast.count() == 2 * 2 * 7
     keys = ["as_of_date_key", "forecast_date_key", "store_id", "item_id"]
     assert forecast.dropDuplicates(keys).count() == 2 * 2 * 7

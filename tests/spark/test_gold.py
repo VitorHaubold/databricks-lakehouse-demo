@@ -2,7 +2,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-from pipeline_parts import ensure_all_silver_tables
+from pipeline_parts import ensure_all_silver_tables, gold_schema
 
 pytestmark = pytest.mark.spark
 
@@ -32,7 +32,7 @@ def _drop_all(spark, names):
     for table in SILVER:
         spark.sql(f"DROP TABLE IF EXISTS {names.table('silver', table)}")
     for table in GOLD:
-        spark.sql(f"DROP TABLE IF EXISTS {names.table('gold', table)}")
+        spark.sql(f"DROP TABLE IF EXISTS {names.table(gold_schema(table), table)}")
 
 
 @pytest.fixture(autouse=True)
@@ -99,7 +99,7 @@ def test_dim_date_keys(spark, names, run_gold_sql, insert_silver):
 
     run_gold_sql(["01_dim_date.sql"])
 
-    dim = spark.table(names.table("gold", "dim_date"))
+    dim = spark.table(names.table("conformed", "dim_date"))
     sunday = dim.where(f"calendar_date = DATE'{SUNDAY}'").first()
     assert sunday["date_key"] == 20160424
     assert sunday["is_weekend"] is True
@@ -125,7 +125,7 @@ def test_dim_store_state_names(spark, names, run_gold_sql, insert_silver):
 
     run_gold_sql(["02_dim_store.sql"])
 
-    rows = spark.table(names.table("gold", "dim_store")).collect()
+    rows = spark.table(names.table("conformed", "dim_store")).collect()
     assert {r["store_id"]: r["state_name"] for r in rows} == {
         "CA_1": "California",
         "TX_1": "Texas",
@@ -138,7 +138,7 @@ def test_fact_sales_joins_weekly_price(spark, names, run_gold_sql, insert_silver
 
     run_gold_sql(["04_fact_sales_daily.sql"])
 
-    fact = spark.table(names.table("gold", "fact_sales_daily"))
+    fact = spark.table(names.table("stockout_risk", "fact_sales_daily"))
 
     def row(item, day):
         return fact.where(f"store_id = 'CA_1' AND item_id = '{item}' AND date_key = {day}").first()
@@ -164,8 +164,8 @@ def test_fact_grains_unique(spark, names, run_gold_sql, insert_silver):
         "fact_inventory_daily": (["date_key", "store_id", "item_id"], 3),
     }
     for table, (keys, rows) in expected.items():
-        fact = spark.table(names.table("gold", table))
+        fact = spark.table(names.table(gold_schema(table), table))
         assert fact.count() == rows, table
         assert fact.dropDuplicates(keys).count() == rows, table
-    inventory = spark.table(names.table("gold", "fact_inventory_daily"))
+    inventory = spark.table(names.table("stockout_risk", "fact_inventory_daily"))
     assert inventory.where("data_source <> 'SIMULATED'").count() == 0

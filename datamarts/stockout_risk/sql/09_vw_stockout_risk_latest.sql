@@ -1,4 +1,4 @@
-USE IDENTIFIER(:catalog || '.stockout_radar_gold');
+USE IDENTIFIER(:catalog || '.stockout_risk');
 
 CREATE OR REPLACE VIEW vw_stockout_risk_latest (
     as_of_date COMMENT 'Last sales day the risk is computed from',
@@ -36,6 +36,6 @@ SELECT
     r.top_reason,
     r.data_source
 FROM fact_stockout_risk AS r
-LEFT JOIN dim_store AS s ON r.store_id = s.store_id
-LEFT JOIN dim_item AS i ON r.item_id = i.item_id
+LEFT JOIN conformed.dim_store AS s ON r.store_id = s.store_id
+LEFT JOIN conformed.dim_item AS i ON r.item_id = i.item_id
 WHERE r.as_of_date_key = (SELECT max(as_of_date_key) FROM fact_stockout_risk);

@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from lakehouse.config.constants import ENVIRONMENTS, LAYERS, PROJECT
+from lakehouse.config.constants import ENVIRONMENTS, SCHEMAS
 
 
 def catalog_for(env: str) -> str:
@@ -13,20 +13,20 @@ def catalog_for(env: str) -> str:
 class Names:
     catalog: str
 
-    def schema(self, layer: str) -> str:
-        return f"{self.catalog}.{self._schema_name(layer)}"
+    def schema(self, schema: str) -> str:
+        return f"{self.catalog}.{self._checked(schema)}"
 
-    def table(self, layer: str, name: str) -> str:
-        return f"{self.schema(layer)}.{name}"
+    def table(self, schema: str, name: str) -> str:
+        return f"{self.schema(schema)}.{name}"
 
-    def volume(self, layer: str, volume: str) -> str:
-        return f"/Volumes/{self.catalog}/{self._schema_name(layer)}/{volume}"
+    def volume(self, schema: str, volume: str) -> str:
+        return f"/Volumes/{self.catalog}/{self._checked(schema)}/{volume}"
 
     def checkpoint(self, stream: str) -> str:
         return f"{self.volume('ops', 'checkpoints')}/{stream}"
 
     @staticmethod
-    def _schema_name(layer: str) -> str:
-        if layer not in LAYERS:
-            raise ValueError(f"Unknown layer {layer!r}; expected one of {LAYERS}")
-        return f"{PROJECT}_{layer}"
+    def _checked(schema: str) -> str:
+        if schema not in SCHEMAS:
+            raise ValueError(f"Unknown schema {schema!r}; expected one of {SCHEMAS}")
+        return schema

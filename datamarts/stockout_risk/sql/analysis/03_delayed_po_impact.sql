@@ -7,6 +7,6 @@ SELECT
     round(avg(p_stockout), 3) AS avg_p_stockout,
     round(avg(days_of_cover), 1) AS avg_days_of_cover,
     sum(forecast_units_7d) AS forecast_units_7d
-FROM stockout_radar_gold.vw_stockout_risk_latest
+FROM stockout_risk.vw_stockout_risk_latest
 GROUP BY top_reason
 ORDER BY avg_p_stockout DESC;

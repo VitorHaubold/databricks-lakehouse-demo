@@ -17,7 +17,7 @@ SALES_DAY = date(2016, 4, 24)
 def empty_tables(spark, names):
     for layer, table in (
         ("silver", "sales_daily"),
-        ("gold", "fact_stockout_risk"),
+        ("stockout_risk", "fact_stockout_risk"),
         ("ops", "dq_results"),
         ("ops", "pipeline_runs"),
     ):
@@ -39,7 +39,7 @@ def _load(spark, names, risk_rows, dq_rows=()):
     spark.createDataFrame(
         [(key, "CA_1", item) for key, item in risk_rows],
         "as_of_date_key INT, store_id STRING, item_id STRING",
-    ).write.saveAsTable(names.table("gold", "fact_stockout_risk"))
+    ).write.saveAsTable(names.table("stockout_risk", "fact_stockout_risk"))
     spark.createDataFrame(
         dq_rows,
         "run_id STRING, table_name STRING, rule_name STRING, rows_checked BIGINT, "

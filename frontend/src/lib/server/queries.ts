@@ -101,14 +101,14 @@ export async function getRisk(filters: RiskFilters = {}): Promise<RiskRow[]> {
   ].filter((condition) => condition !== null);
   const where = conditions.length > 0 ? ` WHERE ${conditions.join(" AND ")}` : "";
   const sql =
-    `SELECT * FROM ${catalog}.stockout_radar_gold.vw_stockout_risk_latest${where}` +
+    `SELECT * FROM ${catalog}.stockout_risk.vw_stockout_risk_latest${where}` +
     ` ORDER BY p_stockout DESC LIMIT ${MAX_RISK_ROWS}`;
   const key = `risk:${catalog}:${JSON.stringify(params)}`;
   return cached(key, CACHE_TTL_MS, () => query<RiskRow>(sql, params));
 }
 
 async function loadQuality(catalog: string): Promise<Quality> {
-  const ops = `${catalog}.stockout_radar_ops`;
+  const ops = `${catalog}.ops`;
   const latest = await query<{ run_id: string }>(
     `SELECT run_id FROM ${ops}.pipeline_runs GROUP BY run_id ORDER BY max(started_ts) DESC LIMIT 1`,
   );

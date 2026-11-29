@@ -1,4 +1,4 @@
-USE IDENTIFIER(:catalog || '.stockout_radar_gold');
+USE IDENTIFIER(:catalog || '.conformed');
 
 CREATE TABLE IF NOT EXISTS dim_item (
     item_id STRING COMMENT 'M5 item id, for example FOODS_3_090',
@@ -9,4 +9,4 @@ COMMENT 'Item dimension: one row per item with its department and category';
 
 INSERT OVERWRITE dim_item
 SELECT item_id, dept_id, category_id
-FROM stockout_radar_silver.items;
+FROM silver.items;

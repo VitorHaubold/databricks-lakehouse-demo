@@ -1,3 +1,4 @@
+import re
 import shutil
 import subprocess
 import sys
@@ -7,11 +8,11 @@ import pytest
 from delta import configure_spark_with_delta_pip
 from pyspark.sql import SparkSession
 
-from lakehouse.config import LAYERS, Names
+from lakehouse.config import SCHEMAS, Names
 
 REPO = Path(__file__).resolve().parents[2]
 SQL_FOLDERS = (REPO / "conformed" / "sql", REPO / "datamarts" / "stockout_risk" / "sql")
-USE_GOLD = "USE IDENTIFIER(:catalog || '.stockout_radar_gold')"
+USE_SCHEMA = re.compile(r"USE IDENTIFIER\(:catalog \|\| '\.(\w+)'\)")
 
 
 @pytest.fixture(scope="session")
@@ -31,9 +32,8 @@ def spark(tmp_path_factory):
         .config("spark.sql.warehouse.dir", str(warehouse))
     )
     session = configure_spark_with_delta_pip(builder).getOrCreate()
-    names = Names("spark_catalog")
-    for layer in LAYERS:
-        session.sql(f"CREATE DATABASE IF NOT EXISTS {names.schema(layer).split('.')[1]}")
+    for schema in SCHEMAS:
+        session.sql(f"CREATE DATABASE IF NOT EXISTS {schema}")
     yield session
     session.stop()
 
@@ -83,13 +83,14 @@ def run_gold_sql(spark, names):
     """Run gold SQL files like the job's SQL tasks.
 
     Local Spark does not bind named parameters, so `:catalog` and `:as_of_date` are replaced in
-    the text. Statements are split on a semicolon at the end of a line.
+    the text, and so is the schema of the `USE IDENTIFIER(...)` line. Statements are split on a
+    semicolon at the end of a line.
     """
 
     def run(files: list[str], as_of_date: str = "") -> None:
         for name in files:
             text = next(d / name for d in SQL_FOLDERS if (d / name).exists()).read_text()
-            text = text.replace(USE_GOLD, f"USE {names.catalog}.stockout_radar_gold")
+            text = USE_SCHEMA.sub(rf"USE {names.catalog}.\1", text)
             text = text.replace(":as_of_date", f"'{as_of_date}'")
             for statement in text.split(";\n"):
                 if statement.strip():
