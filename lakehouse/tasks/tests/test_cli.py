@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 from pyspark.sql import SparkSession
 
-from lakehouse.tasks import TASKS, cli, main
+from lakehouse.tasks import DECLARED, TASKS, cli, main
 
 SPARK = object()
 
@@ -61,3 +61,25 @@ def test_pipeline_tasks_are_registered():
         "reconcile",
         "dq_checks",
     } <= set(TASKS)
+
+
+def test_every_pipeline_table_is_declared_with_its_columns():
+    declared = DECLARED
+
+    assert declared["conformed.dim_item"] == {
+        "item_id": "string",
+        "dept_id": "string",
+        "category_id": "string",
+    }
+    assert declared["silver.item_prices_weekly"]["sell_price"] == "decimal(10,2)"
+    assert declared["ops.pipeline_runs"]["started_ts"] == "timestamp"
+    assert declared["bronze.open_meteo_daily"]["location_id"] == "string"
+    for table in (
+        "stockout_risk.fact_stockout_risk",  # a SQL file of the mart
+        "stockout_risk.fact_stockout_risk_store",  # the mart's notebook
+        "silver.sim_inventory_daily",
+        "ops.ingest_watermarks",
+        "ops.dq_results",
+        "conformed.dim_date",
+    ):
+        assert table in declared

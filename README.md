@@ -250,7 +250,7 @@ What the runs measured in this repo (dev from a laptop with `make run`; staging 
 
 In dev, compared with the old `stockout_radar_<layer>` schemas (since dropped), the new ones hold the same row count in every bronze, silver, dimension and daily fact table, and the risk view has the same 1,500 rows with the same `risk_level` and `top_reason` (floating-point noise of at most 1.1e-13 units in `forecast_units_7d`). Tables that keep history (ops tables, per-as-of-day snapshots, bronze weather files) have fewer rows because the new schemas hold one run.
 
-A green run means `dq_checks` passed: no quality rule failed and the datamart's row counts are right.
+A green run means `dq_checks` passed: no quality rule failed, the datamart's row counts are right, every table has the columns the code declares and the views the app reads still have the columns it relies on.
 
 ### 7. Run the app
 

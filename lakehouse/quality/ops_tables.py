@@ -2,6 +2,7 @@ from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
 from lakehouse.config import Names
+from lakehouse.quality.ddl import Declared, parse_create_tables
 from lakehouse.quality.reconcile import ReconResult
 from lakehouse.quality.rules import RuleResult
 
@@ -47,14 +48,25 @@ RECON_COLUMNS = (
 )
 
 
+OPS_TABLES = (
+    ("quarantine", CREATE_QUARANTINE),
+    ("dq_results", CREATE_DQ_RESULTS),
+    ("reconciliation", CREATE_RECONCILIATION),
+)
+
+
 def ensure_ops_tables(spark: SparkSession, names: Names) -> None:
     """Create the quarantine, dq_results and reconciliation tables when missing."""
-    for table, ddl in (
-        ("quarantine", CREATE_QUARANTINE),
-        ("dq_results", CREATE_DQ_RESULTS),
-        ("reconciliation", CREATE_RECONCILIATION),
-    ):
+    for table, ddl in OPS_TABLES:
         spark.sql(ddl.format(table=names.table("ops", table)))
+
+
+def ops_declared() -> Declared:
+    """The columns of the three tables `ensure_ops_tables` creates, keyed `ops.<table>`."""
+    declared: Declared = {}
+    for table, ddl in OPS_TABLES:
+        declared.update(parse_create_tables(ddl.format(table=f"ops.{table}")))
+    return declared
 
 
 def _append(df: DataFrame, table: str) -> None:

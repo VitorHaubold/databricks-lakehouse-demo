@@ -2,7 +2,7 @@
 
 How a data engineer takes a new source from "found an API" to "running in prod", in this repo and under its rules. Every step says where it happens, what you produce, and what checks it. Read [GOVERNANCE.md](GOVERNANCE.md) first for who can change what.
 
-> **Status: draft for M10.** The `sources/`, `conformed/`, `datamarts/` layout is done. Steps marked **(M10)** describe what M10 still adds: reading the API key in a task, and the schema drift and consumer contract check. Until then, follow the rest and ask Vitor about those steps.
+> **Status: draft for M10.** The `sources/`, `conformed/`, `datamarts/` layout and the schema drift and consumer contract checks are done. Steps marked **(M10)** describe what M10 still adds: reading the API key in a task. Until then, follow the rest and ask Vitor about those steps.
 
 ## The path at a glance
 
@@ -57,7 +57,8 @@ Follow the layers and the module map in [AGENTS.md](../AGENTS.md). A new source 
 
 Rules that make it pass review:
 - **Tables are created by the job's own code** (`CREATE TABLE IF NOT EXISTS` with column comments, or `ensure_*` functions), never by a one-off query, so a fresh environment builds itself on the first run.
-- **Changing an existing table's columns:** update the `CREATE` (the declared schema). Add columns through Delta schema evolution on write; for a breaking change, rebuild gold (it's derived) or follow the RUNBOOK for silver. Delta's `DESCRIBE HISTORY` records every change per table, and the drift check in `dq_checks` (M10) fails a run whose environment doesn't match the code.
+- **Changing an existing table's columns:** update the `CREATE` (the declared schema). Add columns through Delta schema evolution on write; for a breaking change, rebuild gold (it's derived) or follow the RUNBOOK for silver. Delta's `DESCRIBE HISTORY` records every change per table, and the drift check in `dq_checks` fails a run whose environment doesn't match the code.
+- **Declare every table you create.** The drift check compares each environment with the code, so the table must be reachable from a package's `DECLARED`: a `CREATE TABLE IF NOT EXISTS` in your `sql/` folder (or notebook) is read automatically for a mart, and `conformed/sql`; silver specs (`TABLES`), bronze sources (`SOURCES`) and the DDL of an ops table go into your source's `declared.py`, which `lakehouse/tasks` merges. A table you forget is never checked.
 - **Names** follow [NAMING.md](NAMING.md). Simulated data is labeled. Every new table is tagged in the `99_tags.sql` of its owner (`tests/sql/test_tag_coverage.py` fails otherwise).
 - **Catalogs are never hard-coded**: `config.Names` in Python, `:catalog` in SQL, a `catalog` widget in notebooks.
 - **Heavy payloads**: read incrementally (Auto Loader, watermarks), merge by key, cluster big tables (`CLUSTER BY`). Never `collect()` or `toPandas()` on unbounded data.
@@ -95,7 +96,7 @@ The merge runs `deploy.yml`: it deploys staging as `sp_stockout_radar_staging` a
 Then check what consumers see before you ask for a release:
 - The `vw_*` views kept their columns: the app and analysts read only those.
 - `ops.dq_results`, `ops.quarantine` and `ops.reconciliation` in `staging_supply_chain` look as expected.
-- **(M10)** the consumer contract check in `dq_checks` asserts the columns of the views the app reads.
+- The consumer contract check in `dq_checks` asserts the columns and types of the views and ops tables the app reads, listed in `datamarts/<mart>/contract.json`. If the app starts reading a new column or object, add it there in the same pull request: `frontend/src/lib/server/contract.test.ts` fails when a query uses a column the contract doesn't list.
 
 If staging fails, fix it with a new PR. Staging is never edited by hand.
 

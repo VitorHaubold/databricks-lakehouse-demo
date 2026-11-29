@@ -9,6 +9,7 @@ The source also owns its job `source_open_meteo` (`job.yml`, paths relative to t
 `__init__.py` exports:
 - `TASKS`: `dict[str, Callable[[TaskContext], int]]` with `ingest_weather`, `bronze_weather`, `silver_weather_daily`.
 - `ingest_weather(ctx, get=requests.get) -> int`: also exported so cross-module Spark tests can inject a fake HTTP `get`.
+- `DECLARED`: the columns of the source's bronze, silver and ops (`ingest_watermarks`) tables, keyed `schema.table`, read by `dq_checks` (`declared.py`).
 - `SOURCES`, `KEYS`, `RULES`, `TABLES`: the `open_meteo_daily` bronze source, and the merge keys, rules and table spec of `weather_daily`.
 - `weather_daily(bronze_weather) -> DataFrame`: one row per day of the daily arrays; `state_id` from `WEATHER_LOCATIONS`.
 - `DateWindow(start, end)`: frozen dataclass, an inclusive range of days.

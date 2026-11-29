@@ -8,6 +8,27 @@ from lakehouse.bronze.source import BronzeSource
 from lakehouse.config import Names
 
 
+def table_fields(source: BronzeSource) -> list[StructField]:
+    """The columns of the bronze table: the declared schema, then the ones the stream adds."""
+    fields = [
+        *source.schema.fields,
+        StructField("_rescued_data", StringType()),
+        StructField("_ingest_ts", TimestampType()),
+        StructField("_source_file", StringType()),
+    ]
+    if source.path_column:
+        fields.append(StructField(source.path_column[0], StringType()))
+    return fields
+
+
+def declared_bronze(sources: dict[str, BronzeSource]) -> dict[str, dict[str, str]]:
+    """Column name to Spark type of each bronze table, keyed `bronze.<table>`."""
+    return {
+        f"bronze.{source.table}": {f.name: f.dataType.simpleString() for f in table_fields(source)}
+        for source in sources.values()
+    }
+
+
 def _read(
     spark: SparkSession, source: BronzeSource, path: str, checkpoint: str, autoloader: bool
 ) -> DataFrame:
@@ -84,15 +105,7 @@ def stream_to_bronze(
 
 def _create_empty(spark: SparkSession, source: BronzeSource, table: str) -> None:
     """Create the bronze table with the stream's columns, in its order; keep it if it exists."""
-    fields = [
-        *source.schema.fields,
-        StructField("_rescued_data", StringType()),
-        StructField("_ingest_ts", TimestampType()),
-        StructField("_source_file", StringType()),
-    ]
-    if source.path_column:
-        fields.append(StructField(source.path_column[0], StringType()))
-    empty = spark.createDataFrame([], StructType(fields))
+    empty = spark.createDataFrame([], StructType(table_fields(source)))
     empty.write.format("delta").mode("ignore").saveAsTable(table)
 
 

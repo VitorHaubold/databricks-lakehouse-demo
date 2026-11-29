@@ -79,6 +79,15 @@ There are five jobs: `source_m5`, `source_open_meteo`, `conformed_dimensions`, `
 
 The jobs read their SQL files and notebooks from the deployment folder at run time, and install the wheel from there. So whoever can write that folder controls what the jobs run, with their identity. That is why staging and prod deploy into each service principal's own folder, which only that principal and workspace admins can open. The bundle uploads only the `.sql` files and notebooks under `sources/`, `conformed/` and `datamarts/`; the Python goes in the wheel.
 
+## What `dq_checks` enforces
+
+The last task of every run fails the run, with one error that lists every problem, when:
+- a quality rule of the run failed, the gold risk snapshot is stale, or its row count differs from the series count;
+- a table differs from the schema the code declares (the `CREATE` statements, silver and ops specs and bronze schemas): a missing table, a missing or unexpected column, or a different type, as `schema drift <schema>.<table>: ...`. Tables the code does not declare are ignored; views are checked only through the contract;
+- a table or view the app reads lacks a column or type listed in `datamarts/stockout_risk/contract.json`, as `contract <schema>.<table>: ...`.
+
+It runs in every environment, so a hand-made change to a table in staging or prod fails the next run. See [RUNBOOK.md](RUNBOOK.md), "Change a table's columns".
+
 ## Promotion
 
 1. **Staging, automatic.** A merge to `main` runs [deploy.yml](../.github/workflows/deploy.yml): deploy staging and run the whole job. It passes only when the run ends `SUCCESS`; `bundle run` alone also accepts `SUCCESS_WITH_FAILURES`, where a task failed but the last checks passed. Nothing reaches prod.

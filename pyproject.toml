@@ -18,10 +18,10 @@ stockout-radar-task = "lakehouse.tasks:main"
 requires = ["uv_build>=0.8,<1"]
 build-backend = "uv_build"
 
-# One wheel, three top-level packages, found at the repository root.
+# One wheel, four top-level packages, found at the repository root.
 [tool.uv.build-backend]
 module-root = ""
-module-name = ["lakehouse", "sources", "datamarts"]
+module-name = ["lakehouse", "sources", "datamarts", "conformed"]
 
 [dependency-groups]
 dev = [

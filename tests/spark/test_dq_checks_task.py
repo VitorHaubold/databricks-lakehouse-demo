@@ -1,12 +1,16 @@
-"""The dq_checks task: a failed rule, stale gold or a wrong row count fails the run."""
+"""The dq_checks task: a failed rule, stale gold or a wrong row count fails the run.
+
+Called without declarations, so only these checks run; test_schema_drift.py covers the rest.
+"""
 
 from datetime import date
 
 import pytest
 from pipeline_parts import ensure_all_silver_tables
 
+from datamarts.stockout_risk import dq_checks
 from lakehouse.quality import ensure_ops_tables
-from lakehouse.tasks import main
+from lakehouse.runtime import TaskContext
 
 pytestmark = pytest.mark.spark
 
@@ -52,9 +56,8 @@ def _load(spark, names, risk_rows, dq_rows=()):
     )
 
 
-def _run():
-    return main(["--task", "dq_checks", "--env", "dev", "--catalog", "spark_catalog",
-                 "--run-id", "r1"])  # fmt: skip
+def _run(spark, names):
+    return dq_checks(TaskContext(spark, names, "dev", "r1", None))
 
 
 def test_dq_checks_passes_when_gold_matches_silver(spark, names):
@@ -68,17 +71,17 @@ def test_dq_checks_passes_when_gold_matches_silver(spark, names):
         ],
     )
 
-    assert _run() == 0
+    assert _run(spark, names) == 1  # one rule result of this run
 
     runs = spark.table(names.table("ops", "pipeline_runs")).where("task_name = 'dq_checks'")
-    assert [(r["status"], r["rows_out"]) for r in runs.collect()] == [("success", 1)]  # 1 rule
+    assert [(r["status"], r["rows_out"]) for r in runs.collect()] == [("success", 1)]
 
 
 def test_dq_checks_fails_on_stale_gold(spark, names):
     _load(spark, names, [(20160417, "A"), (20160417, "B")])
 
     with pytest.raises(RuntimeError, match="stale gold"):
-        _run()
+        _run(spark, names)
 
 
 def test_dq_checks_fails_on_a_wrong_row_count_and_a_failed_rule(spark, names):
@@ -90,4 +93,4 @@ def test_dq_checks_fails_on_a_wrong_row_count_and_a_failed_rule(spark, names):
     )
 
     with pytest.raises(RuntimeError, match=r"rule failed.*row count"):
-        _run()
+        _run(spark, names)

@@ -2,6 +2,7 @@ from collections.abc import Callable
 
 from lakehouse.runtime import TaskContext
 from sources.m5.bronze import SOURCES
+from sources.m5.declared import DECLARED
 from sources.m5.reconcile import reconcile_backfill
 from sources.m5.rules import RULES
 from sources.m5.tables import KEYS, TABLES
@@ -24,6 +25,7 @@ TASKS: dict[str, Callable[[TaskContext], int]] = {
 }
 
 __all__ = [
+    "DECLARED",
     "KEYS",
     "RULES",
     "SOURCES",
