@@ -56,7 +56,7 @@ max-statements = 50
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["PLR2004"]
 # Databricks provides `spark` and `dbutils` to notebooks.
-"notebooks/*.ipynb" = ["F821"]
+"**/notebooks/*.ipynb" = ["F821"]
 
 [tool.pytest.ini_options]
 testpaths = ["lakehouse", "sources", "datamarts", "scripts/tests", "tests"]

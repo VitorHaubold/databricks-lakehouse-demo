@@ -1,4 +1,4 @@
-"""Job notebooks (notebooks/*.ipynb) run locally: their code cells execute with a stub `dbutils`."""
+"""Job notebooks (`datamarts/*/notebooks`) run locally with a stub `dbutils`."""
 
 import json
 from pathlib import Path
@@ -7,7 +7,7 @@ import pytest
 
 pytestmark = pytest.mark.spark
 
-NOTEBOOKS = Path(__file__).resolve().parents[2] / "notebooks"
+NOTEBOOKS = Path(__file__).resolve().parents[2] / "datamarts" / "stockout_risk" / "notebooks"
 RISK_COLUMNS = (
     "as_of_date_key INT, store_id STRING, item_id STRING, on_hand_units INT, "
     "inbound_units_7d INT, forecast_units_7d DOUBLE, risk_level STRING, top_reason STRING"

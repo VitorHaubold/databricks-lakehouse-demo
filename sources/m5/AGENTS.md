@@ -3,6 +3,8 @@
 ## Purpose
 Everything for the M5 source system, from landing to silver: the four bronze source definitions, the silver transforms and table specs (calendar, sales, prices, items, stores), their quality rules, the backfill reconciliation, and the tasks `bronze_m5`, `silver_reference`, `silver_sales_daily` and `reconcile`. It knows nothing about Open-Meteo or any mart.
 
+The source also owns its job `source_m5` (`job.yml`, paths relative to the file) and `sql/98_comments.sql` and `sql/99_tags.sql` (tasks `m5_comments`, `m5_tags`, Databricks only): comments of the four bronze tables, tags of the bronze and silver tables above, and tags of the shared ops tables `quarantine`, `dq_results`, `reconciliation` and `pipeline_runs`, which the first tasks of this job create (the first job of the run). The orchestrator `stockout_radar_pipeline` runs the job first.
+
 ## Public entry
 `__init__.py` exports:
 - `TASKS`: `dict[str, Callable[[TaskContext], int]]` with `bronze_m5`, `silver_reference`, `silver_sales_daily`, `reconcile`.
