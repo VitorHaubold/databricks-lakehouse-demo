@@ -16,6 +16,7 @@ include:
 sync:
   paths:
     - sql
+    - notebooks
 
 variables:
   env:

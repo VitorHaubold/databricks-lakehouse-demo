@@ -22,6 +22,7 @@ ALTER TABLE stockout_radar_gold.fact_sales_daily SET TAGS ('layer' = 'gold', 'so
 ALTER TABLE stockout_radar_gold.fact_weather_daily SET TAGS ('layer' = 'gold', 'source' = 'open_meteo', 'simulated' = 'false');
 ALTER TABLE stockout_radar_gold.fact_inventory_daily SET TAGS ('layer' = 'gold', 'source' = 'simulation', 'simulated' = 'true');
 ALTER TABLE stockout_radar_gold.fact_stockout_risk SET TAGS ('layer' = 'gold', 'source' = 'simulation', 'simulated' = 'true');
+ALTER TABLE stockout_radar_gold.fact_stockout_risk_store SET TAGS ('layer' = 'gold', 'source' = 'simulation', 'simulated' = 'true');
 ALTER TABLE stockout_radar_gold.fact_demand_forecast SET TAGS ('layer' = 'gold', 'source' = 'm5', 'simulated' = 'false');
 ALTER TABLE stockout_radar_ops.ingest_watermarks SET TAGS ('layer' = 'ops', 'source' = 'pipeline', 'simulated' = 'false');
 ALTER TABLE stockout_radar_ops.quarantine SET TAGS ('layer' = 'ops', 'source' = 'pipeline', 'simulated' = 'false');

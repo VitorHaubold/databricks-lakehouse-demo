@@ -272,6 +272,15 @@ resources:
             parameters:
               catalog: ${var.catalog}
               as_of_date: "{{job.parameters.as_of_date}}"
+        # A PySpark notebook task: notebooks get the catalog as a widget, never hard-coded.
+        - task_key: gold_fact_stockout_risk_store
+          depends_on:
+            - task_key: gold_fact_stockout_risk
+          timeout_seconds: 900
+          notebook_task:
+            notebook_path: ../notebooks/gold_fact_stockout_risk_store.ipynb
+            base_parameters:
+              catalog: ${var.catalog}
         - task_key: gold_comments
           depends_on:
             - task_key: bronze_m5
@@ -293,6 +302,7 @@ resources:
             - task_key: gold_fact_inventory_daily
             - task_key: gold_fact_demand_forecast
             - task_key: gold_fact_stockout_risk
+            - task_key: gold_fact_stockout_risk_store
             - task_key: silver_weather_daily
             - task_key: reconcile
           timeout_seconds: 900
