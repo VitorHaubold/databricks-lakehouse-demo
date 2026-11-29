@@ -48,13 +48,22 @@ jobs:
           databricks bundle deploy -t staging
           --var run_as_application_id="$DATABRICKS_CLIENT_ID"
           --var notification_email="$ALERT_EMAIL"
-      # A green run means dq_checks passed, including the gold row counts.
+      # bundle run exits 0 when the run ends SUCCESS_WITH_FAILURES (a task failed but the leaf
+      # dq_checks passed), so the step also requires the run itself to end SUCCESS.
       - name: Run the pipeline job
-        run: >
-          databricks bundle run -t staging
-          --var run_as_application_id="$DATABRICKS_CLIENT_ID"
-          --var notification_email="$ALERT_EMAIL"
-          stockout_radar_pipeline
+        run: |
+          started_ms=$(date +%s%3N)
+          vars=(--var run_as_application_id="$DATABRICKS_CLIENT_ID" --var notification_email="$ALERT_EMAIL")
+          databricks bundle run -t staging "${vars[@]}" stockout_radar_pipeline
+          job_id=$(databricks bundle summary -t staging "${vars[@]}" -o json \
+            | jq -r '.resources.jobs.stockout_radar_pipeline.id')
+          run=$(databricks jobs list-runs --job-id "$job_id" --limit 1 -o json | jq '.[0]')
+          result=$(jq -r '.state.result_state' <<<"$run")
+          if [ "$(jq -r '.start_time' <<<"$run")" -lt "$started_ms" ] || [ "$result" != "SUCCESS" ]; then
+            echo "::error::staging run $(jq -r '.run_id' <<<"$run") ended $result, not SUCCESS"
+            exit 1
+          fi
+          echo "staging run $(jq -r '.run_id' <<<"$run") ended SUCCESS"
 
   prod:
     if: github.event_name == 'workflow_dispatch' && inputs.target == 'prod'
