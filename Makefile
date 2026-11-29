@@ -5,7 +5,7 @@ MAX_LINES := 300
 SOURCE_GLOBS := '*.py' '*.ts' '*.tsx' '*.sql' '*.tf'
 
 .DEFAULT_GOAL := help
-.PHONY: help setup data lint imports unused test test-spark check tf-check tf-plan-bootstrap tf-bootstrap tf-plan-aws tf-aws tf-plan-platform tf-platform tf-plan-project tf-project sp-secrets catalogs upload replay deploy run teardown
+.PHONY: help setup data lint imports unused test test-spark check tf-check tf-plan-bootstrap tf-bootstrap tf-plan-aws tf-aws tf-plan-platform tf-platform tf-plan-project tf-project sp-secrets source-secrets catalogs upload replay deploy run teardown
 
 help: ## List the targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -128,6 +128,10 @@ tf-project: tf-plan-project ## Apply the guarded project plan for ENV=... (Vitor
 	terraform -chdir=$(PROJECT) apply -input=false plan.out
 
 TARGETS ?= env,github
+
+source-secrets: ## Write source API keys (FRED_API_KEY, ...) from .env into the supply_chain_<env> scopes (Vitor only)
+	$(MAKE) require-DATABRICKS_CONFIG_PROFILE
+	uv run python scripts/put_secrets.py $(if $(ENVS),--envs $(ENVS))
 
 sp-secrets: ## Create SP OAuth secrets into .env and GitHub (Vitor only)
 	$(MAKE) require-DATABRICKS_CONFIG_PROFILE $(if $(findstring github,$(TARGETS)),require-TF_VAR_github_repository)

@@ -20,7 +20,7 @@ Only Vitor can approve (ask him directly):
 - changes to scope, `docs/DESIGN.md` decisions, `docs/NAMING.md`, or this file;
 - new packages, new top-level folders, or modules not in the module map;
 - changing a limit or rule in the check configs;
-- `terraform apply` or `destroy`, `make tf-*` apply targets, `make sp-secrets`, `make teardown`, deploys to staging or prod, `git push`;
+- `terraform apply` or `destroy`, `make tf-*` apply targets, `make sp-secrets`, `make source-secrets`, `make teardown`, deploys to staging or prod, `git push`;
 - anything hard to undo: deleting data, dropping tables or catalogs, rewriting history.
 
 If unsure which bucket a change is in, treat it as Vitor's.
@@ -37,7 +37,7 @@ If unsure which bucket a change is in, treat it as Vitor's.
 - `databricks.yml`, `resources/`: the Databricks Asset Bundle (targets dev, staging, prod; `resources/` holds the orchestrator job `stockout_radar_pipeline`, which runs the per-source and per-mart jobs in order). The bundle uploads only the SQL files and notebooks.
 - `infra/`: Terraform stacks (`aws/bootstrap`, `aws/main`, `databricks/platform`, `databricks/project`, `databricks/account`).
 - `frontend/`: the Next.js app.
-- `scripts/`: repo scripts run from a laptop (`prepare_m5.py`, `generate_synthetic.py`, `create_catalogs.py`, `sp_secrets.py`, `plan_guard.py`). Not imported by the Python packages.
+- `scripts/`: repo scripts run from a laptop (`prepare_m5.py`, `generate_synthetic.py`, `create_catalogs.py`, `sp_secrets.py`, `put_secrets.py`, `plan_guard.py`). Not imported by the Python packages.
 - `tests/`: cross-module tests only (`tests/spark/` local Spark integration on synthetic data, `tests/sql/`; `tests/pipeline_parts.py` puts every source and mart together for them). Module tests live in their module.
 - `.github/workflows/`: `ci.yml`, `deploy.yml` (staging), `release.yml` (prod, by tag). `.github/CODEOWNERS`: who reviews each area; a new source or mart adds its line.
 - Local only, gitignored: `.env`, `data/`, `reports/`, `prep/`, `.databricks/`, Terraform state.
@@ -139,7 +139,7 @@ Stack: Python 3.12 with uv; Node 24+ for `frontend/`; Terraform ≥ 1.10; Databr
 | `make data` | Kaggle download and M5 subset into `data/m5/` (needs `KAGGLE_API_TOKEN`) |
 | `make upload ENV=` / `make replay WEEK= ENV=` | Copy the M5 files / one weekly sales file into the environment's landing volume |
 | `make deploy ENV=dev` / `make run ENV=dev` | Deploy the bundle / run the pipeline job in dev (staging and prod: CI) |
-| `make tf-bootstrap`, `tf-aws`, `tf-platform`, `tf-project ENV=`, `make catalogs`, `make sp-secrets` | Apply or create: Vitor only |
+| `make tf-bootstrap`, `tf-aws`, `tf-platform`, `tf-project ENV=`, `make catalogs`, `make sp-secrets`, `make source-secrets` | Apply or create: Vitor only |
 | `cd frontend && npm run dev` | The app at http://localhost:3000, reads the root `.env` |
 | `cd frontend && npm run check` | ESLint, `tsc --noEmit`, Vitest |
 

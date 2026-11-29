@@ -139,6 +139,29 @@ make sp-secrets TARGETS=github    # staging and prod secrets, as GitHub environm
 set -a; source .env; set +a
 ```
 
+## Drop the pre-M10 schemas (once)
+
+The `stockout_radar_<layer>` schemas held the pipeline's tables until M10 Task 10.0. Task 10.2 removed them from Terraform without deleting them (`infra/databricks/project/legacy.tf`, `destroy = false`). After `make tf-project ENV=<env>` has applied that in an environment (the plan shows them as "forget", nothing as "destroy"), drop them there in the SQL editor (Vitor only; this deletes the legacy tables and landing files and cannot be undone):
+
+```sql
+DROP SCHEMA IF EXISTS <env>_supply_chain.stockout_radar_gold CASCADE;
+DROP SCHEMA IF EXISTS <env>_supply_chain.stockout_radar_silver CASCADE;
+DROP SCHEMA IF EXISTS <env>_supply_chain.stockout_radar_bronze CASCADE;
+DROP SCHEMA IF EXISTS <env>_supply_chain.stockout_radar_ops CASCADE;
+DROP SCHEMA IF EXISTS <env>_supply_chain.stockout_radar_landing CASCADE;
+```
+
+## Set or rotate a source API key
+
+Keys live in the `supply_chain_<env>` secret scopes (one per environment). Put the new value in `.env`, then (Vitor only):
+
+```bash
+set -a; source .env; set +a
+make source-secrets               # every scope; ENVS=dev for one
+```
+
+Jobs read the key at run time, so the next run uses it. Nothing to redeploy.
+
 ## `bundle run` keeps waiting after the job ended
 
 `databricks bundle run` can keep waiting after the job has ended. Check the state from another shell with `databricks jobs get-run <run-id> -p "$DATABRICKS_CONFIG_PROFILE"` (the run ID is in the URL that `make run` prints), then stop the waiting command once the run shows a final state.
