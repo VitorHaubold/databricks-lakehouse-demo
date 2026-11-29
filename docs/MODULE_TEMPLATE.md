@@ -1,13 +1,13 @@
 # Creating a module
 
-A module is one folder under `src/stockout_radar/` holding everything for one feature: code, tests and its own `AGENTS.md`.
+A module is one folder under `lakehouse/` (shared platform), `sources/` (one source system) or `datamarts/` (one mart) holding everything for one feature: code, tests and its own `AGENTS.md`.
 
 ## Steps
 
 1. Agree the module with Vitor (new modules are his call, see `AGENTS.md`).
 2. Create the folder:
    ```
-   src/stockout_radar/<module>/
+   <lakehouse|sources|datamarts>/<module>/
    ├── __init__.py      # the public entry: re-exports what other modules may use, nothing else
    ├── AGENTS.md        # from the template below
    ├── CLAUDE.md        # one line: @AGENTS.md

@@ -7,7 +7,7 @@ import pytest
 from delta import configure_spark_with_delta_pip
 from pyspark.sql import SparkSession
 
-from stockout_radar.config import LAYERS, Names
+from lakehouse.config import LAYERS, Names
 
 REPO = Path(__file__).resolve().parents[2]
 GOLD_SQL = REPO / "sql" / "gold"

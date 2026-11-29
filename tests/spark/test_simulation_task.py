@@ -1,10 +1,10 @@
 from datetime import date
 
 import pytest
+from pipeline_parts import ensure_all_silver_tables
 
-from stockout_radar.quality import ensure_ops_tables
-from stockout_radar.silver import ensure_silver_tables
-from stockout_radar.tasks import main
+from lakehouse.quality import ensure_ops_tables
+from lakehouse.tasks import main
 
 pytestmark = pytest.mark.spark
 
@@ -20,7 +20,7 @@ def empty_tables(spark, names):
     spark.sql(f"DROP TABLE IF EXISTS {names.table('bronze', 'm5_sales_wide')}")
     for table in ("quarantine", "dq_results", "reconciliation", "pipeline_runs"):
         spark.sql(f"DROP TABLE IF EXISTS {names.table('ops', table)}")
-    ensure_silver_tables(spark, names)
+    ensure_all_silver_tables(spark, names)
     ensure_ops_tables(spark, names)
 
 

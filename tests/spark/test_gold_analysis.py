@@ -4,8 +4,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
-
-from stockout_radar.silver import ensure_silver_tables
+from pipeline_parts import ensure_all_silver_tables
 
 pytestmark = pytest.mark.spark
 
@@ -45,7 +44,7 @@ def _drop_all(spark, names):
 @pytest.fixture(autouse=True)
 def gold_tables(spark, names, run_gold_sql, insert_silver):
     _drop_all(spark, names)
-    ensure_silver_tables(spark, names)
+    ensure_all_silver_tables(spark, names)
     days = [AS_OF - timedelta(days=k) for k in range(60)]
     insert_silver(
         "sales_daily",

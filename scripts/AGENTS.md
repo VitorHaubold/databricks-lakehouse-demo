@@ -1,7 +1,7 @@
 # scripts
 
 ## Purpose
-Repo scripts that run on a laptop, started by Make targets (`prepare_m5.py`, `generate_synthetic.py`, `plan_guard.py`, `sp_secrets.py` and `create_catalogs.py`). They are not packages: `src/` never imports them. Their tests live in `scripts/tests/`.
+Repo scripts that run on a laptop, started by Make targets (`prepare_m5.py`, `generate_synthetic.py`, `plan_guard.py`, `sp_secrets.py` and `create_catalogs.py`). They are not packages: the Python packages never import them. Their tests live in `scripts/tests/`.
 
 ## Must not
 - Commit data. M5 files and everything derived from them stay under the gitignored `data/`.

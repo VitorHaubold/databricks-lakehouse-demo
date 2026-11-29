@@ -5,8 +5,8 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from stockout_radar.ingest import IngestError
-from stockout_radar.tasks import TaskContext, ingest_weather
+from lakehouse.runtime import TaskContext
+from sources.open_meteo import IngestError, ingest_weather
 
 pytestmark = pytest.mark.spark
 

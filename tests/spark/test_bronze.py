@@ -2,9 +2,10 @@ import shutil
 from pathlib import Path
 
 import pytest
+from pipeline_parts import M5_SOURCES, SOURCES
 from pyspark.sql.types import StringType
 
-from stockout_radar.bronze import M5_SOURCES, SOURCES, stream_to_bronze
+from lakehouse.bronze import stream_to_bronze
 
 pytestmark = pytest.mark.spark
 

@@ -31,14 +31,14 @@ If unsure which bucket a change is in, treat it as Vitor's.
 - `AGENTS.md`: this file. `CLAUDE.md`: imports it.
 - `.claude/settings.json`: shared Claude Code permission rules.
 - `docs/`: `DESIGN.md`, `NAMING.md`, `DECISIONS.md`, `MODULE_TEMPLATE.md`, `LIMITATIONS_LOG.md`, `RUNBOOK.md`, `GOVERNANCE.md`.
-- `src/stockout_radar/<module>/`: Python pipeline code, one folder per module (see Architecture).
+- `lakehouse/<module>/`: the shared platform: engines (`bronze`, `silver`, `quality`), `config`, `runtime` and the `tasks` command line. `sources/<system>/`: one source system, from ingest to silver (`m5`, `open_meteo`). `datamarts/<mart>/`: one datamart's Python ETL (`stockout_risk`). Together they are the Python pipeline code, one folder per module (see Architecture).
 - `sql/gold/`: gold-layer SQL files run by the job's SQL tasks, in numbered order. `sql/analysis/`: example queries.
-- `notebooks/`: PySpark notebooks run by the job's notebook tasks. Each reads the catalog from a `catalog` widget (never hard-coded), names the table it writes in a `target = f"{catalog}.<schema>.<table>"` line, and has a local test in `tests/spark/test_notebooks.py`. Shared logic stays in `src/stockout_radar`.
+- `notebooks/`: PySpark notebooks run by the job's notebook tasks. Each reads the catalog from a `catalog` widget (never hard-coded), names the table it writes in a `target = f"{catalog}.<schema>.<table>"` line, and has a local test in `tests/spark/test_notebooks.py`. Shared logic stays in the Python packages.
 - `databricks.yml`, `resources/`: the Databricks Asset Bundle (job definition, targets dev, staging, prod).
 - `infra/`: Terraform stacks (`aws/bootstrap`, `aws/main`, `databricks/platform`, `databricks/project`, `databricks/account`).
 - `frontend/`: the Next.js app.
-- `scripts/`: repo scripts run from a laptop (`prepare_m5.py`, `generate_synthetic.py`, `create_catalogs.py`, `sp_secrets.py`, `plan_guard.py`). Not imported by `src/`.
-- `tests/`: cross-module tests only (`tests/spark/` local Spark integration on synthetic data, `tests/sql/`). Module tests live in their module.
+- `scripts/`: repo scripts run from a laptop (`prepare_m5.py`, `generate_synthetic.py`, `create_catalogs.py`, `sp_secrets.py`, `plan_guard.py`). Not imported by the Python packages.
+- `tests/`: cross-module tests only (`tests/spark/` local Spark integration on synthetic data, `tests/sql/`; `tests/pipeline_parts.py` puts every source and mart together for them). Module tests live in their module.
 - `.github/workflows/`: `ci.yml`, `deploy.yml` (staging), `release.yml` (prod, by tag).
 - Local only, gitignored: `.env`, `data/`, `reports/`, `prep/`, `.databricks/`, Terraform state.
 
@@ -50,9 +50,10 @@ The goal is a repo that stays small and readable as it grows. These rules apply 
 
 ### Modules
 
-- All Python pipeline code lives in `src/stockout_radar/`, in **one folder per feature** (a module). A module holds its code, its tests and its own `AGENTS.md`.
+- All Python pipeline code lives in three top-level packages, in **one folder per feature** (a module): `lakehouse/` (the shared platform), `sources/` (one folder per source system) and `datamarts/` (one folder per mart). One wheel holds all three. A module holds its code, its tests and its own `AGENTS.md`.
 - Each module has **one public entry**: its `__init__.py`. Other modules import only that, never internal files.
-- `tasks` is the only module that wires others together: it holds the job entry points and is the only place that reads job parameters, `dbutils` or environment variables. No module imports `tasks`.
+- `lakehouse.tasks` is the only module that wires the others together: it holds the command line and the `TASKS` registry, merged from the `TASKS` dict that each source and mart exports, and is the only place that reads job parameters or environment variables. No module imports `lakehouse.tasks`.
+- Sources never import each other or a datamart. The `lakehouse` engines never import a source or a mart.
 - A module may depend only on the modules listed under "Depends on" in its own `AGENTS.md`. No circular dependencies. import-linter enforces this.
 - Before editing a module, read its `AGENTS.md`. Its rules add to this file; where they conflict, the module's file wins for that module.
 - To create a module, follow `docs/MODULE_TEMPLATE.md`.
@@ -61,13 +62,15 @@ The goal is a repo that stays small and readable as it grows. These rules apply 
 
 | Module | Purpose | Depends on | Status |
 |---|---|---|---|
-| `config` | Settings and names: environment → catalog, schema and table names; reads nothing itself (values are passed in) | Nothing | exists |
-| `ingest` | Open-Meteo client: date windows, watermark logic, retries, response parsing | `config` | exists |
-| `bronze` | Auto Loader stream definitions per source | `config` | exists |
-| `quality` | Declarative rules, quarantine split, reconciliation | `config` | exists |
-| `silver` | Typing, unpivot, dedupe, MERGE into silver tables | `config`, `quality` | exists |
-| `simulation` | Inventory (s, S) simulation as a pure pandas function | Nothing | exists |
-| `tasks` | Job entry points; wires the modules | Any module's `__init__.py` | exists |
+| `lakehouse.config` | Settings and names: environment → catalog, schema and table names; reads nothing itself (values are passed in) | Nothing | exists |
+| `lakehouse.bronze` | Generic Auto Loader engine: `BronzeSource` and `stream_to_bronze` | `lakehouse.config` | exists |
+| `lakehouse.silver` | Generic silver engine: dedupe, MERGE, streaming batch, table DDL from specs | `lakehouse.config`, `lakehouse.quality` | exists |
+| `lakehouse.quality` | Generic rule engine: quarantine split, ops tables, run evaluation | `lakehouse.config` | exists |
+| `lakehouse.runtime` | `TaskContext` and run bookkeeping (`tracked`, `record_run`) shared by all task code | `lakehouse.config` | exists |
+| `lakehouse.tasks` | Command line and the `TASKS` registry; wires sources and marts | `lakehouse.config`, `lakehouse.runtime`, every source and mart's `__init__.py` | exists |
+| `sources.m5` | M5 source: bronze definitions, silver transforms, tables and rules, reconciliation, its tasks | `lakehouse.config`, `.bronze`, `.quality`, `.silver`, `.runtime` | exists |
+| `sources.open_meteo` | Open-Meteo source: client, windows, bronze definition, weather silver, its tasks | `lakehouse.config`, `.bronze`, `.quality`, `.silver`, `.runtime` | exists |
+| `datamarts.stockout_risk` | Stockout-risk mart: inventory (s, S) simulation as pure pandas, `sim_` tables, its tasks (`simulate_inventory`, `dq_checks`) | `lakehouse.config`, `.quality`, `.silver`, `.runtime` | exists |
 
 ### Keep the code simple
 
@@ -145,7 +148,7 @@ Targets read `.env` only through the shell: `set -a; source .env; set +a` first 
 ## Conventions
 
 - Trunk-based: `main` is the only long-lived branch. `dev`, `staging` and `prod` are bundle targets and GitHub environments, never branches; CI promotes the same commit. Use a short-lived branch per milestone or change; after the first push, merge through a pull request with CI green.
-- Commit messages follow Conventional Commits: `type(scope): summary`, the summary in the imperative mood and lower case (`feat(bronze): add Auto Loader streams`). Types: `feat`, `fix`, `docs`, `test`, `refactor`, `build`, `ci`, `chore`. Scopes: a module (`config`, `ingest`, `bronze`, `quality`, `silver`, `simulation`, `tasks`) or an area (`sql`, `infra`, `scripts`, `bundle`, `app`, `ci`); omit the scope when a change spans areas. Small, focused commits.
+- Commit messages follow Conventional Commits: `type(scope): summary`, the summary in the imperative mood and lower case (`feat(bronze): add Auto Loader streams`). Types: `feat`, `fix`, `docs`, `test`, `refactor`, `build`, `ci`, `chore`. Scopes: a module (`lakehouse`, `config`, `bronze`, `quality`, `silver`, `tasks`, `m5`, `open_meteo`, `stockout_risk`) or an area (`sql`, `infra`, `scripts`, `bundle`, `app`, `ci`); omit the scope when a change spans areas. Small, focused commits.
 - Vitor is the only commit author. Never add `Co-Authored-By` or other AI attribution trailers to commits or PR descriptions, whatever a tool's default says.
 - Docs change in the same commit as the behavior they describe. Keep the README's commands true.
 - Record decisions about the stack, schemas, naming, identities, dependencies or check limits in `docs/DECISIONS.md` (date, decision, reason) in the same commit.

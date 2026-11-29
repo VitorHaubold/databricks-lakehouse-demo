@@ -1,15 +1,16 @@
 from datetime import date
 
 import pytest
+from pipeline_parts import RULES
 
-from stockout_radar.quality import (
+from lakehouse.quality import (
     ReconResult,
     ensure_ops_tables,
-    reconcile_backfill,
     record,
     record_reconciliation,
     split,
 )
+from sources.m5 import reconcile_backfill
 
 pytestmark = pytest.mark.spark
 
@@ -40,7 +41,7 @@ def test_split_routes_each_bad_row_once(spark):
             ("XX_9", "F", DAY, 5, False, True),
         ],
     )
-    valid, quarantined, results = split(df, "sales_daily", "run-1")
+    valid, quarantined, results = split(df, "sales_daily", RULES["sales_daily"], "run-1")
 
     assert valid.columns == df.columns
     assert valid.count() == 3
@@ -65,7 +66,7 @@ def test_split_routes_each_bad_row_once(spark):
 
 def test_null_counts_as_failure(spark):
     df = _sales(spark, [_good("A"), ("CA_1", "B", DAY, None, True, True)])
-    valid, quarantined, results = split(df, "sales_daily", "run-1")
+    valid, quarantined, results = split(df, "sales_daily", RULES["sales_daily"], "run-1")
 
     assert valid.count() == 1
     assert quarantined.first()["rule_name"] == "units_sold_non_negative"
@@ -74,7 +75,7 @@ def test_null_counts_as_failure(spark):
 
 def test_first_failing_rule_names_the_row_but_every_rule_counts_it(spark):
     df = _sales(spark, [(None, "A", DAY, -1, True, True)])
-    _, quarantined, results = split(df, "sales_daily", "run-1")
+    _, quarantined, results = split(df, "sales_daily", RULES["sales_daily"], "run-1")
 
     assert quarantined.count() == 1
     assert quarantined.first()["rule_name"] == "keys_not_null"
@@ -83,9 +84,9 @@ def test_first_failing_rule_names_the_row_but_every_rule_counts_it(spark):
     assert failed["units_sold_non_negative"] == 1
 
 
-def test_unknown_table_is_an_error(spark):
-    with pytest.raises(KeyError):
-        split(_sales(spark, []), "nope", "run-1")
+def test_a_table_without_rules_is_an_error(spark):
+    with pytest.raises(ValueError):
+        split(_sales(spark, []), "nope", (), "run-1")
 
 
 def _wide(spark, rows):
@@ -131,7 +132,7 @@ def test_record_appends_to_ops_tables(spark, names):
     ensure_ops_tables(spark, names)
 
     df = _sales(spark, [_good("A"), (None, "B", DAY, 1, True, True)])
-    _, quarantined, results = split(df, "sales_daily", "run-7")
+    _, quarantined, results = split(df, "sales_daily", RULES["sales_daily"], "run-7")
     record(spark, names, quarantined, results, "run-7")
     record_reconciliation(spark, names, [ReconResult("total_units", 3, 4)], "run-7")
 
