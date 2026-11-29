@@ -74,7 +74,23 @@ The jobs read their SQL files and notebooks from the deployment folder at run ti
 3. **Rollback** is a manual run of `release.yml` with an older tag.
 4. CI reaches AWS through GitHub OIDC (no stored keys) and Databricks with each environment's service principal, stored as that GitHub environment's secrets.
 
-Who may push `v*` tags is the real release permission, so a tag ruleset limits it to repository admins (public-flip checklist).
+Who may push `v*` tags is the real release permission, so a tag ruleset limits it to repository admins ([Before going public](#before-going-public)).
+
+## Review
+
+[.github/CODEOWNERS](../.github/CODEOWNERS) names who reviews each area. GitHub uses the last matching line:
+
+| Area | Paths | Team in a company |
+|---|---|---|
+| Platform (also the default) | `infra/`, `.github/`, `databricks.yml`, `resources/`, `lakehouse/`, `scripts/`, `pyproject.toml`, `uv.lock`, `Makefile` | Platform |
+| Each source | `sources/<system>/` | The engineers who own that integration |
+| Conformed dimensions | `conformed/` | Data modeling, with every mart's agreement |
+| Each datamart | `datamarts/<mart>/` | The mart's domain engineers |
+| The app | `frontend/` | The app's developers |
+
+A pull request requests a review from the owners of every file it touches, never from its author. Today every line names Vitor, the only person on the project, and GitHub doesn't let authors approve their own pull requests, so a review is **not required** ([DECISIONS #63](DECISIONS.md)). With a team, the owners become GitHub teams and the `main` ruleset requires a code owner's approval ([Before going public](#before-going-public)).
+
+`tests/test_codeowners.py` fails when a source or datamart folder has no line of its own, so a new one can't land without an owner.
 
 ## Check it yourself
 
@@ -100,3 +116,15 @@ Who may push `v*` tags is the real release permission, so a tag ruleset limits i
 - **The staging SP sees only its own grants.** Unity Catalog shows a principal only the grants on objects it owns or manages, so CI's `tf-plan` (run as the staging SP) reports a change to the landing schema's engineer grant that a plan run by an admin doesn't show.
 - **Analysts have no sandbox and no row filter.** The per-state row filter was cut ([DESIGN.md](DESIGN.md), cut order).
 - **No group sync from an identity provider.** The groups were created in the workspace UI ([DECISIONS #47](DECISIONS.md)). In a company they would be synced from the identity provider to both Databricks and GitHub teams.
+
+## Before going public
+
+Settings that only make sense, or only exist on GitHub Free, once the repository is public. Apply them in this order:
+
+1. **Secret scanning and push protection** on.
+2. **`main` ruleset:** require a pull request, the 7 CI checks and linear history; block force pushes and deletion. With a second person: require one approving review from a code owner.
+3. **Tag ruleset** on `refs/tags/v*`: only the repository admin role (`actor_id: 5`) may create, update or delete release tags.
+4. **`prod` environment:** a required reviewer, and the deployment rule `custom_branch_policies: true` allowing tag `v*` and branch `main` (protected branches alone would block tag releases).
+5. **Actions:** require approval for workflows from outside contributors.
+6. **Revert `.claude/settings.json` and `.claude/settings.local.json`** to the committed rules (the local delegation to agents ends).
+7. Flip the visibility.

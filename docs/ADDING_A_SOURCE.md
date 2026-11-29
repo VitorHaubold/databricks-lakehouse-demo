@@ -2,7 +2,7 @@
 
 How a data engineer takes a new source from "found an API" to "running in prod", in this repo and under its rules. Every step says where it happens, what you produce, and what checks it. Read [GOVERNANCE.md](GOVERNANCE.md) first for who can change what.
 
-> **Status: draft for M10.** The `sources/`, `conformed/`, `datamarts/` layout is done. Steps marked **(M10)** describe what M10 still adds: the `supply_chain_<env>` secret scopes, CODEOWNERS and the schema drift and consumer contract check. Until then, follow the rest and ask Vitor about those steps.
+> **Status: draft for M10.** The `sources/`, `conformed/`, `datamarts/` layout is done. Steps marked **(M10)** describe what M10 still adds: the `supply_chain_<env>` secret scopes and the schema drift and consumer contract check. Until then, follow the rest and ask Vitor about those steps.
 
 ## The path at a glance
 
@@ -12,7 +12,7 @@ How a data engineer takes a new source from "found an API" to "running in prod",
 | 1 | PR, then a platform admin applies | Schemas, volumes, grants and a secret scope, as Terraform | `tf-plan` in CI, a person applies |
 | 2 | dev | A source folder (code, SQL, job, tests) and, for a new mart, a mart folder; one task per layer and entity | `make check`, `make test-spark` |
 | 3 | dev | The whole job running in your own bundle copy | `make deploy ENV=dev`, `make run ENV=dev` |
-| 4 | PR | Commits in the right modules; review by a code owner | 7 CI checks, CODEOWNERS (M10) |
+| 4 | PR | Commits in the right modules; review by a code owner | 7 CI checks, CODEOWNERS |
 | 5 | staging, automatic | A full staging run of every task, with QC | `deploy.yml` gate: the run must end `SUCCESS` |
 | 6 | prod | A tag on the validated commit, then a checked first run | `release.yml`, prod reviewer, tag ruleset |
 
@@ -86,7 +86,7 @@ Commit on a short-lived branch with Conventional Commits, one logical change per
 - the dev run ID and what it measured (rows per layer, duration),
 - anything you deliberately left out.
 
-CI must pass all 7 checks. Then a **code owner** of the area reviews it (CODEOWNERS, M10): someone who knows the pipeline, never the author, and not just "an admin". Merge with rebase.
+CI must pass all 7 checks. Then a **code owner** of the area reviews it ([CODEOWNERS](../.github/CODEOWNERS)): someone who knows that source or mart, never the author, and not just "an admin". A new source or mart adds its own line to `.github/CODEOWNERS` in the same PR (`tests/test_codeowners.py` fails otherwise). Merge with rebase.
 
 ## 5. Staging validates it (automatic)
 
@@ -121,6 +121,7 @@ git fetch origin && git tag v0.4.0 <commit> && git push origin v0.4.0
 - [ ] No secret in code, notebooks, job parameters or Terraform
 - [ ] One task per layer and entity; tables created by the job's own code
 - [ ] Names per NAMING.md; new tables tagged; simulated data labeled
+- [ ] A `.github/CODEOWNERS` line for the new source or mart folder
 - [ ] Unit and local Spark tests; make check green
 - [ ] Full dev run SUCCESS (run ID: …), re-run idempotent
 - [ ] DECISIONS row; docs changed with the behavior
