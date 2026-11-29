@@ -20,7 +20,7 @@ The project demonstrates:
 ### Goals
 
 1. Unity Catalog objects, identities and grants provisioned by Terraform, with remote state in S3.
-2. One bundle-deployed job running API ingestion → bronze → silver → simulation → reconciliation → gold → quality checks.
+2. One bundle-deployed orchestrator job that runs one job per source and mart (API ingestion → bronze → silver → reconciliation, conformed dimensions, simulation → facts → risk) and ends with the quality checks.
 3. A local Next.js app (`npm run dev`) with three views: connection status, pipeline quality, stockout risk. It can trigger the job.
 4. CI/CD: checks on every PR, deploy to staging on merge, prod behind approval.
 5. A README that lets anyone with a free Databricks account and an AWS account reproduce everything.
@@ -64,22 +64,25 @@ The project demonstrates:
 ## 3. Architecture
 
 ```
-Open-Meteo API ──(job task ingest_weather)──────────► <env>_supply_chain.stockout_radar_landing.open_meteo (volume, JSON)
-M5 wide extract + weekly feed ──(make upload/replay)─► <env>_supply_chain.stockout_radar_landing.m5 (volume, CSV)
-        │ Auto Loader, availableNow, checkpoints in stockout_radar_ops.checkpoints
+Open-Meteo API ──(job task ingest_weather)──────────► <env>_supply_chain.landing.open_meteo (volume, JSON)
+M5 wide extract + weekly feed ──(make upload/replay)─► <env>_supply_chain.landing.m5 (volume, CSV)
+        │ Auto Loader, availableNow, checkpoints in ops.checkpoints
         ▼
-stockout_radar_bronze  (append-only, as landed + _ingest_ts, _source_file, _rescued_data)
+bronze         (append-only, as landed + _ingest_ts, _source_file, _rescued_data)
         │ PySpark: typing, unpivot, dedupe, MERGE, quality rules → quarantine; inventory simulation; reconciliation
         ▼
-stockout_radar_silver  (one row per business key)
+silver         (one row per business key)
         │ SQL tasks on the SQL warehouse
         ▼
-stockout_radar_gold    (Kimball star schema + vw_stockout_risk_latest)
+conformed      (dim_date, dim_store, dim_item: built once, shared by every datamart)
+stockout_risk  (the datamart: facts + vw_stockout_risk_latest; joins the conformed dimensions)
         │ SQL warehouse (Databricks SQL Driver for Node.js), REST APIs
         ▼
-Next.js app (local) ── reads gold + ops, shows status, triggers the job (Jobs API run-now)
-stockout_radar_ops     (watermarks, quarantine, dq_results, reconciliation, pipeline_runs)
+Next.js app (local) ── reads stockout_risk + ops, shows status, triggers the job (Jobs API run-now)
+ops            (watermarks, quarantine, dq_results, reconciliation, pipeline_runs)
 ```
+
+The layout is Kimball's bus architecture on a medallion lakehouse: every source system shares `landing`, `bronze` and `silver`, `conformed` holds the dimensions every mart shares, and each datamart has its own gold schema.
 
 Division of labor: **Terraform owns the platform and permissions, the bundle owns the pipeline application, CI owns promotion.**
 
@@ -89,7 +92,7 @@ Full rules in `docs/NAMING.md`.
 
 - Environments: `dev` (developer, real data subset), `staging` (CI-deployed, real data subset, prod-like), `prod` (approval-gated; the app reads it).
 - Catalogs: `<env>_supply_chain` (shared with other repos of the same domain).
-- Schemas: `stockout_radar_landing`, `stockout_radar_bronze`, `stockout_radar_silver`, `stockout_radar_gold`, `stockout_radar_ops`. Every repo owns its own schema prefix.
+- Schemas: `landing`, `bronze`, `silver`, `conformed`, `stockout_risk` (one gold schema per datamart) and `ops`. The catalog already names the domain, so schemas carry no project prefix ([DECISIONS #60](DECISIONS.md)). The old `stockout_radar_<layer>` schemas stay until M10 Task 10.2 drops them.
 - In a company, each environment would also be its own workspace with catalog-workspace bindings; `infra/databricks/account` shows that setup as code (not applied).
 
 ## 5. Identities and permissions
@@ -98,18 +101,18 @@ Full rules in `docs/NAMING.md`.
 |---|---|---|
 | Vitor (workspace admin) | User, OAuth U2M via CLI profile | Runs Terraform and dev deploys locally |
 | `supply_chain_engineers` | Account group (created in the workspace UI) | Engineers; Vitor is a member |
-| `supply_chain_analysts` | Group | Read-only consumers of gold |
+| `supply_chain_analysts` | Group | Read-only consumers of the datamarts |
 | `sp_stockout_radar_staging` | Service principal | CI deploys to staging; `run_as` of the staging job |
 | `sp_stockout_radar_prod` | Service principal | CI deploys to prod; `run_as` of the prod job; owns prod objects |
-| `sp_stockout_radar_app` | Service principal | The Next.js app: reads gold and ops, triggers the prod job |
+| `sp_stockout_radar_app` | Service principal | The Next.js app: reads `stockout_risk` and `ops`, triggers the prod job |
 
 | Grant | dev | staging | prod |
 |---|---|---|---|
 | `supply_chain_engineers` | ALL PRIVILEGES on catalog | USE + SELECT; WRITE VOLUME on landing | USE + SELECT; WRITE VOLUME on landing |
-| `supply_chain_analysts` | none | none | USE CATALOG; USE SCHEMA + SELECT on `stockout_radar_gold` |
+| `supply_chain_analysts` | none | none | USE CATALOG; USE SCHEMA + SELECT on `stockout_risk` and `conformed` |
 | `sp_stockout_radar_staging` | none | USE CATALOG, CREATE/MODIFY on project schemas; CAN_USE on the warehouse | none |
 | `sp_stockout_radar_prod` | none | none | USE CATALOG, CREATE/MODIFY on project schemas; CAN_USE on the warehouse |
-| `sp_stockout_radar_app` | none | none | USE CATALOG; USE SCHEMA + SELECT on `stockout_radar_gold` and `stockout_radar_ops`; CAN_USE on the warehouse; CAN_MANAGE_RUN on the prod job |
+| `sp_stockout_radar_app` | none | none | USE CATALOG; USE SCHEMA + SELECT on `stockout_risk` and `ops`; CAN_USE on the warehouse; CAN_MANAGE_RUN on the prod job |
 
 Whoever triggers a job, it runs as its `run_as` identity, so the app can start the pipeline but cannot write data.
 
@@ -122,7 +125,7 @@ Stretch: a row filter on `fact_stockout_risk` so `supply_chain_analysts` see onl
 | `infra/aws/bootstrap` | local (gitignored) | S3 state bucket `stockout-radar-tfstate-<account_id>` (versioning, public access block, SSE-S3) | Vitor, once |
 | `infra/aws/main` | S3 `aws/main.tfstate` | GitHub OIDC role `stockout-radar-github-actions` (state access only), US$1 budget + SNS email | Vitor |
 | `infra/databricks/platform` | S3 `databricks/platform.tfstate` | 3 catalogs (created with SQL by `make catalogs`, then imported; `prevent_destroy`), 3 service principals and entitlements, warehouse settings (imported) and permissions | Vitor |
-| `infra/databricks/project` | S3 `databricks/project/<env>.tfstate` | The 5 project schemas, volumes, grants, row filter function | Vitor (`make tf-project ENV=…`); CI runs `plan` |
+| `infra/databricks/project` | S3 `databricks/project/<env>.tfstate` | The 6 project schemas (`landing`, `bronze`, `silver`, `conformed`, `stockout_risk`, `ops`), volumes, grants; until Task 10.2 also the legacy `stockout_radar_<layer>` schemas | Vitor (`make tf-project ENV=…`); CI runs `plan` |
 | `infra/databricks/account` | none | Metastore, per-environment workspaces, catalog bindings, cluster policy | Never applied; `terraform validate` in CI |
 
 - S3 backend with `use_lockfile = true` (Terraform ≥ 1.10), no DynamoDB.
@@ -144,7 +147,7 @@ Stretch: a row filter on `fact_stockout_risk` so `supply_chain_analysts` see onl
 
 - Daily `temperature_2m_max`, `temperature_2m_min`, `precipitation_sum`.
 - M5 has no store locations: CA → Los Angeles, TX → Houston, WI → Milwaukee (documented assumption).
-- Watermark per location in `stockout_radar_ops.ingest_watermarks`; each run fetches windows of up to 366 days up to the latest loaded sales date, looping until it has caught up; retries with backoff; deterministic file names make re-runs idempotent.
+- Watermark per location in `ops.ingest_watermarks`; each run fetches windows of up to 366 days up to the latest loaded sales date, looping until it has caught up; retries with backoff; deterministic file names make re-runs idempotent.
 - An optional API key is read from a Databricks secret scope when present (how a paid API would plug in).
 
 ### Inventory simulation (job task; every row labeled `data_source = 'SIMULATED'`)
@@ -158,10 +161,10 @@ Landing (volumes):
 
 | Path | Content |
 |---|---|
-| `stockout_radar_landing.open_meteo/daily/{location_id}/{start}_{end}.json` | Raw API responses |
-| `stockout_radar_landing.m5/sales_wide/` | Legacy backfill |
-| `stockout_radar_landing.m5/sales_feed/week=n/` | Weekly feed files |
-| `stockout_radar_landing.m5/calendar/`, `.../sell_prices/` | Reference data |
+| `landing.open_meteo/daily/{location_id}/{start}_{end}.json` | Raw API responses |
+| `landing.m5/sales_wide/` | Legacy backfill |
+| `landing.m5/sales_feed/week=n/` | Weekly feed files |
+| `landing.m5/calendar/`, `.../sell_prices/` | Reference data |
 
 Bronze (all add `_ingest_ts`, `_source_file`, `_rescued_data`; CSV columns land as strings, so bad values reach silver and quarantine):
 
@@ -186,7 +189,7 @@ Silver:
 | `sim_inventory_daily` | store_id, item_id, inventory_date | opening_units, received_units, sold_units, lost_sales_units, closing_units, data_source |
 | `sim_purchase_orders` | po_id | store_id, item_id, order_date, qty_ordered, expected_arrival_date, actual_arrival_date, is_delayed, data_source |
 
-Gold (Kimball; facts clustered by `store_id, item_id`):
+Gold (Kimball; facts clustered by `store_id, item_id`). The three dimensions live in `conformed`; the facts and the view live in `stockout_risk`:
 
 | Table | Grain | Columns |
 |---|---|---|
@@ -202,7 +205,7 @@ Gold (Kimball; facts clustered by `store_id, item_id`):
 
 Ops: `ingest_watermarks`, `quarantine` (run_id, source_table, rule_name, record_json, quarantined_ts), `dq_results`, `reconciliation`, `pipeline_runs`, volume `checkpoints`.
 
-Every table has a comment and column comments in its DDL. Tags (`layer`, `source`, `simulated`) are set in `sql/gold/99_tags.sql`.
+Every table has a comment and column comments in its DDL. Tags (`layer`, `source`, `simulated`) are set in a `sql/99_tags.sql` next to each owner (`sources/*/sql/`, `conformed/sql/`, `datamarts/stockout_risk/sql/`).
 
 ### Forecast and risk
 
@@ -213,17 +216,28 @@ Every table has a comment and column comments in its DDL. Tags (`layer`, `source
 ## 8. Pipeline (Databricks Asset Bundle)
 
 - `databricks.yml` targets: `dev` (mode development, default), `staging` and `prod` (mode production, `run_as` the environment's service principal). Variables bind `catalog`, `warehouse_id` and `env`; `warehouse_id` is found by a lookup of the warehouse name, and `notification_email` (`TF_VAR_alert_email` locally, the `ALERT_EMAIL` secret in CI) receives the failure email.
-- Job `stockout_radar_pipeline`, in order: `bronze_m5` → `silver_reference` → `silver_sales_daily` → { `ingest_weather` → `bronze_weather` → `silver_weather_daily`, `simulate_inventory`, `reconcile` } → gold SQL tasks (dims → facts → forecast → risk → views → tags) → `dq_checks` (`run_if: ALL_DONE`). Never more than 5 tasks at once.
-- Job parameters: `as_of_date` (default: latest loaded sales date). Task values pass row counts downstream.
-- `max_concurrent_runs: 1`, retries on ingestion and bronze, timeouts on every task, failure email notification, schedule paused.
-- Permissions in the bundle: `sp_stockout_radar_app` CAN_MANAGE_RUN on the prod job; `supply_chain_engineers` CAN_MANAGE in dev and CAN_VIEW elsewhere.
+- Five jobs, each defined next to its owner (`job.yml`; the bundle includes them by glob):
+
+| Job | Defined in | Tasks |
+|---|---|---|
+| `source_m5` | `sources/m5/job.yml` | `bronze_m5` → `silver_reference` → `silver_sales_daily` → `reconcile`; `m5_comments`, `m5_tags` |
+| `source_open_meteo` | `sources/open_meteo/job.yml` | `ingest_weather` → `bronze_weather` → `silver_weather_daily`; `open_meteo_comments`, `open_meteo_tags` |
+| `conformed_dimensions` | `conformed/job.yml` | `gold_dim_date` → `gold_dim_store` → `gold_dim_item`; `conformed_tags` |
+| `mart_stockout_risk` | `datamarts/stockout_risk/job.yml` | `simulate_inventory`, fact SQL tasks (sales, weather, inventory → forecast → risk → view), the notebook task `gold_fact_stockout_risk_store`, `stockout_risk_tags` |
+| `stockout_radar_pipeline` | `resources/stockout_radar_pipeline.job.yml` | The orchestrator: the four jobs above in that order as `run_job_task`s, then `dq_checks` (`run_if: ALL_DONE`) |
+
+- The orchestrator passes its own `run_id` and `as_of_date` to every child job, so `ops.pipeline_runs`, `dq_results` and `reconciliation` record the whole run under one run id and `dq_checks` sees all of it. Run alone, a child job uses its own run id. At most 4 tasks run at once (the mart job's 3 parallel tasks plus the orchestrator's running task), under the Free Edition limit of 5.
+- One job per source and mart lets a later change run only the jobs it affects ([DECISIONS #62](DECISIONS.md)). The bundle uploads only the `.sql` files and notebooks under `sources/`, `conformed/` and `datamarts/`; the Python goes in the wheel.
+- Job parameters: `as_of_date` (default: latest loaded sales date) and `run_id`.
+- `max_concurrent_runs: 1` on every job, retries on ingestion and bronze, timeouts on every task, failure email notification and the (paused) schedule on the orchestrator.
+- Permissions in the bundle: `sp_stockout_radar_app` CAN_MANAGE_RUN on the prod orchestrator `stockout_radar_pipeline` (the child jobs run as the same service principal as the orchestrator); `supply_chain_engineers` CAN_MANAGE in dev and CAN_VIEW elsewhere.
 - Stretch: file-arrival trigger on the landing volume, so `make replay` starts the job by itself.
 
-Triggers: the app (Jobs API `run-now` as `sp_stockout_radar_app`), CI (`databricks bundle run` in staging), `make run ENV=…`, the Databricks UI.
+Triggers (all start the orchestrator): the app (Jobs API `run-now` as `sp_stockout_radar_app`), CI (`databricks bundle run` in staging), `make run ENV=…`, the Databricks UI.
 
 ## 9. Data quality, reconciliation, monitoring
 
-- Rules declared as data per table (not-null keys, `units_sold >= 0`, known store and item, `sell_price > 0`, weather ranges). Failing rows go to `stockout_radar_ops.quarantine`; counts to `dq_results`.
+- Rules declared as data per table (not-null keys, `units_sold >= 0`, known store and item, `sell_price > 0`, weather ranges). Failing rows go to `ops.quarantine`; counts to `dq_results`.
 - Reconciliation: legacy rows × day columns = silver rows from the backfill; total units match. Results to `reconciliation`; a mismatch fails the run.
 - `pipeline_runs` gets one row per task (rows in/out, status, timings). `dq_checks` also asserts gold row counts (rows at the latest as-of = series in silver) and fails the run on a failed rule, a wrong count or stale gold.
 - The app's status view also reads `system.lakeflow` job run history when available.
@@ -269,6 +283,7 @@ Each milestone ends with `make check` green, its acceptance check shown to Vitor
 | M7 | Next.js app: status, quality, risk, run button | Runs locally against prod with the app SP |
 | M8 | CI/CD workflows, staging and prod | PR green; staging deploy + run green; prod waits for approval |
 | M9 | README true end to end, RUNBOOK, public-readiness checklist | Fresh-clone walkthrough works; gitleaks full history clean |
+| M10 | Golden path: the `sources/`, `conformed/`, `datamarts/` layout (Task 10.0), then a second source and mart | See `docs/superpowers/plans/2026-11-29-m10-golden-path.md` |
 
 Cut order if behind: backtest → row filter → file-arrival trigger → system tables in the app → Terraform plan in CI (keep fmt/validate) → the app's risk view. Never cut: Terraform platform and project, the end-to-end job, star schema, quality and reconciliation, the app's status and quality views, CI, README, secret hygiene.
 

@@ -19,17 +19,19 @@ flowchart LR
     C[M5 weekly feed<br/>long CSV]
   end
   subgraph Databricks["Databricks · prod_supply_chain"]
-    L[stockout_radar_landing<br/>volumes]
-    BR[stockout_radar_bronze<br/>Auto Loader]
-    SI[stockout_radar_silver<br/>MERGE + quality]
-    GO[stockout_radar_gold<br/>star schema]
+    L[landing<br/>one volume per source]
+    BR[bronze<br/>Auto Loader]
+    SI[silver<br/>MERGE + quality]
+    CO[conformed<br/>shared dimensions]
+    GO[stockout_risk<br/>datamart: facts + views]
     WH[(SQL warehouse)]
   end
   APP[Next.js app<br/>localhost:3000]
   A -- job task --> L
   B -- make upload --> L
   C -- make replay --> L
-  L --> BR --> SI --> GO --> WH
+  L --> BR --> SI --> CO --> GO --> WH
+  SI --> GO
   WH -- service principal<br/>OAuth M2M --> APP
   APP -- Jobs API run-now --> Databricks
 ```
@@ -40,10 +42,23 @@ flowchart LR
 |---|---|---|
 | Daily unit sales, prices, calendar, store and item IDs | Walmart M5 (Kaggle) | **Real** |
 | Daily temperature and precipitation | Open-Meteo archive API | **Real** |
-| Inventory on hand, purchase orders, lead times, supplier delays | `stockout_radar_silver.sim_*` tables | **Simulated** (deterministic, seeded, labeled `data_source = 'SIMULATED'`) |
+| Inventory on hand, purchase orders, lead times, supplier delays | `silver.sim_*` tables | **Simulated** (deterministic, seeded, labeled `data_source = 'SIMULATED'`) |
 | Test data | `scripts/generate_synthetic.py` | **Synthetic** (tests only) |
 
 M5 has no inventory data, so inventory is simulated. The pipeline replays history: its "today" is 2016-04-24, the last day of the M5 subset. This is a personal portfolio project, not production software.
+
+## Repository layout
+
+| Folder | What it holds |
+|---|---|
+| `lakehouse/` | The shared platform: the bronze, silver and quality engines, `config`, `runtime` and the `tasks` command line the jobs call |
+| `sources/<system>/` | One source system, from landing to silver: code, `sql/` comments and tags, its job `job.yml`, tests (`m5`, `open_meteo`) |
+| `conformed/` | The dimensions every datamart shares (`dim_date`, `dim_store`, `dim_item`), as SQL, with the job `conformed_dimensions` |
+| `datamarts/<mart>/` | One datamart: its Python, `sql/` facts and views, notebooks, job `mart_stockout_risk`, tests (`stockout_risk`) |
+| `resources/`, `databricks.yml` | The bundle: targets, and the orchestrator job `stockout_radar_pipeline` that runs the per-source and per-mart jobs in order |
+| `infra/`, `frontend/`, `scripts/`, `tests/`, `docs/` | Terraform, the app, laptop scripts, cross-module tests, documentation |
+
+Python is built as one wheel with three top-level packages: `lakehouse`, `sources` and `datamarts` (`docs/DECISIONS.md`, #61).
 
 ## Requirements
 
@@ -209,8 +224,8 @@ Targets that need a value fail with `<NAME> is empty. Load .env first`.
 ```bash
 set -a; source .env; set +a
 make upload ENV=dev          # M5 backfill, calendar and prices into the dev landing volume
-make deploy ENV=dev          # bundle: job, wheel (needs TF_VAR_alert_email for failure emails)
-make run ENV=dev             # runs the pipeline job
+make deploy ENV=dev          # bundle: jobs, wheel (needs TF_VAR_alert_email for failure emails)
+make run ENV=dev             # runs the pipeline job, which runs one job per source and mart
 make replay WEEK=1 ENV=dev   # release the next weekly sales file (weeks 1 to 4)
 make run ENV=dev             # run again to ingest it
 ```
@@ -219,19 +234,23 @@ make run ENV=dev             # run again to ingest it
 
 `databricks bundle run` can keep waiting after the job has ended. Watch the run in the workspace (**Jobs & Pipelines**, the job `[dev <your user>] stockout_radar_pipeline`), or check it from another shell with `databricks jobs get-run <run-id> -p stockout-radar` (the run ID is in the URL that `make run` prints). Stop the waiting command once the run shows a final state.
 
-What the first runs measured in this repo (dev from a laptop with `make run`; staging from `deploy.yml` in CI):
+The job `stockout_radar_pipeline` is an orchestrator. It runs four jobs in order, each defined next to its owner: `source_m5`, `source_open_meteo`, `conformed_dimensions` and `mart_stockout_risk`. It ends with the `dq_checks` task, which runs even if an earlier job failed. The orchestrator passes its run id and `as_of_date` to every child job, so the whole run records under one run id. A child job can also be run alone (`databricks bundle run -t dev source_m5`).
+
+What the runs measured in this repo (dev from a laptop with `make run`; staging from `deploy.yml` in CI):
 
 | Measurement | Dev | Staging |
 |---|---|---|
-| Job tasks, at most 5 in parallel | 20 | 20 |
-| Job run | green, about 6 minutes (serverless, Free Edition) | green <!-- measured: staging job duration --> |
-| Bronze to silver reconciliation (backfill sales rows) | 1,053,000 rows on both sides, 0 quarantined | 1,053,000 = 1,053,000 rows and 7,619,424 = 7,619,424 units, 0 quarantined |
+| Job run, a fresh build of the new schemas from the landing files (serverless, Free Edition) | `SUCCESS` in 610 s (run 41224010332532); the single job before the split took about 350 to 375 s | <measured after the staging run> |
+| Task runs and rule results under the orchestrator's run id | 9 task runs, 15 rule results | <measured after the staging run> |
+| Bronze to silver reconciliation (backfill sales rows) | 1,053,000 = 1,053,000 rows and 7,619,424 = 7,619,424 units | 1,053,000 = 1,053,000 rows and 7,619,424 = 7,619,424 units, 0 quarantined (before the split) |
 | Series per as-of date in `fact_stockout_risk` (10 stores x 150 items) | 1,500 | 1,500 |
 | `make check` | about 3 seconds, 84 tests | n/a |
 
 <!-- measured: prod job duration -->
 
-Each run ends with the `dq_checks` task, which fails the run if a quality rule failed or the gold row counts are wrong. A green run means those checks passed.
+In dev, compared with the old `stockout_radar_<layer>` schemas (still there until M10 Task 10.2), the new ones hold the same row count in every bronze, silver, dimension and daily fact table, and the risk view has the same 1,500 rows with the same `risk_level` and `top_reason` (floating-point noise of at most 1.1e-13 units in `forecast_units_7d`). Tables that keep history (ops tables, per-as-of-day snapshots, bronze weather files) have fewer rows because the new schemas hold one run.
+
+A green run means `dq_checks` passed: no quality rule failed and the datamart's row counts are right.
 
 ### 7. Run the app
 
@@ -350,6 +369,7 @@ Defined in `.env` (copied from `.env.example`, never committed).
 - `docs/LIMITATIONS_LOG.md`: Databricks Free Edition limits found and their workarounds
 - `docs/RUNBOOK.md`: run, replay, debug, triage, rotate secrets, tear down
 - `docs/GOVERNANCE.md`: who can change what in each environment, how it is enforced and how to check it
+- `docs/ADDING_A_SOURCE.md`: how to add a source system and a datamart, step by step
 
 ## Cost and teardown
 
