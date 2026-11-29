@@ -11,7 +11,7 @@ How to run, inspect and fix the pipeline. Load `.env` into the shell first (`set
 | Prod | Release by tag (below): `release.yml` deploys the bundle to prod without running the job. Start the job with the app (below) or from the Jobs page |
 | The app | **Run pipeline** on the status page starts the prod job as `sp_stockout_radar_app` |
 
-`make deploy` and `make run` work for `ENV=dev` only. A green run means `dq_checks` passed (quality rules, gold row counts, fresh gold).
+`make deploy` and `make run` work for `ENV=dev` only. `make run` starts the orchestrator `stockout_radar_pipeline`, which runs `source_m5`, `source_open_meteo`, `conformed_dimensions` and `mart_stockout_risk` in that order, then `dq_checks`. A green run means `dq_checks` passed (quality rules, gold row counts, fresh gold).
 
 ## Release to prod and roll back
 
@@ -39,23 +39,23 @@ make run ENV=dev
 
 ```bash
 databricks bundle run -t dev --var notification_email="$TF_VAR_alert_email" \
-  --only silver_sales_daily,reconcile stockout_radar_pipeline
+  --only silver_sales_daily,reconcile source_m5
 databricks bundle run -t dev --var notification_email="$TF_VAR_alert_email" \
-  --only gold_fact_stockout_risk --params as_of_date=2016-04-17 stockout_radar_pipeline
+  --only gold_fact_stockout_risk --params as_of_date=2016-04-17 mart_stockout_risk
 ```
 
-`--only` takes task keys from `resources/stockout_radar_pipeline.job.yml`. `as_of_date` (`YYYY-MM-DD`) is the job's only parameter; it defaults to the latest loaded sales date.
+Run the job that owns the task: `source_m5`, `source_open_meteo`, `conformed_dimensions` or `mart_stockout_risk`. `--only` takes task keys from that job's `job.yml` (`sources/*/job.yml`, `conformed/job.yml`, `datamarts/*/job.yml`); `dq_checks` is a task of the orchestrator `stockout_radar_pipeline` in `resources/stockout_radar_pipeline.job.yml`. A child job run alone records under its own run id. `as_of_date` (`YYYY-MM-DD`) defaults to the latest loaded sales date; the orchestrator also has `run_id`, which it passes to its children.
 
 ## Debug a failed task
 
-1. Open the run (**Jobs & Pipelines**, the job `stockout_radar_pipeline`), or from the shell:
+1. Open the run (**Jobs & Pipelines**, the job `stockout_radar_pipeline`; a failed child job is a `run_job_task` there, and its link opens the child run), or from the shell:
    ```bash
    databricks jobs get-run <run-id> -p "$DATABRICKS_CONFIG_PROFILE"                 # each task's state and its own task run id
    databricks jobs get-run-output <task-run-id> -p "$DATABRICKS_CONFIG_PROFILE"     # error and trace of one task
    ```
-2. Check what each task recorded (success and failed rows, rows in and out, timings):
+2. Check what each task recorded (success and failed rows, rows in and out, timings). `<run-id>` is the orchestrator's run id, which it passes to every child job:
    ```sql
-   SELECT * FROM dev_supply_chain.stockout_radar_ops.pipeline_runs
+   SELECT * FROM dev_supply_chain.ops.pipeline_runs
    WHERE run_id = '<run-id>' ORDER BY started_ts;
    ```
 3. Fix the cause, deploy (`make deploy ENV=dev`), and re-run only the failed task and what depends on it.
@@ -68,24 +68,24 @@ Rows that fail a rule go to `ops.quarantine`, once each, under the first rule th
 
 ```sql
 SELECT rule_name, source_table, count(*) AS rows_quarantined
-FROM dev_supply_chain.stockout_radar_ops.quarantine
+FROM dev_supply_chain.ops.quarantine
 GROUP BY ALL ORDER BY rows_quarantined DESC;
 
-SELECT record_json FROM dev_supply_chain.stockout_radar_ops.quarantine
+SELECT record_json FROM dev_supply_chain.ops.quarantine
 WHERE rule_name = '<rule>' LIMIT 20;      -- the row as it arrived
 
-SELECT * FROM dev_supply_chain.stockout_radar_ops.dq_results
+SELECT * FROM dev_supply_chain.ops.dq_results
 WHERE run_id = '<run-id>' AND NOT passed;
 ```
 
-Fix the problem at the source (the landing file or the rule's expression in `src/stockout_radar/quality/`), then re-run. Quarantine is append-only: old rows stay as evidence.
+Fix the problem at the source (the landing file or the rule's expression in `rules.py` of the source that owns the table, such as `sources/m5/rules.py`), then re-run. Quarantine is append-only: old rows stay as evidence.
 
 ## Reconciliation mismatch
 
 `reconcile` compares the legacy wide table (bronze) with the rows loaded into silver and writes both sides to `ops.reconciliation` before it fails the run.
 
 ```sql
-SELECT * FROM dev_supply_chain.stockout_radar_ops.reconciliation
+SELECT * FROM dev_supply_chain.ops.reconciliation
 WHERE NOT matches ORDER BY checked_ts DESC;
 ```
 
@@ -101,23 +101,23 @@ A rows mismatch means cells were lost between bronze and silver (check `silver_s
 `simulate_inventory` skips the write when both `sim_` tables have rows and are not older than the latest silver sales. A change to the simulation code alone does not trigger it. Empty the two tables, then re-run the task:
 
 ```sql
-TRUNCATE TABLE dev_supply_chain.stockout_radar_silver.sim_inventory_daily;
-TRUNCATE TABLE dev_supply_chain.stockout_radar_silver.sim_purchase_orders;
+TRUNCATE TABLE dev_supply_chain.silver.sim_inventory_daily;
+TRUNCATE TABLE dev_supply_chain.silver.sim_purchase_orders;
 ```
 
 ```bash
 databricks bundle run -t dev --var notification_email="$TF_VAR_alert_email" \
-  --only simulate_inventory stockout_radar_pipeline
+  --only simulate_inventory mart_stockout_risk
 ```
 
-Re-run the gold tasks that read it afterwards (`gold_fact_inventory_daily`, `gold_fact_stockout_risk` and what follows).
+Re-run the gold tasks that read it afterwards (`gold_fact_inventory_daily`, `gold_fact_stockout_risk` and what follows, all in `mart_stockout_risk`).
 
 ## Drop a gold table after a column change
 
 Gold dims and facts are created with `CREATE TABLE IF NOT EXISTS`, so a changed column list does not alter an existing table. Drop it once and re-run the gold tasks. In dev, do it by hand; in staging and prod, Vitor does it.
 
 ```sql
-DROP TABLE dev_supply_chain.stockout_radar_gold.<table>;
+DROP TABLE dev_supply_chain.<schema>.<table>;      -- <schema> is stockout_risk, or conformed for a dimension
 ```
 
 ## Terraform drift demo

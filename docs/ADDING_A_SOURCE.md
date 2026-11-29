@@ -2,7 +2,7 @@
 
 How a data engineer takes a new source from "found an API" to "running in prod", in this repo and under its rules. Every step says where it happens, what you produce, and what checks it. Read [GOVERNANCE.md](GOVERNANCE.md) first for who can change what.
 
-> **Status: draft for M10.** Steps marked **(M10)** describe what M10 adds: the `sources/`, `conformed/`, `datamarts/` layout, the `supply_chain_<env>` secret scopes, CODEOWNERS and the schema drift and consumer contract check. Until then, follow the rest and ask Vitor about those steps.
+> **Status: draft for M10.** The `sources/`, `conformed/`, `datamarts/` layout is done. Steps marked **(M10)** describe what M10 still adds: the `supply_chain_<env>` secret scopes, CODEOWNERS and the schema drift and consumer contract check. Until then, follow the rest and ask Vitor about those steps.
 
 ## The path at a glance
 
@@ -10,7 +10,7 @@ How a data engineer takes a new source from "found an API" to "running in prod",
 |---|---|---|---|
 | 0 | Notes, dev | A source note: endpoint, auth, limits, volume, incremental key, license | Review of the decision row |
 | 1 | PR, then a platform admin applies | Schemas, volumes, grants and a secret scope, as Terraform | `tf-plan` in CI, a person applies |
-| 2 | dev | Landing, bronze, silver and gold code, one task per layer and entity, with tests | `make check`, `make test-spark` |
+| 2 | dev | A source folder (code, SQL, job, tests) and, for a new mart, a mart folder; one task per layer and entity | `make check`, `make test-spark` |
 | 3 | dev | The whole job running in your own bundle copy | `make deploy ENV=dev`, `make run ENV=dev` |
 | 4 | PR | Commits in the right modules; review by a code owner | 7 CI checks, CODEOWNERS (M10) |
 | 5 | staging, automatic | A full staging run of every task, with QC | `deploy.yml` gate: the run must end `SUCCESS` |
@@ -38,27 +38,27 @@ Explore freely in a dev notebook in your Git folder against `dev_supply_chain`. 
 
 Anything that holds data or grants access is Terraform, in [infra/databricks/project](../infra/databricks/project), one state per environment:
 
-- **Landing volume** for the raw files: `stockout_radar_landing.<source_system>` ([NAMING.md](NAMING.md)). Add it to `volumes.tf`.
-- **Grants**: the project's schemas already grant the environment's service principal what the pipeline needs, so a new table in an existing schema needs no new grant. A new consumer (for example analysts reading a new gold table) does: add it to `grants.tf`.
+- **Landing volume** for the raw files: `landing.<source_system>` ([NAMING.md](NAMING.md)). Add it to `volumes.tf`.
+- **Grants**: the project's schemas already grant the environment's service principal what the pipeline needs, so a new table in an existing schema needs no new grant. A new schema (a new datamart) or a new consumer does: add it to `schemas.tf` and `grants.tf`.
 - **Secret scope (M10)**: `supply_chain_<env>`, one per environment, read by that environment's service principal. Terraform creates the scope and its access list, never the secret value. The value goes in through a script that reads it from `.env` ([scripts/sp_secrets.py](../scripts/sp_secrets.py) is the existing pattern).
 
 Open this as its own PR. CI runs `tf-plan` and the plan guard, and a platform admin (Vitor) applies dev, staging and prod with `make tf-project ENV=<env>` after the merge. The job PR in step 4 depends on it, so this one lands first.
 
 ## 2. Build the pipeline (dev)
 
-Follow the layers and the module map in [AGENTS.md](../AGENTS.md). Each layer is its own job task, so a failure retries one task, a single task can be re-run, and independent tasks run in parallel.
+Follow the layers and the module map in [AGENTS.md](../AGENTS.md). A new source goes in its own folder `sources/<system>/` with its code, `sql/` (comments and tags), `job.yml`, tests and `AGENTS.md` (copy `sources/open_meteo/` for an API source). A new datamart goes in `datamarts/<mart>/` the same way, plus `sql/NN_<table>.sql` for its facts and views. Conformed dimensions change only in `conformed/`. Each layer is its own job task, so a failure retries one task, a single task can be re-run, and independent tasks run in parallel.
 
 | Layer | What it holds | Where the code goes | Notes |
 |---|---|---|---|
-| Landing | Raw files exactly as the API returned them (JSON or CSV), one folder per source and run | `ingest` module: the client (requests, retries, windows, watermark); `tasks`: the entry point that writes the files | Read the API key with `dbutils.secrets.get(scope, key)` in `tasks` only (M10). Never put a key in code, a notebook, a job parameter or Terraform |
-| Bronze | Delta tables of what landed, plus `_ingest_ts`, `_source_file`, `_rescued_data`. No transformations | `bronze` module: add a `BronzeSource` (explicit schema) to `SOURCES` | Auto Loader, `availableNow`, so each run reads only new files |
-| Silver | Typed, deduplicated, validated rows, merged by key | `silver` module (transform + keys), `quality` module (rules) | Rows that fail a rule go to `ops.quarantine`, not into silver |
-| Gold | Facts and dimensions for consumers; `vw_*` views as the contract | `sql/gold/NN_<table>.sql`, or a PySpark notebook in `notebooks/` when SQL isn't enough | Idempotent: a re-run gives the same table |
+| Landing | Raw files exactly as the API returned them (JSON or CSV), one folder per source and run | `sources/<system>/`: the client (requests, retries, windows, watermark) and the task that writes the files; the entry point is wired in `lakehouse/tasks` | Read the API key with `dbutils.secrets.get(scope, key)` in `lakehouse/tasks` only (M10). Never put a key in code, a notebook, a job parameter or Terraform |
+| Bronze | Delta tables of what landed, plus `_ingest_ts`, `_source_file`, `_rescued_data`. No transformations | `sources/<system>/`: a `BronzeSource` (explicit schema), run by the engine in `lakehouse/bronze` | Auto Loader, `availableNow`, so each run reads only new files |
+| Silver | Typed, deduplicated, validated rows, merged by key | `sources/<system>/`: the transform, merge keys, table specs and rules, run by the engines in `lakehouse/silver` and `lakehouse/quality` | Rows that fail a rule go to `ops.quarantine`, not into silver |
+| Gold | Facts and dimensions for consumers; `vw_*` views as the contract | `datamarts/<mart>/sql/NN_<table>.sql`, or a PySpark notebook in `datamarts/<mart>/notebooks/` when SQL isn't enough; a shared dimension goes in `conformed/sql/` | Idempotent: a re-run gives the same table |
 
 Rules that make it pass review:
 - **Tables are created by the job's own code** (`CREATE TABLE IF NOT EXISTS` with column comments, or `ensure_*` functions), never by a one-off query, so a fresh environment builds itself on the first run.
 - **Changing an existing table's columns:** update the `CREATE` (the declared schema). Add columns through Delta schema evolution on write; for a breaking change, rebuild gold (it's derived) or follow the RUNBOOK for silver. Delta's `DESCRIBE HISTORY` records every change per table, and the drift check in `dq_checks` (M10) fails a run whose environment doesn't match the code.
-- **Names** follow [NAMING.md](NAMING.md). Simulated data is labeled. Every new table is tagged in `sql/gold/99_tags.sql` (`tests/sql/test_tag_coverage.py` fails otherwise).
+- **Names** follow [NAMING.md](NAMING.md). Simulated data is labeled. Every new table is tagged in the `99_tags.sql` of its owner (`tests/sql/test_tag_coverage.py` fails otherwise).
 - **Catalogs are never hard-coded**: `config.Names` in Python, `:catalog` in SQL, a `catalog` widget in notebooks.
 - **Heavy payloads**: read incrementally (Auto Loader, watermarks), merge by key, cluster big tables (`CLUSTER BY`). Never `collect()` or `toPandas()` on unbounded data.
 - **Tests**: unit tests in the module (`make check`), a local Spark test on tiny hand-made rows in `tests/spark/` (`make test-spark`). Mock only what is outside the repo (HTTP, the clock).
@@ -67,14 +67,14 @@ Rules that make it pass review:
 
 ```bash
 set -a; source .env; set +a
-make deploy ENV=dev          # your own copy: [dev <you>] stockout_radar_pipeline
-make run ENV=dev             # every task, including everyone else's
+make deploy ENV=dev          # your own copy: [dev <you>] stockout_radar_pipeline and its four child jobs
+make run ENV=dev             # the orchestrator: every job, including everyone else's
 ```
 
-Add the new tasks to [resources/stockout_radar_pipeline.job.yml](../resources/stockout_radar_pipeline.job.yml) with their `depends_on`, and put the schedule there too: the job's schedule is code, paused outside prod. Re-run single tasks while iterating:
+Add the tasks of a new source or mart to the `job.yml` in its own folder (with their `depends_on`), and add the job to the orchestrator [resources/stockout_radar_pipeline.job.yml](../resources/stockout_radar_pipeline.job.yml) as a `run_job_task` in the right order, passing `as_of_date` and `run_id` like the existing ones. The schedule lives on the orchestrator: it is code, paused outside prod. Re-run single tasks of one job while iterating (the job key is the name of the `job.yml`'s job):
 
 ```bash
-databricks bundle run -t dev --var notification_email="$TF_VAR_alert_email" --only <task>[,<task>] stockout_radar_pipeline
+databricks bundle run -t dev --var notification_email="$TF_VAR_alert_email" --only <task>[,<task>] <job>      # for example --only silver_sales_daily,reconcile source_m5
 ```
 
 You're done with dev when a full run ends `SUCCESS`, `dq_checks` passes, a second run changes nothing it shouldn't, and the numbers match the source note.

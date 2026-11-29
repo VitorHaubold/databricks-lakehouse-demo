@@ -27,6 +27,13 @@
 Move code into `sources/`, `conformed/` and `datamarts/stockout_risk/` without changing behavior. Python stays one package (`src/stockout_radar` modules map to sources and marts; the exact mapping, and whether the package is renamed, is agreed before the task). Gold SQL and notebooks move under their mart; the job YAML can split per mart (`resources/<mart>.job.yml`) or stay one job with mart task groups (decided in the task). Schema naming per mart (for example `stockout_risk_gold`, `logistics_cost_gold`) changes NAMING.md and the project stack, so it's a decision row and a Terraform apply by Vitor. Update AGENTS.md (layout, module map), NAMING.md, DESIGN.md, GOVERNANCE.md, the guide.
 **Acceptance:** same 20+1 tasks, same tables and row counts in dev, staging (after merge) and prod (after a tag); `make check` and `make test-spark` green; the app unchanged.
 
+**Done (code and docs, branch `m10-restructure`):**
+- Packages ([DECISIONS #61](../../DECISIONS.md)): `lakehouse/` (platform), `sources/m5`, `sources/open_meteo`, `datamarts/stockout_risk`, one wheel. Conformed dimensions are SQL in `conformed/`. The package is not renamed.
+- Jobs ([DECISIONS #62](../../DECISIONS.md)): one job per source and mart plus the orchestrator `stockout_radar_pipeline`, which passes its run id down. Cost measured in dev: 610 s against about 374 s for the single job.
+- Schemas ([DECISIONS #60](../../DECISIONS.md)): `landing`, `bronze`, `silver`, `conformed`, `stockout_risk`, `ops`. Row counts and the risk view match the legacy schemas in dev (see the README).
+- The service principals keep their names: Free Edition cannot rename them.
+- The legacy `stockout_radar_<layer>` schemas are dropped in the Task 10.2 infra PR, after staging and prod have rebuilt in the new schemas.
+
 ### Task 10.1: CODEOWNERS
 **Files:** `.github/CODEOWNERS` (platform-owned: `infra/`, `.github/`, `databricks.yml`, `resources/`; domain-owned: `sources/`, `conformed/`, `datamarts/<mart>/`). GOVERNANCE.md review section, AGENTS.md.
 **Acceptance:** a PR touching `infra/` requests the platform owner; the team branch-protection setting is in the public-flip checklist.

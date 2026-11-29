@@ -19,8 +19,8 @@ flowchart LR
   eng -->|open PR| pr
   main -->|"CI as sp_stockout_radar_staging: deploy + full run"| stg
   disp -->|"CI as sp_stockout_radar_prod: deploy"| prd
-  ana["Analysts<br/>supply_chain_analysts"] -->|SELECT gold| prd
-  app["Stockout Radar app<br/>sp_stockout_radar_app"] -->|"SELECT gold, ops; run the job"| prd
+  ana["Analysts<br/>supply_chain_analysts"] -->|SELECT datamarts, conformed| prd
+  app["Stockout Radar app<br/>sp_stockout_radar_app"] -->|"SELECT stockout_risk, ops; run the pipeline"| prd
 ```
 
 People change dev directly. Staging and prod change only through a merged pull request, deployed by CI as each environment's service principal. Hand edits belong in dev: staging is only a useful test while it matches what prod will run.
@@ -53,7 +53,9 @@ Both resources are `databricks_grants`, which is **authoritative**: Terraform ow
 
 ## Jobs and the code they run
 
-Defined in [databricks.yml](../databricks.yml) and [resources/stockout_radar_pipeline.job.yml](../resources/stockout_radar_pipeline.job.yml).
+Defined in [databricks.yml](../databricks.yml), [resources/stockout_radar_pipeline.job.yml](../resources/stockout_radar_pipeline.job.yml) and the `job.yml` next to each source, `conformed` and datamart.
+
+There are five jobs: `source_m5`, `source_open_meteo`, `conformed_dimensions`, `mart_stockout_risk` and the orchestrator `stockout_radar_pipeline`, which runs the other four in order and then `dq_checks`. Every job of an environment runs as that environment's identity, so a child job has the same rights as the orchestrator that starts it. The app may run the orchestrator only: it has `CAN_MANAGE_RUN` on `stockout_radar_pipeline`.
 
 | | dev | staging | prod |
 |---|---|---|---|
@@ -61,9 +63,9 @@ Defined in [databricks.yml](../databricks.yml) and [resources/stockout_radar_pip
 | Runs as | the engineer | `sp_stockout_radar_staging` | `sp_stockout_radar_prod` |
 | Deployed to | `/Workspace/Users/<engineer>/.bundle/…` | `/Workspace/Users/<staging SP>/.bundle/…` | `/Workspace/Users/<prod SP>/.bundle/…` |
 | Engineers on the job | `CAN_MANAGE` | `CAN_VIEW` | `CAN_VIEW` |
-| Others | none | none | app: `CAN_MANAGE_RUN` |
+| Others | none | none | app: `CAN_MANAGE_RUN` on the orchestrator |
 
-The job reads its SQL files and notebooks from the deployment folder at run time, and installs the wheel from there. So whoever can write that folder controls what the job runs, with the job's identity. That is why staging and prod deploy into each service principal's own folder, which only that principal and workspace admins can open. The bundle uploads only `sql/` and `notebooks/`.
+The jobs read their SQL files and notebooks from the deployment folder at run time, and install the wheel from there. So whoever can write that folder controls what the jobs run, with their identity. That is why staging and prod deploy into each service principal's own folder, which only that principal and workspace admins can open. The bundle uploads only the `.sql` files and notebooks under `sources/`, `conformed/` and `datamarts/`; the Python goes in the wheel.
 
 ## Promotion
 
@@ -78,11 +80,11 @@ Who may push `v*` tags is the real release permission, so a tag ruleset limits i
 
 | Question | Command |
 |---|---|
-| Who has what on a catalog or schema? | `SHOW GRANTS ON CATALOG prod_supply_chain;` and `SHOW GRANTS ON SCHEMA prod_supply_chain.stockout_radar_gold;` in the SQL editor |
+| Who has what on a catalog or schema? | `SHOW GRANTS ON CATALOG prod_supply_chain;` and `SHOW GRANTS ON SCHEMA prod_supply_chain.stockout_risk;` in the SQL editor |
 | Has anyone changed grants by hand? | `make tf-plan-project ENV=prod` (should say No changes) |
-| Who can change what the prod job runs? | `databricks jobs get <job id>` shows each task's file path; `databricks permissions get directories <object id of that folder>` lists who can write it |
-| Who can edit or run the prod job? | `databricks permissions get jobs <job id>` |
-| Did the last prod run succeed fully? | `databricks jobs list-runs --job-id <job id> --limit 1` and check `result_state` is `SUCCESS` |
+| Who can change what the prod job runs? | `databricks jobs get <job id>` shows each task's file path (run it for each of the five jobs); `databricks permissions get directories <object id of that folder>` lists who can write it |
+| Who can edit or run the prod job? | `databricks permissions get jobs <job id of stockout_radar_pipeline>` |
+| Did the last prod run succeed fully? | `databricks jobs list-runs --job-id <orchestrator job id> --limit 1` and check `result_state` is `SUCCESS` |
 
 ## Found and fixed
 

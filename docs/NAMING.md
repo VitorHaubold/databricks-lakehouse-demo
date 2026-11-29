@@ -39,9 +39,13 @@ integration layers (`landing`, `bronze`, `silver`), conformed dimensions are bui
 
 | Object | Pattern | Example |
 |---|---|---|
-| Job | `<project>_<purpose>` | `stockout_radar_pipeline` |
+| Source job | `source_<system>`, in `sources/<system>/job.yml` | `source_m5` |
+| Conformed job | `conformed_dimensions`, in `conformed/job.yml` | `conformed_dimensions` |
+| Datamart job | `mart_<mart>`, in `datamarts/<mart>/job.yml` | `mart_stockout_risk` |
+| Orchestrator job | `<project>_pipeline`, in `resources/`; runs the jobs above in order | `stockout_radar_pipeline` |
 | Task | `<layer>_<entity>` or a verb | `silver_sales_daily`, `ingest_weather`, `reconcile` |
-| Gold SQL file | `NN_<table>.sql` (run order) | `sql/gold/08_fact_stockout_risk.sql` |
+| SQL file | `<owner>/sql/NN_<table>.sql` (run order); `98_comments.sql` and `99_tags.sql` for comments and tags | `datamarts/stockout_risk/sql/08_fact_stockout_risk.sql` |
+| Python package | `lakehouse/<module>`, `sources/<system>`, `datamarts/<mart>` | `sources/open_meteo` |
 
 ## Identities
 
@@ -50,7 +54,7 @@ integration layers (`landing`, `bronze`, `silver`), conformed dimensions are bui
 | Group | `<domain>_<role>` | `supply_chain_engineers`, `supply_chain_analysts` |
 | Service principal | `sp_<project>_<env or purpose>` | `sp_stockout_radar_prod`, `sp_stockout_radar_app` |
 
-Grants go to groups and service principals, never to individual users.
+Grants go to groups and service principals, never to individual users. The service principals keep their `sp_stockout_radar_*` names: Free Edition cannot rename them ([DECISIONS #60](DECISIONS.md), [LIMITATIONS_LOG](LIMITATIONS_LOG.md)).
 
 ## AWS
 
