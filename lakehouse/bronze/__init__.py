@@ -1,4 +1,4 @@
 from lakehouse.bronze.source import BronzeSource
-from lakehouse.bronze.stream import stream_to_bronze
+from lakehouse.bronze.stream import declared_bronze, stream_to_bronze
 
-__all__ = ["BronzeSource", "stream_to_bronze"]
+__all__ = ["BronzeSource", "declared_bronze", "stream_to_bronze"]

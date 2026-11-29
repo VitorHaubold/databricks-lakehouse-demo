@@ -3,6 +3,7 @@ from collections.abc import Callable
 from lakehouse.runtime import TaskContext
 from sources.open_meteo.bronze import SOURCES
 from sources.open_meteo.client import IngestError, build_url, fetch_json, last_date
+from sources.open_meteo.declared import DECLARED
 from sources.open_meteo.rules import RULES
 from sources.open_meteo.tables import KEYS, TABLES
 from sources.open_meteo.tasks import bronze_weather, ingest_weather, silver_weather_daily
@@ -16,6 +17,7 @@ TASKS: dict[str, Callable[[TaskContext], int]] = {
 }
 
 __all__ = [
+    "DECLARED",
     "KEYS",
     "RULES",
     "SOURCES",

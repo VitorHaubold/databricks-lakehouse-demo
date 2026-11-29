@@ -8,6 +8,7 @@ The source also owns its job `source_m5` (`job.yml`, paths relative to the file)
 ## Public entry
 `__init__.py` exports:
 - `TASKS`: `dict[str, Callable[[TaskContext], int]]` with `bronze_m5`, `silver_reference`, `silver_sales_daily`, `reconcile`.
+- `DECLARED`: the columns of the source's bronze and silver tables, keyed `schema.table`, read by `dq_checks` (`declared.py`).
 - `SOURCES`: `dict[str, BronzeSource]` for `m5_sales_wide`, `m5_sales_feed`, `m5_calendar`, `m5_sell_prices`, in load order.
 - `KEYS`, `RULES`, `TABLES`: merge keys, quality rules and silver table specs of `sales_daily`, `item_prices_weekly`, `calendar_days`, `items`, `stores`.
 - `calendar_days(bronze_calendar) -> DataFrame`: typed calendar (`calendar_date`, `d_code`, `wm_yr_wk INT`, `day_name`, events, `is_snap_ca|tx|wi`).

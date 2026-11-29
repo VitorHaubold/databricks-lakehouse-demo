@@ -112,13 +112,33 @@ databricks bundle run -t dev --var notification_email="$TF_VAR_alert_email" \
 
 Re-run the gold tasks that read it afterwards (`gold_fact_inventory_daily`, `gold_fact_stockout_risk` and what follows, all in `mart_stockout_risk`).
 
-## Drop a gold table after a column change
+## Change a table's columns
 
-Gold dims and facts are created with `CREATE TABLE IF NOT EXISTS`, so a changed column list does not alter an existing table. Drop it once and re-run the gold tasks. In dev, do it by hand; in staging and prod, Vitor does it.
+The `CREATE TABLE IF NOT EXISTS` statement of a table (or its `ensure_*` spec, or the bronze schema) is the declared schema. A table that already exists is not altered by it, so after a column change the environment differs from the code. `dq_checks` finds that: it fails the run and lists every difference, for example `schema drift conformed.dim_item: column category_id missing`, `... : unexpected column extra` or `... : dept_id is int, declared string`. Fix the environment, never the check.
+
+`DESCRIBE HISTORY <catalog>.<schema>.<table>` shows what changed in a table and when.
+
+**Additive change (a new column).** Update the `CREATE`, and write the column in the same change. Then add it to the existing table, in dev by hand and in staging and prod through Vitor (or let the write do it with `mergeSchema`):
+
+```sql
+ALTER TABLE dev_supply_chain.<schema>.<table> ADD COLUMN <name> <TYPE> COMMENT '...';
+```
+
+The next run's `dq_checks` confirms each environment has the declared columns.
+
+**Breaking change in gold (rename, remove or retype a column).** Gold is derived from silver, so drop the table once and re-run the gold tasks. In dev, do it by hand; in staging and prod, Vitor does it.
 
 ```sql
 DROP TABLE dev_supply_chain.<schema>.<table>;      -- <schema> is stockout_risk, or conformed for a dimension
 ```
+
+**Breaking change in silver.** Silver holds the merged history, so rebuild it from bronze. Vitor does it outside dev:
+
+1. Drop the table: `DROP TABLE <catalog>.silver.<table>;`.
+2. Delete its checkpoint folder, `/Volumes/<catalog>/ops/checkpoints/silver_<table>_from_<bronze table>`, so the stream reads bronze from the start.
+3. Re-run the silver task (it creates the table from the new spec) and the tasks after it.
+
+A consumer contract failure (`contract stockout_risk.vw_stockout_risk_latest: column p_stockout missing`) means a view or ops table the app reads lost or retyped a column it relies on. Restore the column; if the change is wanted, update `datamarts/stockout_risk/contract.json` and the app's queries in the same pull request.
 
 ## Terraform drift demo
 

@@ -1,3 +1,3 @@
-from lakehouse.tasks.cli import TASKS, main
+from lakehouse.tasks.cli import DECLARED, TASKS, main
 
-__all__ = ["TASKS", "main"]
+__all__ = ["DECLARED", "TASKS", "main"]

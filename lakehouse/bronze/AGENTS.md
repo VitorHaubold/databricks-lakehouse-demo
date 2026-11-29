@@ -8,6 +8,8 @@ The generic Auto Loader engine: loads new landing files of one `BronzeSource` in
 - `BronzeSource(table, volume, subdir, fmt, schema, partition_columns=(), path_column=None)`: frozen dataclass for one source. `path_column` is an optional `(column, regex)`: a string column filled with the regex's first group matched against each row's file path.
 - `stream_to_bronze(spark, source, names, *, autoloader=True, landing_root=None, checkpoint_root=None) -> int`: an `availableNow` stream from the landing folder into `bronze.<table>`; returns the rows read (0 when nothing is new). When the landing folder doesn't exist yet, it creates the empty table (the stream's columns) and returns 0. `autoloader=False`, `landing_root` and `checkpoint_root` exist for local tests only.
 
+- `declared_bronze(sources) -> dict[str, dict[str, str]]`: the columns (name to Spark type) of each bronze table, keyed `bronze.<table>`: the source schema, then `_rescued_data`, `_ingest_ts`, `_source_file` and the path column. The empty-table path uses the same list.
+
 ## Depends on
 `lakehouse.config`.
 
