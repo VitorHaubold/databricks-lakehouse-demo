@@ -1,0 +1,139 @@
+# Runbook
+
+How to run, inspect and fix the pipeline. Load `.env` into the shell first (`set -a; source .env; set +a`). Table names below use `dev`; swap in `staging` or `prod` for `<env>_supply_chain`. SQL runs in the workspace SQL editor.
+
+## Run
+
+| Where | How |
+|---|---|
+| Dev | `make run ENV=dev` (deploy first with `make deploy ENV=dev` after a code change) |
+| Staging | CI: a push to `main` runs `deploy.yml`, which deploys staging and runs the job. Manual: `gh workflow run deploy.yml -f target=staging` |
+| Prod | CI: `gh workflow run deploy.yml -f target=prod` deploys staging, then the bundle to prod, without running the job. Start the job with the app (below) or from the Jobs page |
+| The app | **Run pipeline** on the status page starts the prod job as `sp_stockout_radar_app` |
+
+`make deploy` and `make run` work for `ENV=dev` only. A green run means `dq_checks` passed (quality rules, gold row counts, fresh gold).
+
+## Replay a week
+
+The pipeline replays history. Release the next weekly sales file, then run again:
+
+```bash
+make replay WEEK=1 ENV=dev     # WEEK is 1 to 4
+make run ENV=dev
+```
+
+## Re-run single tasks
+
+```bash
+databricks bundle run -t dev --var notification_email="$TF_VAR_alert_email" \
+  --only silver_sales_daily,reconcile stockout_radar_pipeline
+databricks bundle run -t dev --var notification_email="$TF_VAR_alert_email" \
+  --only gold_fact_stockout_risk --params as_of_date=2016-04-17 stockout_radar_pipeline
+```
+
+`--only` takes task keys from `resources/stockout_radar_pipeline.job.yml`. `as_of_date` (`YYYY-MM-DD`) is the job's only parameter; it defaults to the latest loaded sales date.
+
+## Debug a failed task
+
+1. Open the run (**Jobs & Pipelines**, the job `stockout_radar_pipeline`), or from the shell:
+   ```bash
+   databricks jobs get-run <run-id> -p "$DATABRICKS_CONFIG_PROFILE"                 # each task's state and its own task run id
+   databricks jobs get-run-output <task-run-id> -p "$DATABRICKS_CONFIG_PROFILE"     # error and trace of one task
+   ```
+2. Check what each task recorded (success and failed rows, rows in and out, timings):
+   ```sql
+   SELECT * FROM dev_supply_chain.stockout_radar_ops.pipeline_runs
+   WHERE run_id = '<run-id>' ORDER BY started_ts;
+   ```
+3. Fix the cause, deploy (`make deploy ENV=dev`), and re-run only the failed task and what depends on it.
+
+`dq_checks` runs last, even after an earlier failure (`run_if: ALL_DONE`). Its error lists every problem: `rule failed`, `stale gold` or `row count`.
+
+## Quarantine triage
+
+Rows that fail a rule go to `ops.quarantine`, once each, under the first rule they failed. `ops.dq_results` has the per-rule counts.
+
+```sql
+SELECT rule_name, source_table, count(*) AS rows_quarantined
+FROM dev_supply_chain.stockout_radar_ops.quarantine
+GROUP BY ALL ORDER BY rows_quarantined DESC;
+
+SELECT record_json FROM dev_supply_chain.stockout_radar_ops.quarantine
+WHERE rule_name = '<rule>' LIMIT 20;      -- the row as it arrived
+
+SELECT * FROM dev_supply_chain.stockout_radar_ops.dq_results
+WHERE run_id = '<run-id>' AND NOT passed;
+```
+
+Fix the problem at the source (the landing file or the rule's expression in `src/stockout_radar/quality/`), then re-run. Quarantine is append-only: old rows stay as evidence.
+
+## Reconciliation mismatch
+
+`reconcile` compares the legacy wide table (bronze) with the rows loaded into silver and writes both sides to `ops.reconciliation` before it fails the run.
+
+```sql
+SELECT * FROM dev_supply_chain.stockout_radar_ops.reconciliation
+WHERE NOT matches ORDER BY checked_ts DESC;
+```
+
+| Check | Legacy side | Lakehouse side |
+|---|---|---|
+| `rows_x_day_columns` | wide rows times day columns | silver backfill rows plus quarantined backfill cells |
+| `total_units` | sum of the valid day cells | sum of `units_sold` in silver backfill rows |
+
+A rows mismatch means cells were lost between bronze and silver (check `silver_sales_daily` in `pipeline_runs`, and the quarantine rows with `record_source` `legacy_backfill`). A units mismatch with equal rows means values changed on the way (typing, the unpivot or the dedupe). Compare one `item_id` and `store_id` in both tables.
+
+## Re-simulate after a simulation code change
+
+`simulate_inventory` skips the write when both `sim_` tables have rows and are not older than the latest silver sales. A change to the simulation code alone does not trigger it. Empty the two tables, then re-run the task:
+
+```sql
+TRUNCATE TABLE dev_supply_chain.stockout_radar_silver.sim_inventory_daily;
+TRUNCATE TABLE dev_supply_chain.stockout_radar_silver.sim_purchase_orders;
+```
+
+```bash
+databricks bundle run -t dev --var notification_email="$TF_VAR_alert_email" \
+  --only simulate_inventory stockout_radar_pipeline
+```
+
+Re-run the gold tasks that read it afterwards (`gold_fact_inventory_daily`, `gold_fact_stockout_risk` and what follows).
+
+## Drop a gold table after a column change
+
+Gold dims and facts are created with `CREATE TABLE IF NOT EXISTS`, so a changed column list does not alter an existing table. Drop it once and re-run the gold tasks. In dev, do it by hand; in staging and prod, Vitor does it.
+
+```sql
+DROP TABLE dev_supply_chain.stockout_radar_gold.<table>;
+```
+
+## Terraform drift demo
+
+1. In the workspace UI, change a grant on a `prod_supply_chain` schema (for example revoke `SELECT` from `sp_stockout_radar_app`).
+2. `make tf-plan-project ENV=prod` shows the difference and runs the plan guard.
+3. `make tf-project ENV=prod` applies the plan and restores the grant (Vitor only).
+4. `make tf-plan-project ENV=prod` again says `No changes.`
+
+The `tf-plan` job in CI runs as the staging service principal, which sees only its own grants. Its plan can show a grant difference that your plan, as a person, does not.
+
+## Rotate service principal secrets
+
+Secrets last 90 days. Each run creates a new one and the old ones expire on their own (Vitor only):
+
+```bash
+make sp-secrets TARGETS=env       # the app's secret, into .env
+make sp-secrets TARGETS=github    # staging and prod secrets, as GitHub environment secrets
+set -a; source .env; set +a
+```
+
+## `bundle run` keeps waiting after the job ended
+
+`databricks bundle run` can keep waiting after the job has ended. Check the state from another shell with `databricks jobs get-run <run-id> -p "$DATABRICKS_CONFIG_PROFILE"` (the run ID is in the URL that `make run` prints), then stop the waiting command once the run shows a final state.
+
+## CI fails at the AWS step with `Not authorized to perform sts:AssumeRoleWithWebIdentity`
+
+New GitHub repositories sign OIDC tokens with an immutable subject built from IDs. Copy `sub_claim_prefix` from `gh api repos/<owner>/stockout-radar/actions/oidc/customization/sub` into `.env` as `TF_VAR_github_oidc_subject_prefix`, load `.env`, and run `make tf-aws` (README section 8, step 1; `docs/LIMITATIONS_LOG.md`).
+
+## Teardown
+
+`make teardown CONFIRM=yes` (Vitor only). It destroys the dev bundle, the project stacks of prod, staging and dev, and `infra/aws/main`, and prints the commands for the staging and prod bundles, the platform stack and the state bucket. See the README, "Cost and teardown".

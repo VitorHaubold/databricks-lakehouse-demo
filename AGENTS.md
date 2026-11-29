@@ -30,7 +30,7 @@ If unsure which bucket a change is in, treat it as Vitor's.
 - `README.md`: pitch and the full setup guide. It is a contract: every command in it must work.
 - `AGENTS.md`: this file. `CLAUDE.md`: imports it.
 - `.claude/settings.json`: shared Claude Code permission rules.
-- `docs/`: `DESIGN.md`, `NAMING.md`, `DECISIONS.md`, `MODULE_TEMPLATE.md`, `LIMITATIONS_LOG.md`.
+- `docs/`: `DESIGN.md`, `NAMING.md`, `DECISIONS.md`, `MODULE_TEMPLATE.md`, `LIMITATIONS_LOG.md`, `RUNBOOK.md`.
 - `src/stockout_radar/<module>/`: Python pipeline code, one folder per module (see Architecture).
 - `sql/gold/`: gold-layer SQL files run by the job's SQL tasks, in numbered order. `sql/analysis/`: example queries.
 - `databricks.yml`, `resources/`: the Databricks Asset Bundle (job definition, targets dev, staging, prod).
