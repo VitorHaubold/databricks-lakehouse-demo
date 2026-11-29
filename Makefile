@@ -5,7 +5,7 @@ MAX_LINES := 300
 SOURCE_GLOBS := '*.py' '*.ts' '*.tsx' '*.sql' '*.tf'
 
 .DEFAULT_GOAL := help
-.PHONY: help setup data lint imports unused test test-spark check tf-check tf-plan-bootstrap tf-bootstrap tf-plan-aws tf-aws tf-plan-platform tf-platform tf-plan-project tf-project sp-secrets catalogs upload replay deploy run
+.PHONY: help setup data lint imports unused test test-spark check tf-check tf-plan-bootstrap tf-bootstrap tf-plan-aws tf-aws tf-plan-platform tf-platform tf-plan-project tf-project sp-secrets catalogs upload replay deploy run teardown
 
 help: ## List the targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -158,3 +158,36 @@ run: ## Run the pipeline job in ENV=dev
 	$(MAKE) require-env-value ENV=$(ENV)
 	$(MAKE) require-DATABRICKS_CONFIG_PROFILE require-TF_VAR_alert_email
 	databricks bundle run -t $(ENV) --var notification_email=$$TF_VAR_alert_email stockout_radar_pipeline
+
+# People only. Order: dev bundle, project stacks (prod, staging, dev), aws/main. The platform stack and the state bucket stay.
+teardown: export TF_VAR_state_bucket = $(TF_STATE_BUCKET)
+teardown: ## Destroy the dev bundle, the three project stacks and aws/main (Vitor only; needs CONFIRM=yes)
+	@if [ "$(CONFIRM)" != "yes" ]; then \
+		echo "make teardown would destroy, in this order:" >&2; \
+		echo "  1. the dev bundle (job and files): databricks bundle destroy -t dev" >&2; \
+		echo "  2. the project stack (schemas, volumes, grants, and with them their data) of prod, staging, then dev" >&2; \
+		echo "  3. infra/aws/main (the GitHub OIDC role, the budget and the SNS topic)" >&2; \
+		echo "It leaves the staging and prod bundles (printed for you), the platform stack and the state bucket." >&2; \
+		echo "Run it again with CONFIRM=yes to go ahead: make teardown CONFIRM=yes" >&2; \
+		exit 1; \
+	fi
+	$(MAKE) require-AWS_PROFILE require-AWS_REGION require-TF_STATE_BUCKET require-DATABRICKS_CONFIG_PROFILE require-TF_VAR_alert_email require-TF_VAR_github_repository
+	@echo "Staging and prod bundles were deployed by CI as their service principals, so this target does not destroy them."
+	@echo "Run these yourself (they need the application IDs: terraform -chdir=$(PLATFORM) output service_principal_application_ids):"
+	@echo '  databricks bundle destroy -t staging --var run_as_application_id=<application ID of sp_stockout_radar_staging> --var notification_email="$$TF_VAR_alert_email"'
+	@echo '  databricks bundle destroy -t prod --var run_as_application_id=<application ID of sp_stockout_radar_prod> --var app_application_id=<application ID of sp_stockout_radar_app> --var notification_email="$$TF_VAR_alert_email"'
+	@echo "If a project destroy stops because a schema still holds tables, run DROP SCHEMA ... CASCADE in the SQL editor and run make teardown CONFIRM=yes again."
+	databricks bundle destroy -t dev --auto-approve --var notification_email="$$TF_VAR_alert_email"
+	for env in prod staging dev; do \
+		terraform -chdir=$(PROJECT) init -input=false -reconfigure \
+			-backend-config=bucket=$$TF_STATE_BUCKET -backend-config=region=$$AWS_REGION \
+			-backend-config=key=databricks/project/$$env.tfstate \
+		&& TF_VAR_env=$$env terraform -chdir=$(PROJECT) destroy -input=false -auto-approve \
+		|| exit 1; \
+	done
+	terraform -chdir=$(AWS_MAIN) init -input=false -reconfigure \
+		-backend-config=bucket=$$TF_STATE_BUCKET -backend-config=region=$$AWS_REGION
+	terraform -chdir=$(AWS_MAIN) destroy -input=false -auto-approve
+	@echo "Done. Left on purpose, remove by hand if nothing else uses them:"
+	@echo "  - $(PLATFORM): the catalogs and the starter warehouse have prevent_destroy (other projects can share them)."
+	@echo "  - The state bucket stockout-radar-tfstate-<account id>: empty all object versions, then terraform -chdir=$(BOOTSTRAP) destroy."

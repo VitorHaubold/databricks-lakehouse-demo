@@ -353,13 +353,20 @@ Defined in `.env` (copied from `.env.example`, never committed).
 | IAM role, AWS Budget, SNS email | US$0 |
 | GitHub Actions | US$0 for public repos |
 
-There is no `make teardown` target. To remove everything, work from the outside in, by hand:
+`make teardown CONFIRM=yes` removes the project, from the outside in. Without `CONFIRM=yes` it only prints what it would destroy. It needs `.env` loaded, like the plan targets. In order, it:
 
-1. Per environment, destroy the project stack (schemas, volumes, grants): `terraform -chdir=infra/databricks/project init -reconfigure` with the same `-backend-config` arguments as `make tf-plan-project` and `key=databricks/project/<env>.tfstate`, then `TF_VAR_env=<env> terraform -chdir=infra/databricks/project destroy`. If Terraform refuses because a schema still holds tables, drop the schema with `DROP SCHEMA ... CASCADE` in the SQL editor first. Remove the deployed jobs with `databricks bundle destroy -t dev --var notification_email="$TF_VAR_alert_email"` (staging and prod were deployed by CI).
-2. Destroy the AWS role and budget: `terraform -chdir=infra/aws/main destroy` (it needs the same `TF_VAR_*` variables as `make tf-plan-aws`).
-3. The platform stack (`infra/databricks/platform`) keeps `prevent_destroy` on the catalogs and the starter warehouse, because other projects can share them. Remove those lines (or the resources from state) only if nothing else uses the catalogs.
-4. The state bucket (`stockout-radar-tfstate-<account id>`) is versioned and has `force_destroy = false`: empty all object versions, then `terraform -chdir=infra/aws/bootstrap destroy`.
-5. A Free Edition workspace costs nothing while idle. Delete the GitHub repository if you no longer need it.
+1. destroys the dev bundle (`databricks bundle destroy -t dev`);
+2. destroys the project stack (schemas, volumes, grants) of `prod`, `staging` and `dev`, each with its own state key (`databricks/project/<env>.tfstate`);
+3. destroys the AWS role, budget and SNS topic (`infra/aws/main`).
+
+Then it prints what it leaves for you:
+
+- **Staging and prod bundles.** CI deployed them as the environment's service principal, so the target prints the `databricks bundle destroy -t <env>` commands, with the `--var run_as_application_id=...` they need, instead of running them. The application IDs come from `terraform -chdir=infra/databricks/platform output service_principal_application_ids`.
+- **Schemas that still hold tables.** Terraform refuses to destroy them. Run `DROP SCHEMA ... CASCADE` in the SQL editor, then run the target again.
+- **The platform stack** (`infra/databricks/platform`) keeps `prevent_destroy` on the catalogs and the starter warehouse, because other projects can share them. Remove those lines (or the resources from state) only if nothing else uses the catalogs.
+- **The state bucket** (`stockout-radar-tfstate-<account id>`) is versioned and has `force_destroy = false`: empty all object versions, then `terraform -chdir=infra/aws/bootstrap destroy`.
+
+A Free Edition workspace costs nothing while idle. Delete the GitHub repository if you no longer need it.
 
 ## Next steps
 
