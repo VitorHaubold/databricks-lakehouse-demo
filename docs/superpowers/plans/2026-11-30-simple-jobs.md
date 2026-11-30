@@ -263,3 +263,15 @@ Vitor builds `jobs/fuel_prices/` in the workspace UI, following the worked examp
 4. tag, then a prod run, `SUCCESS`, with `gold.fuel_prices_monthly` filled in prod.
 
 He writes no file other than his notebooks, SQL and `settings.yml`, plus the generated files that `_generate` writes for him.
+
+### Then, to v1.0.0 (one plan per conversion, written when its turn comes)
+
+These come after the acceptance above. They are part of v1, per Vitor on 2026-11-30.
+
+1. **Convert `sources/open_meteo`** into `jobs/open_meteo/`.
+2. **Convert `sources/m5`** into `jobs/m5/`, including `ingest_m5`, the weekly replay and reconciliation.
+3. **Convert `conformed/`** into `jobs/conformed_dimensions/`.
+4. **Convert `datamarts/stockout_risk`** into `jobs/stockout_risk/`, including the simulation, the forecast and the contract.
+5. **Delete the old structure:** `sources/`, `conformed/`, `datamarts/`, the bronze and silver engines in `lakehouse/`, the old orchestrator chain, and the old-style sections of the guide. Then tag `v1.0.0`.
+
+Each conversion must keep the same tables, columns and row counts in staging, and the drift check proves it. Where shared Python logic (the simulation, the M5 subset) needs a home outside notebooks, its plan says where and asks Vitor first.

@@ -226,7 +226,8 @@ docs/  scripts/  tests/  .github/  databricks.yml
    - **Build order:** the fallback is built only if the probe fails.
 2. **Platform:** build the platform pieces (generator, discovery, Terraform, plan guard, CI apply, secret isolation), with the existing jobs untouched.
 3. **First new-style job:** Vitor builds `jobs/fuel_prices/` in the UI from his notebooks, through dev, then staging, then a tag.
-4. **Convert the existing jobs later**, one PR each: Open-Meteo, M5, conformed, stockout risk. Each is proven equal in staging by row counts and the drift check, then its old folder is deleted.
+4. **Convert every existing job before v1.0.0**, one PR each: Open-Meteo, M5, conformed, stockout risk. Each is proven equal in staging by row counts and the drift check, then its old folder is deleted.
+5. **Delete the old structure, then tag v1.0.0:** `sources/`, `conformed/` and `datamarts/` are gone, and `lakehouse/` keeps only the checks and the generator. Vitor, 2026-11-30: "For us to move from v0 to v1, we need to first simplify like we discussed"
 
 ## Left to the builder
 
