@@ -1,17 +1,16 @@
 """Cut the Kaggle M5 files down to the Stockout Radar subset and split it for the pipeline.
 
-Reads `sales_train_evaluation.csv`, `calendar.csv` and `sell_prices.csv` from `--raw-dir`
-and writes the landing files, the four weekly feed files and the holdout to `--out-dir`.
-The output is byte-identical between runs. Run it through `make data`.
+`subset` is pure pandas: it takes the three Kaggle tables and returns the backfill, the four weekly
+feed files and the holdout. `read_raw` reads the tables from Kaggle's zip, `write_csv` writes one
+table. The output is byte-identical between runs.
 """
 
-import argparse
-import sys
-from collections.abc import Sequence
+import zipfile
 from pathlib import Path
 
 import pandas as pd
 
+RAW_FILES = ("sales_train_evaluation.csv", "calendar.csv", "sell_prices.csv")
 DEPARTMENT = "FOODS_3"
 ID_COLUMNS = ["id", "item_id", "dept_id", "cat_id", "store_id", "state_id"]
 FIRST_DAY = 1184  # 2014-04-26
@@ -74,67 +73,57 @@ def subset(
     return out
 
 
-def _output_path(out_dir: Path, name: str) -> Path:
+def landing_path(name: str) -> str:
+    """Where table `name` of `subset` goes, relative to the `landing.m5` volume.
+
+    The backfill, calendar and prices go where the bronze streams read them. The weekly feed is
+    staged in `_feed`, outside every stream, until `make replay` releases a week into `sales_feed`;
+    the holdout is kept for evaluation and read by nothing.
+    """
     if name.startswith("feed_week_"):
         week = name.removeprefix("feed_week_")
-        return out_dir / "feed" / f"week={week}" / f"sales_feed_week_{week}.csv"
-    folders = {
-        "sales_wide": "landing/sales_wide/sales_wide.csv",
-        "calendar": "landing/calendar/calendar.csv",
-        "sell_prices": "landing/sell_prices/sell_prices.csv",
-        "holdout": "holdout/sales_holdout.csv",
+        return f"_feed/week={week}/sales_feed_week_{week}.csv"
+    paths = {
+        "sales_wide": "sales_wide/sales_wide.csv",
+        "calendar": "calendar/calendar.csv",
+        "sell_prices": "sell_prices/sell_prices.csv",
+        "holdout": "_holdout/sales_holdout.csv",
     }
-    return out_dir / folders[name]
+    return paths[name]
 
 
-def _read_raw(raw_dir: Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    for name in ("sales_train_evaluation.csv", "calendar.csv", "sell_prices.csv"):
-        if not (raw_dir / name).is_file():
-            sys.exit(f"{raw_dir / name} not found; run make data")
+def read_raw(archive: Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Read sales (only the columns `subset` needs), calendar and prices from Kaggle's zip."""
     day_columns = _day_codes(FIRST_DAY, LAST_DAY)
-    sales = pd.read_csv(
-        raw_dir / "sales_train_evaluation.csv",
-        usecols=ID_COLUMNS + day_columns,
-        dtype=dict.fromkeys(day_columns, "int32"),
-    )
-    calendar = pd.read_csv(raw_dir / "calendar.csv")
-    prices = pd.read_csv(
-        raw_dir / "sell_prices.csv",
-        dtype={
-            "store_id": "category",
-            "item_id": "category",
-            "wm_yr_wk": "int32",
-            "sell_price": "float64",
-        },
-    )
+    with zipfile.ZipFile(archive) as zipped:
+        missing = [name for name in RAW_FILES if name not in zipped.namelist()]
+        if missing:
+            raise ValueError(f"{archive.name} does not contain {', '.join(missing)}")
+        with zipped.open("sales_train_evaluation.csv") as file:
+            sales = pd.read_csv(
+                file,
+                usecols=ID_COLUMNS + day_columns,
+                dtype=dict.fromkeys(day_columns, "int32"),
+            )
+        with zipped.open("calendar.csv") as file:
+            calendar = pd.read_csv(file)
+        with zipped.open("sell_prices.csv") as file:
+            prices = pd.read_csv(
+                file,
+                dtype={
+                    "store_id": "category",
+                    "item_id": "category",
+                    "wm_yr_wk": "int32",
+                    "sell_price": "float64",
+                },
+            )
     return sales, calendar, prices
 
 
-def write_tables(tables: dict[str, pd.DataFrame], out_dir: Path) -> list[tuple[Path, int, int]]:
-    """Write each table to its landing path under `out_dir`; return (path, rows, bytes) per file."""
-    written = []
-    for name, table in tables.items():
-        path = _output_path(out_dir, name)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        table.to_csv(path, index=False, lineterminator="\n", float_format="%.2f")
-        written.append((path, len(table), path.stat().st_size))
-    return written
-
-
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--raw-dir", type=Path, default=Path("data/m5/raw"))
-    parser.add_argument("--out-dir", type=Path, default=Path("data/m5"))
-    args = parser.parse_args(argv)
-
-    tables = subset(*_read_raw(args.raw_dir))
-    total_bytes = 0
-    for path, rows, size in write_tables(tables, args.out_dir):
-        total_bytes += size
-        print(f"{path}: {rows:,} rows, {size / 1e6:.2f} MB")
-    print(f"total: {total_bytes / 1e6:.2f} MB")
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+def write_csv(table: pd.DataFrame, path: Path) -> None:
+    """Write `table` the way every landing file is written: LF line ends, prices with 2 decimals."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # A hidden name (Auto Loader skips it), renamed when complete: `path` is never half written.
+    partial = path.with_name(f".{path.name}.partial")
+    table.to_csv(partial, index=False, lineterminator="\n", float_format="%.2f")
+    partial.replace(path)

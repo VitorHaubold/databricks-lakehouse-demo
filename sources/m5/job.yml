@@ -16,7 +16,26 @@ resources:
             dependencies:
               - ../../dist/*.whl
       tasks:
+        - task_key: ingest_m5
+          environment_key: default
+          max_retries: 2
+          min_retry_interval_millis: 60000
+          timeout_seconds: 1800
+          python_wheel_task:
+            package_name: stockout_radar
+            entry_point: stockout-radar-task
+            parameters:
+              - --task
+              - ingest_m5
+              - --catalog
+              - ${var.catalog}
+              - --env
+              - ${var.env}
+              - --run-id
+              - "{{job.parameters.run_id}}"
         - task_key: bronze_m5
+          depends_on:
+            - task_key: ingest_m5
           environment_key: default
           max_retries: 2
           min_retry_interval_millis: 60000

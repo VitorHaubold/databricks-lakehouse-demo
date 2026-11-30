@@ -1,11 +1,11 @@
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 from delta import configure_spark_with_delta_pip
+from m5_mini import m5_mini  # noqa: F401  (registers the fixture)
 from pyspark.sql import SparkSession
 
 from lakehouse.config import SCHEMAS, Names
@@ -39,14 +39,10 @@ def spark(tmp_path_factory):
 
 
 def _synthetic(out: Path, *args: str) -> Path:
-    """Synthetic landing files arranged as `<root>/m5/<subdir>` and `<root>/open_meteo/daily`."""
+    """Synthetic files as `<root>/m5/<subdir>` and `<root>/open_meteo/daily`, weeks released."""
     script = REPO / "scripts" / "generate_synthetic.py"
     subprocess.run([sys.executable, str(script), "--out-dir", str(out), *args], check=True)
-    m5 = out / "m5"
-    m5.mkdir()
-    for folder in ("sales_wide", "calendar", "sell_prices"):
-        shutil.move(out / "landing" / folder, m5 / folder)
-    shutil.move(out / "feed", m5 / "sales_feed")
+    (out / "m5" / "_feed").rename(out / "m5" / "sales_feed")  # the weeks `make replay` released
     return out
 
 

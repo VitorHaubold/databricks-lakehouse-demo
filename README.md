@@ -28,7 +28,7 @@ flowchart LR
   end
   APP[Next.js app<br/>localhost:3000]
   A -- job task --> L
-  B -- make upload --> L
+  B -- job task --> L
   C -- make replay --> L
   L --> BR --> SI --> CO --> GO --> WH
   SI --> GO
@@ -67,11 +67,11 @@ Python is built as one wheel with three top-level packages: `lakehouse`, `source
 | git | any recent | Source control |
 | make | any recent | Runs every project command (macOS: included with the Xcode command line tools) |
 | Python | 3.12 | Pipeline code (same version as Databricks serverless) |
-| uv | 0.13 or later | Python environments and packages; also runs the Kaggle CLI (`uvx`) and pre-commit |
+| uv | 0.13 or later | Python environments and packages; also runs pre-commit (`uvx`) |
 | Node.js + npm | 24 or later | The app |
 | `libatomic1` | any | Linux only: Node needs it on minimal Ubuntu |
 | Terraform | 1.17.x (the stacks require 1.10 or later; CI uses 1.17.2) | Databricks and AWS infrastructure (needs S3 native state locking) |
-| Databricks CLI | 1.28 or later (CI uses 1.28.0) | Login, file upload, bundle deploy and run |
+| Databricks CLI | 1.28 or later (CI uses 1.28.0) | Login, bundle deploy and run, `make replay` |
 | AWS CLI | v2 | Terraform state, OIDC role, budget |
 | `jq` | any | Reading Terraform outputs in the GitHub setup commands |
 | gitleaks | 8.x | Secret scanning; the pre-commit hook that `make setup` installs calls it |
@@ -131,16 +131,12 @@ set -a; source .env; set +a
 
 Targets that need a value fail with `<NAME> is empty. Load .env first`.
 
-### 3. Get the M5 data
+### 3. Get a Kaggle token
 
-1. Create a Kaggle API token (kaggle.com, **Settings**, **API**, **Create new token**) and put it in `.env` as `KAGGLE_API_TOKEN`.
+The pipeline downloads the M5 data itself: its first task, `ingest_m5`, calls Kaggle with your token and writes the files into the landing volume. Nothing is downloaded to your laptop.
+
+1. Create a Kaggle API token (kaggle.com, **Settings**, **API**, **Create new token**). Keep it for section 5, step 9, where it goes into Databricks. It never goes into `.env`.
 2. Accept the [M5 competition rules](https://www.kaggle.com/competitions/m5-forecasting-accuracy/rules) with the same Kaggle account (**Join Competition**, **I Understand and Accept**). Until you do, the download fails with HTTP 403.
-3. Download and subset the data:
-   ```bash
-   set -a; source .env; set +a
-   make data
-   ```
-   `make data` runs the Kaggle CLI itself as `uvx --with six kaggle==2.2.5`: nothing to install, and the extra `six` package is there because kaggle 2.2.5 forgets to declare it (`docs/DECISIONS.md`, #29). It downloads the competition zip into `data/m5/raw/` (several hundred MB), unzips it, and `scripts/prepare_m5.py` writes the subset to `data/m5/landing/` (backfill, calendar, prices) and `data/m5/feed/week=1..4/` (weekly files). Everything under `data/` is gitignored. A second `make data` skips the download.
 
 ### 4. AWS
 
@@ -208,7 +204,17 @@ Targets that need a value fail with `<NAME> is empty. Load .env first`.
    make tf-project ENV=prod
    make tf-plan-project ENV=prod     # No changes.
    ```
-9. Optional check that the app's service principal works (it prints the principal's name, then the prod schemas):
+9. Put the Kaggle token into the three secret scopes `supply_chain_dev`, `supply_chain_staging` and `supply_chain_prod` (Terraform created the scopes and their access, never a value). Run this once in a scratch notebook in your user folder, in the workspace (**New**, **Notebook**), not in a Git folder; you are a workspace admin, so you can write all three. `dbutils.secrets` can only read, so the SDK writes:
+   ```python
+   from databricks.sdk import WorkspaceClient
+
+   w = WorkspaceClient()
+   for env in ("dev", "staging", "prod"):
+       w.secrets.put_secret(scope=f"supply_chain_{env}", key="kaggle_api_token", string_value="<paste the token here>")
+   dbutils.secrets.list("supply_chain_dev")  # shows the key name, never the value
+   ```
+   Delete the notebook afterwards: its revision history keeps whatever you typed. To rotate the token, run the same cell with the new value (`docs/RUNBOOK.md`).
+10. Optional check that the app's service principal works (it prints the principal's name, then the prod schemas):
    ```bash
    set -a; source .env; set +a
    env -u DATABRICKS_CONFIG_PROFILE DATABRICKS_CLIENT_ID="$DATABRICKS_APP_CLIENT_ID" DATABRICKS_CLIENT_SECRET="$DATABRICKS_APP_CLIENT_SECRET" \
@@ -223,14 +229,15 @@ Targets that need a value fail with `<NAME> is empty. Load .env first`.
 
 ```bash
 set -a; source .env; set +a
-make upload ENV=dev          # M5 backfill, calendar and prices into the dev landing volume
 make deploy ENV=dev          # bundle: jobs, wheel (needs TF_VAR_alert_email for failure emails)
 make run ENV=dev             # runs the pipeline job, which runs one job per source and mart
 make replay WEEK=1 ENV=dev   # release the next weekly sales file (weeks 1 to 4)
 make run ENV=dev             # run again to ingest it
 ```
 
-`make deploy` and `make run` work for `ENV=dev` only; staging and prod are deployed by CI (section 8). `make upload` and `make replay` work for any environment.
+The first `make run` downloads the M5 competition zip from Kaggle in the task `ingest_m5` and writes the subset into the dev landing volume: the backfill, calendar and prices where bronze reads them, and the four weekly files staged in `landing/m5/_feed/`. A second run finds every file in place and downloads nothing. `make replay WEEK=1` copies the staged week into `landing/m5/sales_feed/` inside the volume (no data on your laptop), and the next run loads it.
+
+`make deploy` and `make run` work for `ENV=dev` only; staging and prod are deployed by CI (section 8). `make replay` works for any environment, once that environment's first run has staged the weeks.
 
 `databricks bundle run` can keep waiting after the job has ended. Watch the run in the workspace (**Jobs & Pipelines**, the job `[dev <your user>] stockout_radar_pipeline`), or check it from another shell with `databricks jobs get-run <run-id> -p stockout-radar` (the run ID is in the URL that `make run` prints). Stop the waiting command once the run shows a final state.
 
@@ -304,16 +311,12 @@ Do this after sections 1 to 7. Commands run from the repository root with `gh` l
    ```bash
    make sp-secrets TARGETS=github
    ```
-4. Upload the data to staging and prod, so the first deploy has something to load:
-   ```bash
-   make upload ENV=staging && make upload ENV=prod
-   ```
-5. Push. This starts `ci.yml`, and `deploy.yml` deploys staging and runs the job there:
+4. Push. This starts `ci.yml`, and `deploy.yml` deploys staging and runs the job there; that first run downloads the M5 files into the staging landing volume with the token from `supply_chain_staging` (section 5, step 9):
    ```bash
    git push -u origin main
    ```
    Open a pull request from a test branch to watch the checks run.
-6. Release to prod once staging has passed for the commit on `main`: tag it. `release.yml` checks that staging passed for that exact commit, then deploys the bundle to prod, without running the job:
+5. Release to prod once staging has passed for the commit on `main`: tag it. `release.yml` checks that staging passed for that exact commit, then deploys the bundle to prod, without running the job:
    ```bash
    git tag v0.1.0 origin/main && git push origin v0.1.0
    ```
@@ -352,7 +355,6 @@ Defined in `.env` (copied from `.env.example`, never committed).
 | `DATABRICKS_APP_CLIENT_ID` | Written by `make sp-secrets` (`sp_stockout_radar_app` application ID) |
 | `DATABRICKS_APP_CLIENT_SECRET` | Written by `make sp-secrets` |
 | `STOCKOUT_RADAR_ENV` | `dev`, `staging` or `prod`; the environment the app reads. Default `prod`, because the app's service principal only has grants in prod |
-| `KAGGLE_API_TOKEN` | kaggle.com, Settings, API, Create new token |
 | `AWS_PROFILE` | Profile name from `aws configure sso` (default `stockout-radar`) |
 | `AWS_REGION` | Your choice; default `us-east-1` |
 | `TF_STATE_BUCKET` | Printed by `make tf-bootstrap` |

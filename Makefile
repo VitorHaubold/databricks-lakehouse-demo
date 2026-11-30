@@ -5,7 +5,7 @@ MAX_LINES := 300
 SOURCE_GLOBS := '*.py' '*.ts' '*.tsx' '*.sql' '*.tf'
 
 .DEFAULT_GOAL := help
-.PHONY: help setup data lint imports unused test test-spark check tf-check tf-plan-bootstrap tf-bootstrap tf-plan-aws tf-aws tf-plan-platform tf-platform tf-plan-project tf-project sp-secrets catalogs upload replay deploy run teardown
+.PHONY: help setup lint imports unused test test-spark check tf-check tf-plan-bootstrap tf-bootstrap tf-plan-aws tf-aws tf-plan-platform tf-platform tf-plan-project tf-project sp-secrets catalogs replay deploy run teardown
 
 help: ## List the targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -18,17 +18,6 @@ setup: ## Python env, pre-commit hook, frontend packages
 	uv sync
 	if command -v pre-commit >/dev/null; then pre-commit install; else uvx pre-commit install; fi
 	if [ -f frontend/package.json ]; then cd frontend && npm install; fi
-
-M5_COMPETITION := m5-forecasting-accuracy
-M5_RAW := data/m5/raw
-
-data: ## Download the M5 files from Kaggle and write the subset to data/m5
-	$(MAKE) require-KAGGLE_API_TOKEN
-	if [ ! -f $(M5_RAW)/sales_train_evaluation.csv ]; then \
-		uvx --with six kaggle==2.2.5 competitions download $(M5_COMPETITION) -p $(M5_RAW) \
-		&& uv run python -m zipfile -e $(M5_RAW)/$(M5_COMPETITION).zip $(M5_RAW); \
-	fi
-	uv run python scripts/prepare_m5.py
 
 lint: ## ruff (lint and format check) and the file-length check
 	uv run ruff check .
@@ -135,18 +124,11 @@ sp-secrets: ## Create SP OAuth secrets into .env and GitHub (Vitor only)
 
 M5_LANDING = dbfs:/Volumes/$(ENV)_supply_chain/landing/m5
 
-upload: ## Upload the M5 backfill, calendar and prices to ENV's landing volume
-	$(MAKE) require-env-value ENV=$(ENV)
-	$(MAKE) require-DATABRICKS_CONFIG_PROFILE
-	for part in sales_wide calendar sell_prices; do \
-		databricks fs cp -r --overwrite data/m5/landing/$$part $(M5_LANDING)/$$part || exit 1; \
-	done
-
-replay: ## Release one weekly sales file (WEEK=1..4) to ENV's landing volume
+replay: ## Release one staged weekly sales file (WEEK=1..4) into the sales_feed folder of ENV's landing volume
 	$(MAKE) require-env-value ENV=$(ENV)
 	$(MAKE) require-DATABRICKS_CONFIG_PROFILE
 	@case "$(WEEK)" in 1|2|3|4) ;; *) echo "WEEK must be 1, 2, 3 or 4 (got '$(WEEK)')" >&2; exit 1;; esac
-	databricks fs cp -r --overwrite "data/m5/feed/week=$(WEEK)" "$(M5_LANDING)/sales_feed/week=$(WEEK)"
+	databricks fs cp -r --overwrite "$(M5_LANDING)/_feed/week=$(WEEK)" "$(M5_LANDING)/sales_feed/week=$(WEEK)"
 
 deploy: ## Deploy the bundle to ENV=dev (staging and prod are deployed by CI)
 	$(MAKE) require-env-value ENV=$(ENV)

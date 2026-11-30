@@ -5,7 +5,6 @@ from pathlib import Path
 
 import generate_synthetic
 import pandas as pd
-import prepare_m5
 
 
 def _header(path: Path) -> str:
@@ -16,23 +15,23 @@ def _files(root: Path) -> dict[str, bytes]:
     return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
 
 
-def test_same_layout_and_columns_as_prepare_m5(m5_mini, tmp_path):
-    sales, calendar, prices = m5_mini
-    raw = tmp_path / "raw"
-    raw.mkdir()
-    sales.to_csv(raw / "sales_train_evaluation.csv", index=False)
-    calendar.to_csv(raw / "calendar.csv", index=False)
-    prices.to_csv(raw / "sell_prices.csv", index=False)
-    assert prepare_m5.main(["--raw-dir", str(raw), "--out-dir", str(tmp_path / "ref")]) == 0
+def test_files_are_where_ingest_m5_writes_them(tmp_path):
+    assert generate_synthetic.main(["--out-dir", str(tmp_path)]) == 0
 
-    assert generate_synthetic.main(["--out-dir", str(tmp_path / "syn")]) == 0
-
-    reference = sorted((tmp_path / "ref").rglob("*.csv"))
-    assert len(reference) == 8
-    for ref in reference:
-        relative = ref.relative_to(tmp_path / "ref")
-        assert (tmp_path / "syn" / relative).is_file(), relative
-        assert _header(tmp_path / "syn" / relative) == _header(ref), relative
+    expected = {
+        "m5/sales_wide/sales_wide.csv": "id,item_id,dept_id,cat_id,store_id,state_id,d_1184",
+        "m5/calendar/calendar.csv": "date,wm_yr_wk,weekday,wday,month,year,d,event_name_1",
+        "m5/sell_prices/sell_prices.csv": "store_id,item_id,wm_yr_wk,sell_price",
+        "m5/_holdout/sales_holdout.csv": "store_id,item_id,date,units",
+        **{
+            f"m5/_feed/week={n}/sales_feed_week_{n}.csv": "store_id,item_id,date,units"
+            for n in range(1, 5)
+        },
+    }
+    written = {p.relative_to(tmp_path).as_posix() for p in (tmp_path / "m5").rglob("*.csv")}
+    assert written == set(expected)
+    for relative, header in expected.items():
+        assert _header(tmp_path / relative).startswith(header), relative
 
 
 def test_deterministic_for_seed(tmp_path):
@@ -40,12 +39,12 @@ def test_deterministic_for_seed(tmp_path):
         argv = ["--out-dir", str(tmp_path / run), "--seed", seed, "--bad-rows", "3"]
         assert generate_synthetic.main(argv) == 0
     assert _files(tmp_path / "a") == _files(tmp_path / "b")
-    wide = "landing/sales_wide/sales_wide.csv"
+    wide = "m5/sales_wide/sales_wide.csv"
     assert _files(tmp_path / "a")[wide] != _files(tmp_path / "c")[wide]
 
 
 def _feed(out_dir: Path) -> pd.DataFrame:
-    path = out_dir / "feed" / "week=1" / "sales_feed_week_1.csv"
+    path = out_dir / "m5" / "_feed" / "week=1" / "sales_feed_week_1.csv"
     return pd.read_csv(path, keep_default_na=False)
 
 
