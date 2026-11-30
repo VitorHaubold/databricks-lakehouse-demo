@@ -353,7 +353,6 @@ Defined in `.env` (copied from `.env.example`, never committed).
 | `DATABRICKS_APP_CLIENT_SECRET` | Written by `make sp-secrets` |
 | `STOCKOUT_RADAR_ENV` | `dev`, `staging` or `prod`; the environment the app reads. Default `prod`, because the app's service principal only has grants in prod |
 | `KAGGLE_API_TOKEN` | kaggle.com, Settings, API, Create new token |
-| `FRED_API_KEY` | fredaccount.stlouisfed.org, API Keys, Request API Key; `make source-secrets` copies it into the `supply_chain_<env>` secret scopes |
 | `AWS_PROFILE` | Profile name from `aws configure sso` (default `stockout-radar`) |
 | `AWS_REGION` | Your choice; default `us-east-1` |
 | `TF_STATE_BUCKET` | Printed by `make tf-bootstrap` |
