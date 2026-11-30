@@ -38,8 +38,8 @@ Explore freely in a dev notebook in your Git folder against `dev_supply_chain`. 
 
 Anything that holds data or grants access is Terraform, in [infra/databricks/project](../infra/databricks/project), one state per environment:
 
-- **Landing volume** for the raw files: `landing.<source_system>` ([NAMING.md](NAMING.md)). Add it to `volumes.tf`.
-- **Grants**: the project's schemas already grant the environment's service principal what the pipeline needs, so a new table in an existing schema needs no new grant. A new schema (a new datamart) or a new consumer does: add it to `schemas.tf` and `grants.tf`.
+- **Landing volume** for the raw files: `landing.<source_system>` ([NAMING.md](NAMING.md)). It is derived from your folder: give the job in `sources/<system>/job.yml` a `description:` (it becomes the volume's comment; the plan fails without it). Nothing to edit in `volumes.tf`.
+- **Grants**: the project's schemas already grant the environment's service principal what the pipeline needs, so a new table in an existing schema needs no new grant. A new datamart does not need an edit either: `schemas.tf` creates a `gold` schema named like `datamarts/<mart>/` with the `description:` of its job as the comment, and the analysts read it in prod. Only exposing a mart to the app is a deliberate edit (`app_marts` in `grants.tf`). A new schema or volume still needs an admin to run the project apply after the PR merges.
 - **API key**: the domain already has one secret scope per environment, `supply_chain_<env>` ([infra/databricks/platform/secrets.tf](../infra/databricks/platform/secrets.tf)), readable by the identity its jobs run as (engineers in dev, the service principal in staging and prod). A new key needs no Terraform and never goes into `.env`. Name it `<source_system>_<name>` (for example `fred_api_key`) and put it into the dev scope yourself from a scratch notebook (engineers have `WRITE` on `supply_chain_dev`; `dbutils.secrets` can only read, so use the Databricks SDK):
 
 ```python
@@ -86,13 +86,12 @@ Your own folder holds most of the work. These shared files also change, in the s
 |---|---|---|
 | `sources/<system>/` or `datamarts/<mart>/` | the package: `__init__.py` exporting `TASKS` and `DECLARED`, code, `sql/98_comments.sql` and `sql/99_tags.sql`, `job.yml`, `tests/`, `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`) | the same, plus `sql/NN_<table>.sql`; `CONTRACT` too if an app reads it |
 | `lakehouse/tasks/cli.py` | nothing: `lakehouse.tasks` discovers your package | nothing |
-| `resources/stockout_radar_pipeline.job.yml` | a `run_job_task` for your job, in order, passing `as_of_date` and `run_id`; add it to `dq_checks`' `depends_on` | the same, after the sources and `conformed_dimensions` it reads |
+| `resources/stockout_radar_pipeline.job.yml` | regenerate it with `make orchestrator`, or paste the YAML the stale-file test prints (sources run first, by folder name) | the same (marts run after the sources and `conformed_dimensions`, by folder name) |
 | `lakehouse/config/constants.py` | nothing | nothing: any lowercase schema name is accepted |
 | `pyproject.toml` | nothing: the "sources are independent" contract covers `sources.*` | nothing |
 | `tests/pipeline_parts.py`, `tests/test_landing_volumes.py` | nothing: they merge every discovered package | nothing |
 | `.github/CODEOWNERS` | a `/sources/<system>/` line | a `/datamarts/<mart>/` line |
-| Infra PR (step 1): `infra/databricks/project/volumes.tf` | the `landing.<source_system>` volume | nothing |
-| Infra PR (step 1): `infra/databricks/project/schemas.tf`, `grants.tf`, `scripts/plan_guard.py` (+ its test) | nothing | the schema, who reads it, and the schema name in the guard's pattern |
+| `infra/databricks/project`, `scripts/plan_guard.py` | nothing: the volume or schema, its comment (the job's `description:`), the analysts' read grant and the guard's names come from your folder; an admin applies the project stack after the merge | nothing (same); the app sees a mart only after a line in `app_marts` (`grants.tf`) |
 | `docs/DECISIONS.md` | the source note row | a row for the mart |
 
 ## 3. Run the whole job in dev
@@ -114,7 +113,7 @@ make deploy ENV=dev          # your own copy: [dev <you>] stockout_radar_pipelin
 make run ENV=dev             # the orchestrator: every job, including everyone else's
 ```
 
-Add the tasks of a new source or mart to the `job.yml` in its own folder (with their `depends_on`), and add the job to the orchestrator [resources/stockout_radar_pipeline.job.yml](../resources/stockout_radar_pipeline.job.yml) as a `run_job_task` in the right order, passing `as_of_date` and `run_id` like the existing ones. The schedule lives on the orchestrator: it is code, paused outside prod. Re-run single tasks of one job while iterating (the job key is the name of the `job.yml`'s job):
+Add the tasks of a new source or mart to the `job.yml` in its own folder (with their `depends_on`). The orchestrator [resources/stockout_radar_pipeline.job.yml](../resources/stockout_radar_pipeline.job.yml) is generated from those folders: run `make orchestrator`, or, if `make check` (or CI) fails with the stale-file test, paste the YAML it prints over the file. The schedule lives on the orchestrator: it is code, paused outside prod. Re-run single tasks of one job while iterating (the job key is the name of the `job.yml`'s job):
 
 ```bash
 databricks bundle run -t dev --var notification_email="$TF_VAR_alert_email" --only <task>[,<task>] <job>      # for example --only silver_sales_daily,reconcile source_m5

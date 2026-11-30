@@ -118,7 +118,7 @@ def test_databricks_names():
         rc("databricks_schema", ["create"], after={"name": "stockout_radar_gold"}),
         rc("databricks_secret_scope", ["create"], after={"name": "stockout_radar_prod"}),
         rc("databricks_secret_acl", ["create"], after={"scope": "supply_chain_qa"}),
-        rc("databricks_volume", ["create"], after={"schema_name": "silver"}),
+        rc("databricks_volume", ["create"], after={"schema_name": "silver", "name": "m5"}),
         rc("databricks_service_principal", ["create"], after={"display_name": "sp_other"}),
     ]
     for change in bad:
@@ -138,16 +138,50 @@ def test_a_secret_value_is_never_planned():
     assert len(check_plan(plan(secret))) == 1
 
 
-def test_m10_schemas_pass():
+def volume(schema, name):
+    return rc("databricks_volume", ["create"], after={"schema_name": schema, "name": name})
+
+
+def test_current_schemas_and_volumes_pass():
     changes = [
         *(
             rc("databricks_schema", ["create"], after={"name": name})
             for name in ("landing", "bronze", "silver", "conformed", "stockout_risk", "ops")
         ),
-        rc("databricks_volume", ["create"], after={"schema_name": "landing"}),
-        rc("databricks_volume", ["create"], after={"schema_name": "ops"}),
+        volume("landing", "m5"),
+        volume("landing", "open_meteo"),
+        volume("ops", "checkpoints"),
     ]
     assert check_plan(plan(*changes)) == []
+
+
+def test_a_new_datamart_or_source_folder_is_allowed(tmp_path):
+    for folder in ("datamarts/replenishment", "sources/fred"):
+        (tmp_path / folder).mkdir(parents=True)
+        (tmp_path / folder / "job.yml").write_text("resources:\n")
+    changes = [
+        rc("databricks_schema", ["create"], after={"name": "replenishment"}),
+        volume("landing", "fred"),
+    ]
+    assert check_plan(plan(*changes), repo_root=tmp_path) == []
+    assert len(check_plan(plan(*changes))) == 2  # not in the real repo
+
+
+def test_a_schema_or_landing_volume_without_a_folder_fails(tmp_path):
+    (tmp_path / "datamarts" / "_draft").mkdir(parents=True)
+    (tmp_path / "datamarts" / "_draft" / "job.yml").write_text("resources:\n")
+    (tmp_path / "sources" / "no_job").mkdir(parents=True)
+    bad = [
+        rc("databricks_schema", ["create"], after={"name": "gold"}),
+        rc("databricks_schema", ["create"], after={"name": "stockout_radar_gold"}),
+        rc("databricks_schema", ["create"], after={"name": "_draft"}),
+        volume("landing", "unknown_source"),
+        volume("landing", "no_job"),
+        volume("ops", "scratch"),
+        volume("silver", "m5"),
+    ]
+    for change in bad:
+        assert len(check_plan(plan(change), repo_root=tmp_path)) == 1, change["change"]["after"]
 
 
 def test_unknown_child_attribute_passes_but_unknown_parent_fails():

@@ -2,6 +2,7 @@ resources:
   jobs:
     mart_stockout_risk:
       name: mart_stockout_risk
+      description: "Stockout risk datamart: facts and the views consumers read"
       max_concurrent_runs: 1
       parameters:
         - name: as_of_date
