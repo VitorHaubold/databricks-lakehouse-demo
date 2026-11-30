@@ -2,7 +2,7 @@
 # comes first and narrower paths follow. Vitor is the only person today, so every line names him; the
 # comment after each block names the team that would own it in a company. Review is not required
 # yet (DECISIONS #63): GitHub does not let authors approve their own pull requests.
-# tests/test_codeowners.py fails if a source or datamart folder has no line of its own.
+# tests/test_codeowners.py fails if a source or datamart folder has no line of its own (jobs/ has one line).
 
 # Default: the platform team.
 *                       @VitorHaubold
@@ -21,6 +21,9 @@
 # Sources: one line per source system. Team: the engineers who own that integration.
 /sources/m5/            @VitorHaubold
 /sources/open_meteo/    @VitorHaubold
+
+# Jobs: every folder under jobs/ (the _generate notebook and each job). Team: the data engineers.
+/jobs/                  @VitorHaubold
 
 # Conformed dimensions, shared by every datamart: changes need the agreement of every mart. Team: data modeling.
 /conformed/             @VitorHaubold

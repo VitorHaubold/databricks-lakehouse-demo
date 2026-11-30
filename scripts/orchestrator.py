@@ -8,6 +8,7 @@ every child. Run `make orchestrator` after adding or removing a source or mart.
 
 import re
 import sys
+from importlib import import_module
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -105,8 +106,12 @@ def child_keys(repo_root: Path) -> list[str]:
     return [job_key(path) for path in files]
 
 
-def render(repo_root: Path = REPO_ROOT) -> str:
-    keys = child_keys(repo_root)
+def render(repo_root: Path = REPO_ROOT, new_jobs: list[str] | None = None) -> str:
+    """The orchestrator YAML. `new_jobs` are the `jobs/` folders in run order, after the marts;
+    when it is None they are found with `generate_jobs`."""
+    if new_jobs is None:
+        new_jobs = import_module("generate_jobs").ordered_names(repo_root)
+    keys = [*child_keys(repo_root), *new_jobs]
     tasks = []
     for index, key in enumerate(keys):
         depends = ""
