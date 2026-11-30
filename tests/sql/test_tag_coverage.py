@@ -8,7 +8,7 @@ Job notebooks name the table they write in a `target = f"{catalog}.<schema>.<tab
 import re
 from pathlib import Path
 
-from pipeline_parts import KEYS, SOURCES
+from pipeline_parts import KEYS, SILVER_TABLES, SOURCES
 
 REPO = Path(__file__).resolve().parents[2]
 OWNERS = ("sources/*", "conformed", "datamarts/*")
@@ -33,7 +33,7 @@ def test_every_project_table_and_view_is_tagged():
     gold = {m[1] for f in _files("sql/0*.sql") for m in CREATED.finditer(f.read_text())}
     notebooks = _files("notebooks/*.ipynb")
     gold |= {m[1] for f in notebooks for m in NOTEBOOK_TARGET.finditer(f.read_text())}
-    expected = gold | set(SOURCES) | set(KEYS) | {"sim_inventory_daily", "sim_purchase_orders"}
+    expected = gold | set(SOURCES) | set(KEYS) | set(SILVER_TABLES)
 
     assert expected - set(_tagged()) == set()
 

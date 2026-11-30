@@ -1,31 +1,10 @@
 import json
-import re
 from importlib import resources
 
 from datamarts.stockout_risk.tables import TABLES
-from lakehouse.quality import (
-    Declared,
-    declared_from_specs,
-    declared_from_sql_dir,
-    normalize_type,
-    parse_create_tables,
-)
+from lakehouse.quality import Declared, declared_from_specs, normalize_type
 
 PACKAGE = "datamarts.stockout_risk"
-_TARGET = re.compile(r'target\s*=\s*f"\{catalog\}\.(\w+)\.(\w+)"')
-
-
-def _notebook_tables() -> Declared:
-    """Tables the notebooks create: their `CREATE TABLE IF NOT EXISTS {target}` statement."""
-    declared: Declared = {}
-    for path in resources.files(PACKAGE).joinpath("notebooks").iterdir():
-        if not path.name.endswith(".ipynb"):
-            continue
-        cells = json.loads(path.read_text())["cells"]
-        code = "\n".join("".join(c["source"]) for c in cells if c["cell_type"] == "code")
-        schema, table = _TARGET.search(code).groups()
-        declared.update(parse_create_tables(code.replace("{target}", f"{schema}.{table}")))
-    return declared
 
 
 def _contract() -> Declared:
@@ -37,11 +16,8 @@ def _contract() -> Declared:
     }
 
 
-# The columns `dq_checks` expects in the tables this mart creates (views are not listed: they
-# are re-created on every run) and the consumer contract it asserts.
-DECLARED: Declared = {
-    **declared_from_sql_dir(PACKAGE),
-    **_notebook_tables(),
-    **declared_from_specs("silver", TABLES),
-}
+# The columns `dq_checks` expects in the silver tables this mart creates from Python specs. The
+# tables of its `sql/` and `notebooks/` folders are read from those files by `lakehouse.tasks`
+# (views are not listed: they are re-created on every run). `CONTRACT` is what the app reads.
+DECLARED: Declared = declared_from_specs("silver", TABLES)
 CONTRACT: Declared = _contract()

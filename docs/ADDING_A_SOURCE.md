@@ -63,7 +63,7 @@ Follow the layers and the module map in [AGENTS.md](../AGENTS.md). A new source 
 
 | Layer | What it holds | Where the code goes | Notes |
 |---|---|---|---|
-| Landing | Raw files exactly as the API returned them (JSON or CSV), one folder per source and run | `sources/<system>/`: the client (requests, retries, windows, watermark) and the task that writes the files; the task is registered in `lakehouse/tasks` | The task reads the API key from its environment's scope and passes it to the client: `from databricks.sdk.runtime import dbutils`, then `dbutils.secrets.get(scope=f"supply_chain_{ctx.env}", key="<source_system>_<name>")`. Tests pass a fake key. Never put a key in code, a notebook, a job parameter, a log line or Terraform |
+| Landing | Raw files exactly as the API returned them (JSON or CSV), one folder per source and run | `sources/<system>/`: the client (requests, retries, windows, watermark) and the task that writes the files; the task is found through the package's `TASKS` | The task reads the API key from its environment's scope and passes it to the client: `from databricks.sdk.runtime import dbutils`, then `dbutils.secrets.get(scope=f"supply_chain_{ctx.env}", key="<source_system>_<name>")`. Tests pass a fake key. Never put a key in code, a notebook, a job parameter, a log line or Terraform |
 | Bronze | Delta tables of what landed, plus `_ingest_ts`, `_source_file`, `_rescued_data`. No transformations | `sources/<system>/`: a `BronzeSource` (explicit schema), run by the engine in `lakehouse/bronze` | Auto Loader, `availableNow`, so each run reads only new files |
 | Silver | Typed, deduplicated, validated rows, merged by key | `sources/<system>/`: the transform, merge keys, table specs and rules, run by the engines in `lakehouse/silver` and `lakehouse/quality` | Rows that fail a rule go to `ops.quarantine`, not into silver |
 | Gold | Facts and dimensions for consumers; `vw_*` views as the contract | `datamarts/<mart>/sql/NN_<table>.sql`, or a PySpark notebook in `datamarts/<mart>/notebooks/` when SQL isn't enough; a shared dimension goes in `conformed/sql/` | Idempotent: a re-run gives the same table |
@@ -71,7 +71,7 @@ Follow the layers and the module map in [AGENTS.md](../AGENTS.md). A new source 
 Rules that make it pass review:
 - **Tables are created by the job's own code** (`CREATE TABLE IF NOT EXISTS` with column comments, or `ensure_*` functions), never by a one-off query, so a fresh environment builds itself on the first run.
 - **Changing an existing table's columns:** update the `CREATE` (the declared schema). Add columns through Delta schema evolution on write; for a breaking change, rebuild gold (it's derived) or follow the RUNBOOK for silver. Delta's `DESCRIBE HISTORY` records every change per table, and the drift check in `dq_checks` fails a run whose environment doesn't match the code.
-- **Declare every table you create.** The drift check compares each environment with the code, so the table must be reachable from a package's `DECLARED`: a `CREATE TABLE IF NOT EXISTS` in your `sql/` folder (or notebook) is read automatically for a mart, and `conformed/sql`; silver specs (`TABLES`), bronze sources (`SOURCES`) and the DDL of an ops table go into your source's `declared.py`, which `lakehouse/tasks` merges. A table you forget is never checked.
+- **Declare every table you create.** The drift check compares each environment with the code, so the table must be reachable from a package's `DECLARED`: a `CREATE TABLE IF NOT EXISTS` in your `sql/` folder (or notebook) is read automatically for every source, mart and `conformed/sql`; silver specs (`TABLES`), bronze sources (`SOURCES`) and the DDL of an ops table go into your package's `declared.py` (exported as `DECLARED`), which `lakehouse.tasks` discovers. A table you forget is never checked.
 - **Names** follow [NAMING.md](NAMING.md). Simulated data is labeled. Every new table is tagged in the `99_tags.sql` of its owner (`tests/sql/test_tag_coverage.py` fails otherwise).
 - **Catalogs are never hard-coded**: `config.Names` in Python, `:catalog` in SQL, a `catalog` widget in notebooks.
 - **Sources that revise recent values** (FRED revises recent weeks): each run re-fetches a lookback before the watermark (FRED: 8 weeks), bronze keeps every landed file, and silver MERGEs by key, so a revision overwrites the old value. Record the lookback in the source note.
@@ -85,11 +85,11 @@ Your own folder holds most of the work. These shared files also change, in the s
 | File | For a new source | For a new datamart |
 |---|---|---|
 | `sources/<system>/` or `datamarts/<mart>/` | the package: `__init__.py` exporting `TASKS` and `DECLARED`, code, `sql/98_comments.sql` and `sql/99_tags.sql`, `job.yml`, `tests/`, `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`) | the same, plus `sql/NN_<table>.sql`; `CONTRACT` too if an app reads it |
-| `lakehouse/tasks/cli.py` | merge your `TASKS` and `DECLARED` (and update `lakehouse/tasks/tests/test_cli.py`) | the same |
+| `lakehouse/tasks/cli.py` | nothing: `lakehouse.tasks` discovers your package | nothing |
 | `resources/stockout_radar_pipeline.job.yml` | a `run_job_task` for your job, in order, passing `as_of_date` and `run_id`; add it to `dq_checks`' `depends_on` | the same, after the sources and `conformed_dimensions` it reads |
-| `lakehouse/config/constants.py` | nothing | add the schema to `SCHEMAS` (and `lakehouse/config/tests/test_names.py`) |
-| `pyproject.toml` | add `sources.<system>` to the "sources are independent" contract | nothing |
-| `tests/pipeline_parts.py`, `tests/test_landing_volumes.py` | add your `SOURCES`, `KEYS`, `RULES`, `TABLES` and volume | add your `TABLES` if you have silver specs |
+| `lakehouse/config/constants.py` | nothing | nothing: any lowercase schema name is accepted |
+| `pyproject.toml` | nothing: the "sources are independent" contract covers `sources.*` | nothing |
+| `tests/pipeline_parts.py`, `tests/test_landing_volumes.py` | nothing: they merge every discovered package | nothing |
 | `.github/CODEOWNERS` | a `/sources/<system>/` line | a `/datamarts/<mart>/` line |
 | Infra PR (step 1): `infra/databricks/project/volumes.tf` | the `landing.<source_system>` volume | nothing |
 | Infra PR (step 1): `infra/databricks/project/schemas.tf`, `grants.tf`, `scripts/plan_guard.py` (+ its test) | nothing | the schema, who reads it, and the schema name in the guard's pattern |

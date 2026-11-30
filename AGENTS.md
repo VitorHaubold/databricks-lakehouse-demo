@@ -38,7 +38,7 @@ If unsure which bucket a change is in, treat it as Vitor's.
 - `infra/`: Terraform stacks (`aws/bootstrap`, `aws/main`, `databricks/platform`, `databricks/project`, `databricks/account`).
 - `frontend/`: the Next.js app.
 - `scripts/`: repo scripts run from a laptop (`generate_synthetic.py`, `create_catalogs.py`, `sp_secrets.py`, `plan_guard.py`). Not imported by the Python packages.
-- `tests/`: cross-module tests only (`tests/spark/` local Spark integration on synthetic data, `tests/sql/`; `tests/pipeline_parts.py` puts every source and mart together for them). Module tests live in their module.
+- `tests/`: cross-module tests only (`tests/spark/` local Spark integration on synthetic data, `tests/sql/`; `tests/pipeline_parts.py` puts every discovered source and mart together for them). Module tests live in their module.
 - `.github/workflows/`: `ci.yml`, `deploy.yml` (staging), `release.yml` (prod, by tag). `.github/CODEOWNERS`: who reviews each area; a new source or mart adds its line.
 - Local only, gitignored: `.env`, `data/`, `reports/`, `prep/`, `.databricks/`, Terraform state.
 
@@ -52,7 +52,7 @@ The goal is a repo that stays small and readable as it grows. These rules apply 
 
 - All Python pipeline code lives in three top-level packages, in **one folder per feature** (a module): `lakehouse/` (the shared platform), `sources/` (one folder per source system) and `datamarts/` (one folder per mart). One wheel holds all three. A module holds its code, its tests and its own `AGENTS.md`.
 - Each module has **one public entry**: its `__init__.py`. Other modules import only that, never internal files.
-- `lakehouse.tasks` is the only module that wires the others together: it holds the command line and the `TASKS` registry, merged from the `TASKS` dict that each source and mart exports, and is the only place that reads job parameters or environment variables. No module imports `lakehouse.tasks`.
+- `lakehouse.tasks` is the only module that wires the others together: it holds the command line and finds every source and mart by itself: it imports each package under `sources/` and `datamarts/` and merges its `TASKS`, `DECLARED` and `CONTRACT` (each optional), plus the CREATE statements of every package's `sql/` and `notebooks/` folders and of `conformed/`. Nothing is registered by hand, and a duplicate task or table name fails at import naming both packages. It is the only place that reads job parameters or environment variables. No module imports `lakehouse.tasks`.
 - One exception for secrets: a source's own task code may read that source's API key with `dbutils.secrets.get(scope=f"supply_chain_{ctx.env}", key="<source_system>_<name>")` (`from databricks.sdk.runtime import dbutils`) and pass it to its client. Nothing else reads `dbutils`, and a key never goes into a log line, a job parameter or a table ([DECISIONS #67](docs/DECISIONS.md)).
 - Sources never import each other or a datamart. The `lakehouse` engines never import a source or a mart.
 - A module may depend only on the modules listed under "Depends on" in its own `AGENTS.md`. No circular dependencies. import-linter enforces this.
@@ -68,7 +68,7 @@ The goal is a repo that stays small and readable as it grows. These rules apply 
 | `lakehouse.silver` | Generic silver engine: dedupe, MERGE, streaming batch, table DDL from specs | `lakehouse.config`, `lakehouse.quality` | exists |
 | `lakehouse.quality` | Generic rule engine: quarantine split, ops tables, run evaluation | `lakehouse.config` | exists |
 | `lakehouse.runtime` | `TaskContext` and run bookkeeping (`tracked`, `record_run`) shared by all task code | `lakehouse.config` | exists |
-| `lakehouse.tasks` | Command line and the `TASKS` registry; wires sources and marts | `lakehouse.config`, `lakehouse.runtime`, every source and mart's `__init__.py` | exists |
+| `lakehouse.tasks` | Command line and discovery of `TASKS`, `DECLARED` and `CONTRACT`; wires sources and marts | `lakehouse.config`, `lakehouse.quality`, `lakehouse.runtime`, every source and mart's `__init__.py` (found at run time, not named) | exists |
 | `sources.m5` | M5 source: bronze definitions, silver transforms, tables and rules, reconciliation, its tasks | `lakehouse.config`, `.bronze`, `.quality`, `.silver`, `.runtime` | exists |
 | `sources.open_meteo` | Open-Meteo source: client, windows, bronze definition, weather silver, its tasks | `lakehouse.config`, `.bronze`, `.quality`, `.silver`, `.runtime` | exists |
 | `datamarts.stockout_risk` | Stockout-risk mart: inventory (s, S) simulation as pure pandas, `sim_` tables, its tasks (`simulate_inventory`, `dq_checks`) | `lakehouse.config`, `.quality`, `.silver`, `.runtime` | exists |

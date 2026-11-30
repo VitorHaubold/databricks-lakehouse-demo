@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from lakehouse.config.constants import ENVIRONMENTS, SCHEMAS
+from lakehouse.config.constants import ENVIRONMENTS, SCHEMA_NAME
 
 
 def catalog_for(env: str) -> str:
@@ -27,6 +27,6 @@ class Names:
 
     @staticmethod
     def _checked(schema: str) -> str:
-        if schema not in SCHEMAS:
-            raise ValueError(f"Unknown schema {schema!r}; expected one of {SCHEMAS}")
+        if not SCHEMA_NAME.fullmatch(schema):
+            raise ValueError(f"Invalid schema {schema!r}: use lowercase letters, digits and _")
         return schema

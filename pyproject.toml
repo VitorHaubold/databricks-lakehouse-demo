@@ -156,7 +156,7 @@ forbidden_modules = ["sources", "datamarts"]
 [[tool.importlinter.contracts]]
 name = "sources are independent"
 type = "independence"
-modules = ["sources.m5", "sources.open_meteo"]
+modules = ["sources.*"]
 
 [[tool.importlinter.contracts]]
 name = "sources never import marts"

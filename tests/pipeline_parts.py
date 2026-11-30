@@ -1,17 +1,27 @@
 """The sources and marts of the pipeline put together, for tests that run all of it.
 
-Importable in tests through `pythonpath` in pyproject.toml.
+Every package under `sources/` and `datamarts/` is found by `lakehouse.tasks`, so a new one is
+included with no edit here. Importable in tests through `pythonpath` in pyproject.toml.
 """
 
-from datamarts import stockout_risk
 from lakehouse.silver import ensure_silver_tables
-from sources import m5, open_meteo
+from lakehouse.tasks import discover_packages
+from sources import m5
 
-SOURCES = {**m5.SOURCES, **open_meteo.SOURCES}
+PACKAGES = discover_packages()
+
+
+def _merged(attribute: str) -> dict:
+    return {
+        key: value for package in PACKAGES for key, value in getattr(package, attribute, {}).items()
+    }
+
+
+SOURCES = _merged("SOURCES")
 M5_SOURCES = tuple(m5.SOURCES)
-KEYS = {**m5.KEYS, **open_meteo.KEYS}
-RULES = {**m5.RULES, **open_meteo.RULES}
-SILVER_TABLES = {**m5.TABLES, **open_meteo.TABLES, **stockout_risk.TABLES}
+KEYS = _merged("KEYS")
+RULES = _merged("RULES")
+SILVER_TABLES = _merged("TABLES")
 
 
 def gold_schema(table: str) -> str:

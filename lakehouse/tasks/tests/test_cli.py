@@ -49,21 +49,6 @@ def test_task_failure_propagates(monkeypatch):
     assert recorded[0][4] == "failed"
 
 
-def test_pipeline_tasks_are_registered():
-    assert {
-        "ingest_weather",
-        "ingest_m5",
-        "bronze_m5",
-        "silver_reference",
-        "silver_sales_daily",
-        "bronze_weather",
-        "silver_weather_daily",
-        "simulate_inventory",
-        "reconcile",
-        "dq_checks",
-    } <= set(TASKS)
-
-
 def test_every_pipeline_table_is_declared_with_its_columns():
     declared = DECLARED
 

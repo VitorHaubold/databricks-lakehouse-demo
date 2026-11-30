@@ -17,7 +17,11 @@ TASKS: dict[str, Callable[[TaskContext], int]] = {
     "simulate_inventory": simulate_inventory_task,
 }
 
+# Tasks that need every package's declarations, which only `lakehouse.tasks` has.
+CHECK_TASKS: dict[str, Callable[..., int]] = {"dq_checks": dq_checks}
+
 __all__ = [
+    "CHECK_TASKS",
     "CONTRACT",
     "DECLARED",
     "INVENTORY_SCHEMA",
