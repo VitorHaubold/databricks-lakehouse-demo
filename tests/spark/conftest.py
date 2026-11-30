@@ -17,6 +17,7 @@ SQL_FOLDERS = (
     REPO / "conformed" / "sql",
     *sorted(REPO.glob("sources/*/sql")),
     *sorted(REPO.glob("datamarts/*/sql")),
+    *(d for d in sorted(REPO.glob("jobs/*")) if d.is_dir() and not d.name.startswith("_")),
 )
 USE_SCHEMA = re.compile(r"USE IDENTIFIER\(:catalog \|\| '\.(\w+)'\)")
 

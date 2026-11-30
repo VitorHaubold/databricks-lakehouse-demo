@@ -20,6 +20,8 @@ _FOUND = discover(
 # The columns every table of the pipeline must have, and every task of the job.
 DECLARED: Declared = _FOUND.declared
 TASKS: dict[str, Callable[[TaskContext], int]] = _FOUND.tasks
+# The owner of every declared table: `sources.m5`, `conformed`, `jobs.<name>`, `the platform`.
+DECLARED_BY: dict[str, str] = _FOUND.declared_by
 
 
 def _parser() -> argparse.ArgumentParser:

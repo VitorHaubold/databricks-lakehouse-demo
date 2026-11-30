@@ -21,7 +21,7 @@ build-backend = "uv_build"
 # One wheel, four top-level packages, found at the repository root.
 [tool.uv.build-backend]
 module-root = ""
-module-name = ["lakehouse", "sources", "datamarts", "conformed"]
+module-name = ["lakehouse", "sources", "datamarts", "conformed", "jobs"]
 
 [dependency-groups]
 dev = [

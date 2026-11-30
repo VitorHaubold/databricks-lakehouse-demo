@@ -1,5 +1,6 @@
 from lakehouse.quality.ddl import (
     Declared,
+    declared_from_job_folder,
     declared_from_package,
     declared_from_specs,
     normalize_type,
@@ -22,6 +23,7 @@ __all__ = [
     "Rule",
     "RuleResult",
     "check_schemas",
+    "declared_from_job_folder",
     "declared_from_package",
     "declared_from_specs",
     "ensure_ops_tables",
