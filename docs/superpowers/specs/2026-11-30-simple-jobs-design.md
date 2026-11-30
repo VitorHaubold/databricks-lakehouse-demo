@@ -199,6 +199,26 @@ It exists in every environment but is never scheduled.
 
 The old-style sections move to the end, marked "existing jobs, until converted".
 
+## Folder structure (agreed with Vitor)
+
+End state, after every existing job is converted:
+
+```
+jobs/                          the only folder data engineers touch
+  _generate                    notebook: Run all after adding or renaming a step
+  fuel_prices/                 settings.yml + numbered notebooks and SQL steps
+  m5/  open_meteo/  conformed_dimensions/  stockout_risk/   (converted later, same shape)
+resources/                     generated job files; never edited by hand (Databricks bundle convention)
+lakehouse/                     platform team only: the drift and contract checks and the generator code
+infra/                         Terraform (platform admin)
+frontend/                      the app
+docs/  scripts/  tests/  .github/  databricks.yml
+```
+
+- **During the transition**, the old-style folders stay: `sources/`, `conformed/`, `datamarts/`, and the engines in `lakehouse/`.
+- **Each conversion PR** moves one of them into `jobs/<name>/`, proves the same row counts in staging, and deletes the old folder.
+- **When the last one has moved**, `sources/`, `conformed/` and `datamarts/` are gone, and `lakehouse/` keeps only the checks and the generator. Renaming it to `platform/` then is optional: one PR, decided at that point.
+
 ## Rollout (approach C)
 
 1. **Probe in dev** whether Free Edition allows table update triggers, and which `condition` format the CLI accepts.
