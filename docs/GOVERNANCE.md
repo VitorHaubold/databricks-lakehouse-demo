@@ -95,7 +95,7 @@ It runs in every environment, so a hand-made change to a table in staging or pro
 3. **Rollback** is a manual run of `release.yml` with an older tag.
 4. CI reaches AWS through GitHub OIDC (no stored keys) and Databricks with each environment's service principal, stored as that GitHub environment's secrets.
 
-Who may push `v*` tags is the real release permission, so a tag ruleset limits it to repository admins ([Before going public](#before-going-public)).
+Who may push `v*` tags is the real release permission, so a tag ruleset limits it to repository admins ([Going public](#going-public-done-2026-11-30)).
 
 ## Review
 
@@ -109,7 +109,7 @@ Who may push `v*` tags is the real release permission, so a tag ruleset limits i
 | Each datamart | `datamarts/<mart>/` | The mart's domain engineers |
 | The app | `frontend/` | The app's developers |
 
-A pull request requests a review from the owners of every file it touches, never from its author. Today every line names Vitor, the only person on the project, and GitHub doesn't let authors approve their own pull requests, so a review is **not required** ([DECISIONS #63](DECISIONS.md)). With a team, the owners become GitHub teams and the `main` ruleset requires a code owner's approval ([Before going public](#before-going-public)).
+A pull request requests a review from the owners of every file it touches, never from its author. Today every line names Vitor, the only person on the project, and GitHub doesn't let authors approve their own pull requests, so a review is **not required** ([DECISIONS #63](DECISIONS.md)). With a team, the owners become GitHub teams and the `main` ruleset requires a code owner's approval ([Going public](#going-public-done-2026-11-30)).
 
 `tests/test_codeowners.py` fails when a source or datamart folder has no line of its own, so a new one can't land without an owner.
 
@@ -138,14 +138,14 @@ A pull request requests a review from the owners of every file it touches, never
 - **Analysts have no sandbox and no row filter.** The per-state row filter was cut ([DESIGN.md](DESIGN.md), cut order).
 - **No group sync from an identity provider.** The groups were created in the workspace UI ([DECISIONS #47](DECISIONS.md)). In a company they would be synced from the identity provider to both Databricks and GitHub teams.
 
-## Before going public
+## Going public (done 2026-11-30)
 
-Settings that only make sense, or only exist on GitHub Free, once the repository is public. Apply them in this order:
+The repository became public on 2026-11-30, with:
 
 1. **Secret scanning and push protection** on.
-2. **`main` ruleset:** require a pull request, the 7 CI checks and linear history; block force pushes and deletion. With a second person: require one approving review from a code owner.
+2. **`main` ruleset:** pull request required, the 7 CI checks, linear history, no force pushes and no deletion. With a second person: also one approving review from a code owner.
 3. **Tag ruleset** on `refs/tags/v*`: only the repository admin role (`actor_id: 5`) may create, update or delete release tags.
-4. **`prod` environment:** a required reviewer, and the deployment rule `custom_branch_policies: true` allowing tag `v*` and branch `main` (protected branches alone would block tag releases).
-5. **Actions:** require approval for workflows from outside contributors.
-6. **Revert `.claude/settings.json` and `.claude/settings.local.json`** to the committed rules (the local delegation to agents ends).
-7. Flip the visibility.
+4. **`prod` environment:** a required reviewer (Vitor), and deployment rules allowing only tag `v*` and branch `main`.
+5. **Actions:** workflows from outside contributors need approval.
+
+Before the switch, the full git history, every pull request description and comment, and the latest Actions logs were scanned for keys, account IDs, workspace URLs and emails. gitleaks found nothing, and so did the targeted searches. The history keeps Databricks run IDs, which aren't secrets; the current docs don't quote them.
