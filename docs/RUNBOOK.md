@@ -200,7 +200,23 @@ The M5 download reads `kaggle_api_token` (Kaggle, **Settings**, **API**, **Creat
 
 ## CI fails at the AWS step with `Not authorized to perform sts:AssumeRoleWithWebIdentity`
 
-New GitHub repositories sign OIDC tokens with an immutable subject built from IDs. Copy `sub_claim_prefix` from `gh api repos/<owner>/stockout-radar/actions/oidc/customization/sub` into `.env` as `TF_VAR_github_oidc_subject_prefix`, load `.env`, and run `make tf-aws` (README section 8, step 1; `docs/LIMITATIONS_LOG.md`).
+New GitHub repositories sign OIDC tokens with an immutable subject built from IDs. Copy `sub_claim_prefix` from `gh api repos/<owner>/databricks-lakehouse-demo/actions/oidc/customization/sub` into `.env` as `TF_VAR_github_oidc_subject_prefix`, load `.env`, and run `make tf-aws` (README section 8, step 1; `docs/LIMITATIONS_LOG.md`).
+
+## Rename the GitHub repository
+
+The AWS role trusts the repository by name: its OIDC subject is `repo:<owner>@<owner_id>/<name>@<repo_id>`. A rename breaks CI's AWS login until the trust is updated. As admin, in order:
+
+1. Rename on GitHub: `gh repo rename <new-name> -R <owner>/<old-name>`. GitHub keeps the environments, secrets, pull requests and Actions history, and redirects the old URLs.
+2. Point the local clone at the new URL: `git remote set-url origin https://github.com/<owner>/<new-name>.git`.
+3. In `.env`, set `TF_VAR_github_repository=<owner>/<new-name>` and `TF_VAR_github_oidc_subject_prefix` to the `sub_claim_prefix` that `gh api repos/<owner>/<new-name>/actions/oidc/customization/sub` prints.
+4. Load `.env` again, then plan and apply both AWS stacks. Expect in-place updates only: the `Repo` tag everywhere, and the role's trust policy in `aws/main`.
+   ```bash
+   set -a; source .env; set +a
+   make tf-plan-bootstrap && make tf-bootstrap
+   make tf-plan-aws && make tf-aws
+   ```
+5. If `aws/main` created the GitHub OIDC provider (`create_github_oidc_provider = true`), the plan guard refuses its `Repo` tag update: the provider is create-only, because other projects may share it. Review the saved plan, check that it changes tags and the trust policy only, then apply it once without the guard: `terraform -chdir=infra/aws/main apply -input=false plan.out`. The next `make tf-plan-aws` must show `No changes` (done this way on 2026-11-30, DECISIONS #73).
+6. Merge any pull request (or run `deploy.yml` by hand): the staging deploy proves the new trust works.
 
 ## Teardown
 

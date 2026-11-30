@@ -1,6 +1,6 @@
-# Stockout Radar
+# Databricks Lakehouse Demo: Stockout Radar
 
-[![CI](https://github.com/VitorHaubold/stockout-radar/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/VitorHaubold/stockout-radar/actions/workflows/ci.yml?query=branch%3Amain)
+[![CI](https://github.com/VitorHaubold/databricks-lakehouse-demo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/VitorHaubold/databricks-lakehouse-demo/actions/workflows/ci.yml?query=branch%3Amain)
 
 Which stores risk running out of an item next week, and why?
 
@@ -60,6 +60,8 @@ M5 has no inventory data, so inventory is simulated. The pipeline replays histor
 
 Python is built as one wheel with three top-level packages: `lakehouse`, `sources` and `datamarts` (`docs/DECISIONS.md`, #61).
 
+The repository was renamed from `stockout-radar`. Catalogs, jobs, service principals, AWS resources and the Python distribution keep the original project name (`stockout_radar`, `sp_stockout_radar_*`, `stockout-radar-*`), because renaming them would recreate them (`docs/DECISIONS.md`, #73).
+
 ## Requirements
 
 | Tool | Version | Used for |
@@ -115,7 +117,7 @@ Open a new shell afterwards so the new commands are on your `PATH`.
 ### 2. Clone and configure
 
 ```bash
-git clone https://github.com/<owner>/stockout-radar.git && cd stockout-radar
+git clone https://github.com/<owner>/databricks-lakehouse-demo.git && cd databricks-lakehouse-demo
 cp .env.example .env      # then fill it in as the next sections say
 make setup                # Python env, pre-commit hooks, frontend packages
 make check                # lint, import rules, dead-code check, unit tests (a few seconds)
@@ -286,13 +288,13 @@ Do this after sections 1 to 7. Commands run from the repository root with `gh` l
 
 1. Create the repository (private first) and the two deployment environments. The name must equal `TF_VAR_github_repository`:
    ```bash
-   gh repo create <owner>/stockout-radar --private --source . --remote origin
-   gh api -X PUT repos/<owner>/stockout-radar/environments/staging
-   gh api -X PUT repos/<owner>/stockout-radar/environments/prod
+   gh repo create <owner>/databricks-lakehouse-demo --private --source . --remote origin
+   gh api -X PUT repos/<owner>/databricks-lakehouse-demo/environments/staging
+   gh api -X PUT repos/<owner>/databricks-lakehouse-demo/environments/prod
    ```
    New GitHub repositories sign OIDC tokens with an immutable subject built from IDs (`repo:<owner>@<owner_id>/<repo>@<repo_id>:...`), which the AWS role must trust. If this prints `"use_immutable_subject":true`, copy its `sub_claim_prefix` into `.env` as `TF_VAR_github_oidc_subject_prefix`, load `.env` again and re-apply the AWS stack:
    ```bash
-   gh api repos/<owner>/stockout-radar/actions/oidc/customization/sub
+   gh api repos/<owner>/databricks-lakehouse-demo/actions/oidc/customization/sub
    set -a; source .env; set +a
    make tf-aws
    ```
