@@ -52,6 +52,7 @@ def test_task_failure_propagates(monkeypatch):
 def test_pipeline_tasks_are_registered():
     assert {
         "ingest_weather",
+        "ingest_m5",
         "bronze_m5",
         "silver_reference",
         "silver_sales_daily",

@@ -1,4 +1,11 @@
-"""A tiny M5 look-alike, shaped like Kaggle's files (same columns, same d_ codes and dates)."""
+"""A tiny M5 look-alike, shaped like Kaggle's files (same columns, same d_ codes and dates).
+
+Importable in tests through `pythonpath` in pyproject.toml; each test folder that needs the
+`m5_mini` fixture imports it in its conftest.
+"""
+
+import zipfile
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -84,3 +91,14 @@ def m5_mini() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """(sales, calendar, prices) in Kaggle's shape: 2 stores, 4 FOODS_3 items, 1 HOBBIES item."""
     rng = np.random.default_rng(42)
     return _sales(rng), _calendar(), _prices(rng)
+
+
+def write_kaggle_zip(tables: tuple[pd.DataFrame, ...], path: Path, members=None) -> Path:
+    """Zip `m5_mini` like Kaggle's download: the three files we read and one we don't."""
+    names = ("sales_train_evaluation", "calendar", "sell_prices")
+    with zipfile.ZipFile(path, "w") as zipped:
+        for name, table in zip(names, tables, strict=True):
+            if members is None or name in members:
+                zipped.writestr(f"{name}.csv", table.to_csv(index=False))
+        zipped.writestr("sample_submission.csv", "id\n")
+    return path

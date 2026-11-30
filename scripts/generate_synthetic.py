@@ -1,9 +1,10 @@
 """Write a small M5-shaped dataset and Open-Meteo-shaped weather files, for tests and CI.
 
-Builds Kaggle-shaped raw frames for a few stores and items, cuts them with
-`prepare_m5.subset`, and writes the same landing layout as `prepare_m5.py` under `--out-dir`.
-Weather files go to `open_meteo/daily/<location_id>/<start>_<end>.json`. The output is
-byte-identical for the same arguments. `--bad-rows k` adds k invalid rows to the first feed week.
+Builds Kaggle-shaped raw frames for a few stores and items, cuts them with `sources.m5.subset`,
+and writes the files where `ingest_m5` writes them, under `<out-dir>/m5/` (the weekly feed in
+`_feed`, the holdout in `_holdout`). Weather files go to
+`open_meteo/daily/<location_id>/<start>_<end>.json`. The output is byte-identical for the same
+arguments. `--bad-rows k` adds k invalid rows to the first feed week.
 """
 
 import argparse
@@ -16,9 +17,9 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
-import prepare_m5
 
 from lakehouse.config import HISTORY_START, REPLAY_TODAY, WEATHER_LOCATIONS, WeatherLocation
+from sources import m5
 
 FIRST_DATE = date(2011, 1, 29)  # d_1, a Saturday
 FIRST_WEEK = 11101  # wm_yr_wk of d_1
@@ -43,7 +44,7 @@ CLIMATE = {
 
 def _raw_calendar() -> pd.DataFrame:
     """The 14 Kaggle calendar columns for d_1184..d_1941 (all the subset reads)."""
-    numbers = np.arange(prepare_m5.FIRST_DAY, prepare_m5.LAST_DAY + 1)
+    numbers = np.arange(m5.FIRST_DAY, m5.LAST_DAY + 1)
     dates = pd.to_datetime(FIRST_DATE) + pd.to_timedelta(numbers - 1, unit="D")
     day_of_year = dates.strftime("%m-%d")
     events = {"02-01": ("SuperBowl", "Sporting"), "12-25": ("Christmas", "National")}
@@ -79,7 +80,7 @@ def _raw_sales(
             ids = {
                 "id": f"{item_id}_{store_id}_evaluation",
                 "item_id": item_id,
-                "dept_id": prepare_m5.DEPARTMENT,
+                "dept_id": m5.DEPARTMENT,
                 "cat_id": "FOODS",
                 "store_id": store_id,
                 "state_id": store_id.split("_")[0],
@@ -210,10 +211,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     sales = _raw_sales(stores, items, calendar, rng)
     prices = _raw_prices(stores, items, calendar, rng)
 
-    tables = prepare_m5.subset(sales, calendar, prices, top_n=args.items)
+    tables = m5.subset(sales, calendar, prices, top_n=args.items)
     if args.bad_rows:
         tables["feed_week_1"] = _bad_rows(tables["feed_week_1"], args.bad_rows)
-    written = prepare_m5.write_tables(tables, args.out_dir)
+    written = []
+    for name, table in tables.items():
+        path = args.out_dir / "m5" / m5.landing_path(name)
+        m5.write_csv(table, path)
+        written.append((path, len(table), path.stat().st_size))
     written += _write_weather(args.out_dir, {s.split("_")[0] for s in stores}, args.seed)
     for path, rows, size in written:
         print(f"{path}: {rows:,} rows, {size / 1e6:.2f} MB")

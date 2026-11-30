@@ -35,6 +35,12 @@ make replay WEEK=1 ENV=dev     # WEEK is 1 to 4
 make run ENV=dev
 ```
 
+`ingest_m5` stages the four weekly files in `landing/m5/_feed/week=N/`, where no stream reads them. `make replay` copies one week inside the volume into `landing/m5/sales_feed/week=N/`, so it needs an environment that has already run once.
+
+## Re-download the M5 files
+
+`ingest_m5` downloads nothing when the backfill files and the four `_feed` weeks exist. To fetch again (a changed subset rule, a corrupt file), delete what to rebuild in the volume (`landing/m5/raw/m5-forecasting-accuracy.zip` too, for a fresh download; without it the task rebuilds the files from the zip it already has), then run `source_m5`. Bronze already loaded the files it saw: a changed backfill needs the "Change a table's columns" steps below (a breaking change rebuilds silver from bronze), so check first that bronze really must change.
+
 ## Re-run single tasks
 
 ```bash
@@ -181,12 +187,12 @@ Keys live in the `supply_chain_<env>` secret scopes (one per environment), never
 from databricks.sdk import WorkspaceClient
 
 WorkspaceClient().secrets.put_secret(
-    scope="supply_chain_<env>", key="fred_api_key", string_value="<paste the key here>"
+    scope="supply_chain_<env>", key="kaggle_api_token", string_value="<paste the key here>"
 )
 dbutils.secrets.list("supply_chain_<env>")  # shows the key name, never the value
 ```
 
-`put_secret` overwrites an existing key. Jobs read the key at run time, so the next run uses it. Nothing to redeploy.
+The M5 download reads `kaggle_api_token` (Kaggle, **Settings**, **API**, **Create new token**). A run that ends with `Kaggle refused the download (HTTP 401)` or `403` names the scope and key to check: 401 is a wrong or revoked token, 403 usually an account that has not accepted the M5 competition rules. `put_secret` overwrites an existing key. Jobs read the key at run time, so the next run uses it. Nothing to redeploy.
 
 ## `bundle run` keeps waiting after the job ended
 

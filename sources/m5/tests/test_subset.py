@@ -1,6 +1,8 @@
 import pandas as pd
-import prepare_m5
-from prepare_m5 import subset
+import pytest
+from m5_mini import write_kaggle_zip
+
+from sources.m5 import landing_path, read_raw, subset, write_csv
 
 ID_COLUMNS = ["id", "item_id", "dept_id", "cat_id", "store_id", "state_id"]
 
@@ -59,43 +61,38 @@ def test_holdout_is_long_and_covers_d1914_to_d1941(m5_mini):
     assert row["units"] == source["d_1914"].iloc[0]
 
 
-def test_output_is_deterministic(m5_mini, tmp_path):
-    sales, calendar, prices = m5_mini
-    raw = tmp_path / "raw"
-    raw.mkdir()
-    sales.to_csv(raw / "sales_train_evaluation.csv", index=False)
-    calendar.to_csv(raw / "calendar.csv", index=False)
-    prices.to_csv(raw / "sell_prices.csv", index=False)
-
+def test_output_from_the_zip_is_deterministic(m5_mini, tmp_path):
+    archive = write_kaggle_zip(m5_mini, tmp_path / "m5.zip")
     for run in ("a", "b"):
-        assert prepare_m5.main(["--raw-dir", str(raw), "--out-dir", str(tmp_path / run)]) == 0
+        for name, table in subset(*read_raw(archive)).items():
+            write_csv(table, tmp_path / run / landing_path(name))
 
-    files_a = sorted(
+    files = sorted(
         p.relative_to(tmp_path / "a").as_posix() for p in (tmp_path / "a").rglob("*.csv")
     )
-    files_b = sorted(
-        p.relative_to(tmp_path / "b").as_posix() for p in (tmp_path / "b").rglob("*.csv")
-    )
-    assert (
-        files_a
-        == files_b
-        == [
-            "feed/week=1/sales_feed_week_1.csv",
-            "feed/week=2/sales_feed_week_2.csv",
-            "feed/week=3/sales_feed_week_3.csv",
-            "feed/week=4/sales_feed_week_4.csv",
-            "holdout/sales_holdout.csv",
-            "landing/calendar/calendar.csv",
-            "landing/sales_wide/sales_wide.csv",
-            "landing/sell_prices/sell_prices.csv",
-        ]
-    )
-    for name in files_a:
+    assert files == [
+        "_feed/week=1/sales_feed_week_1.csv",
+        "_feed/week=2/sales_feed_week_2.csv",
+        "_feed/week=3/sales_feed_week_3.csv",
+        "_feed/week=4/sales_feed_week_4.csv",
+        "_holdout/sales_holdout.csv",
+        "calendar/calendar.csv",
+        "sales_wide/sales_wide.csv",
+        "sell_prices/sell_prices.csv",
+    ]
+    for name in files:
         assert (tmp_path / "a" / name).read_bytes() == (tmp_path / "b" / name).read_bytes()
-    prices_text = (tmp_path / "a/landing/sell_prices/sell_prices.csv").read_text().splitlines()
+    prices_text = (tmp_path / "a/sell_prices/sell_prices.csv").read_text().splitlines()
     assert prices_text[0] == "store_id,item_id,wm_yr_wk,sell_price"
     assert len(prices_text[1].split(",")[-1].split(".")[1]) == 2
-    assert (
-        pd.read_csv(tmp_path / "a/feed/week=1/sales_feed_week_1.csv")["date"].iloc[0]
-        == "2016-03-28"
+    feed = pd.read_csv(tmp_path / "a/_feed/week=1/sales_feed_week_1.csv")
+    assert feed["date"].iloc[0] == "2016-03-28"
+    assert b"\r" not in (tmp_path / "a/_feed/week=1/sales_feed_week_1.csv").read_bytes()
+
+
+def test_a_zip_without_the_expected_files_names_the_missing_one(m5_mini, tmp_path):
+    archive = write_kaggle_zip(
+        m5_mini, tmp_path / "m5.zip", members=("sales_train_evaluation", "calendar")
     )
+    with pytest.raises(ValueError, match=r"sell_prices\.csv"):
+        read_raw(archive)
