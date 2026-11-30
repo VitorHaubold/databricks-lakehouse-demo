@@ -95,7 +95,7 @@ Measured in this repo; details in the [first-run section](#6-first-run-in-dev) a
 
 ## Roadmap
 
-### Next: simpler jobs (approved design, not built yet)
+### v1.0: simpler jobs (approved design, being built)
 
 Today a new source means a Python package, its own job file and an admin applying Terraform. The approved design ([spec](docs/superpowers/specs/2026-11-30-simple-jobs-design.md), [plan](docs/superpowers/plans/2026-11-30-simple-jobs.md)) cuts that down to what a data engineer actually writes:
 
@@ -117,11 +117,16 @@ flowchart LR
 - **Infrastructure:** CI applies the Terraform after merge. No person can act as the staging or prod service principal.
 - **Ownership:** three rules keep it safe. Each table has one owning job, each source is ingested by one job, and jobs that share a table don't collide.
 
-Then, in order:
-1. **Fuel prices** becomes the first new-style job, and the existing jobs move over one at a time.
-2. **Governance:** a second datamart on the same conformed dimensions, and one additive schema change taken through all three environments.
-3. **ETL performance and quality work.**
-4. **An agent layer on top of gold:** an MCP server over the `vw_*` views.
+The current releases are v0.x. **v1.0.0 is tagged only when the simplification is complete**:
+1. **The platform pieces:** the generator, table discovery in `jobs/`, the shared `gold` schema, CI applying Terraform, and service principal secrets isolated.
+2. **Fuel prices** runs as the first new-style job, from dev to prod.
+3. **Every existing job is converted** into `jobs/`, one pull request each, each proven equal in staging by row counts and the drift check: Open-Meteo, M5, the conformed dimensions, the stockout-risk mart.
+4. **The old structure is deleted:** `sources/`, `conformed/`, `datamarts/`, and the custom bronze and silver engines in `lakehouse/`. What remains of `lakehouse/` is the drift and contract checks and the generator.
+
+After v1, in order:
+1. **Governance:** a second datamart on the same conformed dimensions, and one additive schema change taken through all three environments.
+2. **ETL performance and quality work.**
+3. **An agent layer on top of gold:** an MCP server over the `vw_*` views.
 
 ## Real vs simulated
 
