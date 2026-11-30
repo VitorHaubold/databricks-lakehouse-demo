@@ -1,3 +1,4 @@
+import json
 import re
 from collections.abc import Mapping
 from importlib import resources
@@ -18,6 +19,7 @@ _TYPE_NAMES = {
 }
 _CREATE = re.compile(r"CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+([\w.]+)\s*\(", re.IGNORECASE)
 _USE = re.compile(r"USE\s+IDENTIFIER\(\s*:catalog\s*\|\|\s*'\.(\w+)'\s*\)", re.IGNORECASE)
+_TARGET = re.compile(r'target\s*=\s*f"\{catalog\}\.(\w+)\.(\w+)"')
 _COLUMN = re.compile(
     r"\s*(\w+)\s+(.*?)(?:\s+(?:NOT\s+NULL|COMMENT|DEFAULT|GENERATED)\b.*)?\s*", re.DOTALL | re.I
 )
@@ -130,10 +132,38 @@ def declared_from_specs(schema: str, specs: Mapping[str, tuple[str, list[str]]])
     return {f"{schema}.{table}": parse_columns(cols) for table, (_, cols) in specs.items()}
 
 
-def declared_from_sql_dir(package: str, folder: str = "sql") -> Declared:
-    """The tables created by the `*.sql` files of `<package>/<folder>`, read as package data."""
+def _sql_tables(package: str) -> Declared:
+    """The tables created by `<package>/sql/*.sql`, read as package data."""
+    folder = resources.files(package).joinpath("sql")
     declared: Declared = {}
-    for path in sorted(resources.files(package).joinpath(folder).iterdir(), key=lambda p: p.name):
-        if path.name.endswith(".sql"):
-            declared.update(parse_create_tables(path.read_text()))
+    if folder.is_dir():
+        for path in sorted(folder.iterdir(), key=lambda p: p.name):
+            if path.name.endswith(".sql"):
+                declared.update(parse_create_tables(path.read_text()))
     return declared
+
+
+def _notebook_tables(package: str) -> Declared:
+    """Tables the notebooks of `<package>/notebooks` create: their `CREATE TABLE IF NOT EXISTS
+    {target}` statement, with `target` named in a `target = f"{catalog}.<schema>.<table>"` line."""
+    folder = resources.files(package).joinpath("notebooks")
+    declared: Declared = {}
+    if folder.is_dir():
+        for path in sorted(folder.iterdir(), key=lambda p: p.name):
+            if path.name.endswith(".ipynb"):
+                cells = json.loads(path.read_text())["cells"]
+                code = "\n".join("".join(c["source"]) for c in cells if c["cell_type"] == "code")
+                target = _TARGET.search(code)
+                if target is None:
+                    raise ValueError(f'{path.name} names no `target = f"{{catalog}}.s.t"` line')
+                table = ".".join(target.groups())
+                declared.update(parse_create_tables(code.replace("{target}", table)))
+    return declared
+
+
+def declared_from_package(package: str) -> Declared:
+    """The tables a folder creates in SQL (`sql/*.sql`) or in notebooks (`notebooks/*.ipynb`).
+
+    Both folders are optional, so a package with only SQL and notebooks is declared with no code.
+    """
+    return {**_sql_tables(package), **_notebook_tables(package)}

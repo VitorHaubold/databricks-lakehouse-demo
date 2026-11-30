@@ -8,10 +8,11 @@ from delta import configure_spark_with_delta_pip
 from m5_mini import m5_mini  # noqa: F401  (registers the fixture)
 from pyspark.sql import SparkSession
 
-from lakehouse.config import SCHEMAS, Names
+from lakehouse.config import BASE_SCHEMAS, Names
+from lakehouse.tasks import DECLARED
 
 REPO = Path(__file__).resolve().parents[2]
-SQL_FOLDERS = (REPO / "conformed" / "sql", REPO / "datamarts" / "stockout_risk" / "sql")
+SQL_FOLDERS = (REPO / "conformed" / "sql", *REPO.glob("datamarts/*/sql"))
 USE_SCHEMA = re.compile(r"USE IDENTIFIER\(:catalog \|\| '\.(\w+)'\)")
 
 
@@ -32,7 +33,7 @@ def spark(tmp_path_factory):
         .config("spark.sql.warehouse.dir", str(warehouse))
     )
     session = configure_spark_with_delta_pip(builder).getOrCreate()
-    for schema in SCHEMAS:
+    for schema in {*BASE_SCHEMAS, *(table.split(".")[0] for table in DECLARED)}:
         session.sql(f"CREATE DATABASE IF NOT EXISTS {schema}")
     yield session
     session.stop()

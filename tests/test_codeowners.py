@@ -40,7 +40,12 @@ def _domain_folders() -> list[str]:
 def test_every_domain_folder_has_its_own_line():
     rules = _rules()
     missing = [f for f in _domain_folders() if _last_match(f + "x", rules) != f"/{f}"]
-    assert missing == [], f"add a CODEOWNERS line for {missing}"
+    default_owner = " ".join(next(owners for pattern, owners in rules if pattern == "*"))
+    lines = "\n".join(f"/{folder}  {default_owner}" for folder in missing)
+    assert missing == [], (
+        "A source or mart folder needs a CODEOWNERS line of its own, naming who reviews it "
+        "(replace the owner if it is not the default). Add to .github/CODEOWNERS:\n" + lines
+    )
 
 
 def test_platform_paths_are_owned_explicitly():

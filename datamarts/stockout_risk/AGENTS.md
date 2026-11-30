@@ -5,9 +5,10 @@ The stockout-risk datamart's Python ETL: the weekly-review (s, S) inventory simu
 
 ## Public entry
 `__init__.py` exports:
-- `TASKS`: `dict[str, Callable[[TaskContext], int]]` with `simulate_inventory`. `dq_checks` is exported below and registered by `lakehouse.tasks`, which binds the declarations to it.
+- `TASKS`: `dict[str, Callable[[TaskContext], int]]` with `simulate_inventory`. `dq_checks` is exported below as a `CHECK_TASKS` entry, which `lakehouse.tasks` binds to the declarations.
 - `dq_checks(ctx, declared=None, contract=None) -> int`: fails the run on a failed rule of the run, stale gold, a wrong gold row count, a table whose columns differ from `declared` (`schema drift ...`) or a table or view that breaks `contract` (`contract ...`), in one `RuntimeError`. Without `declared` and `contract` only the rule and gold checks run.
-- `DECLARED`: the columns of the tables this mart creates (`sql/*.sql`, the notebook, the two `sim_` silver tables), keyed `schema.table`. Views are not listed: they are re-created every run.
+- `DECLARED`: the columns of the two `sim_` silver tables, keyed `schema.table`. The tables of `sql/*.sql` and the notebook are read from those files by `lakehouse.tasks`. Views are not listed: they are re-created every run.
+- `CHECK_TASKS`: `{"dq_checks": dq_checks}`; `lakehouse.tasks` binds the merged declarations and the contract to it.
 - `CONTRACT`: `contract.json`, the columns and types the app reads from `stockout_risk.vw_stockout_risk_latest` and `ops.pipeline_runs`, `dq_results`, `quarantine` and `reconciliation`.
 - `TABLES`: silver table specs of `sim_inventory_daily` and `sim_purchase_orders`.
 - `SimParams`: frozen dataclass with the policy parameters (defaults below).

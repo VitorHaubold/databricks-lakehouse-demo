@@ -1,6 +1,6 @@
 import pytest
 
-from lakehouse.config import STATE_NAMES, WEATHER_LOCATIONS, Names, catalog_for
+from lakehouse.config import BASE_SCHEMAS, STATE_NAMES, WEATHER_LOCATIONS, Names, catalog_for
 
 
 def test_catalog_per_environment():
@@ -20,12 +20,24 @@ def test_fully_qualified_names():
     assert (
         n.checkpoint("m5_sales_feed") == "/Volumes/dev_supply_chain/ops/checkpoints/m5_sales_feed"
     )
-    with pytest.raises(ValueError):
-        n.schema("gold")
 
 
 def test_schema_name():
     assert Names("x").schema("silver") == "x.silver"
+
+
+def test_a_new_mart_schema_needs_no_edit_here():
+    names = Names("x")
+    for schema in (*BASE_SCHEMAS, "logistics_cost", "mart2"):
+        assert names.schema(schema) == f"x.{schema}"
+
+
+@pytest.mark.parametrize("schema", ["", "Silver", "a.b", "has space", "_x", "2mart", "a-b"])
+def test_an_invalid_schema_name_raises(schema):
+    with pytest.raises(ValueError, match="Invalid schema"):
+        Names("x").schema(schema)
+    with pytest.raises(ValueError):
+        Names("x").volume(schema, "v")
 
 
 def test_every_state_has_one_weather_location():

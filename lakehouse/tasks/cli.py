@@ -2,38 +2,24 @@ import argparse
 import logging
 from collections.abc import Callable
 from datetime import UTC, date, datetime
-from functools import partial
 
 from pyspark.sql import SparkSession
 
-from datamarts import stockout_risk
 from lakehouse.config import ENVIRONMENTS, Names, catalog_for
-from lakehouse.quality import Declared, declared_from_sql_dir, ops_declared, parse_create_tables
+from lakehouse.quality import Declared, ops_declared, parse_create_tables
 from lakehouse.runtime import CREATE_RUNS, TaskContext, record_run, was_recorded
-from sources import m5, open_meteo
+from lakehouse.tasks.discovery import discover
 
 log = logging.getLogger(__name__)
 
-# The columns every table of the pipeline must have, merged from what each package declares.
-DECLARED: Declared = {
-    **ops_declared(),
-    **parse_create_tables(CREATE_RUNS.format(table="ops.pipeline_runs")),
-    **m5.DECLARED,
-    **open_meteo.DECLARED,
-    **declared_from_sql_dir("conformed"),
-    **stockout_risk.DECLARED,
-}
+# Every source, mart and SQL folder found on disk, merged: nothing here names a package.
+_FOUND = discover(
+    base={**ops_declared(), **parse_create_tables(CREATE_RUNS.format(table="ops.pipeline_runs"))}
+)
 
-# Every task of the job, merged from the sources and marts that own them. `dq_checks` also needs
-# the declarations of every package, which only this module sees.
-TASKS: dict[str, Callable[[TaskContext], int]] = {
-    **open_meteo.TASKS,
-    **m5.TASKS,
-    **stockout_risk.TASKS,
-    "dq_checks": partial(
-        stockout_risk.dq_checks, declared=DECLARED, contract=stockout_risk.CONTRACT
-    ),
-}
+# The columns every table of the pipeline must have, and every task of the job.
+DECLARED: Declared = _FOUND.declared
+TASKS: dict[str, Callable[[TaskContext], int]] = _FOUND.tasks
 
 
 def _parser() -> argparse.ArgumentParser:
