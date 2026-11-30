@@ -37,6 +37,7 @@ locals {
         privileges = ["USE_SCHEMA", "READ_VOLUME", "WRITE_VOLUME"]
       }]
       conformed = local.analysts_read
+      gold      = local.analysts_read
       ops       = local.app_read
     },
     {

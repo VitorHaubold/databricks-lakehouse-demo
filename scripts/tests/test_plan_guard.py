@@ -114,7 +114,7 @@ def test_databricks_names():
     bad = [
         rc("databricks_catalog", ["create"], after={"name": "qa_supply_chain"}),
         rc("databricks_schema", ["create"], after={"name": "other_bronze"}),
-        rc("databricks_schema", ["create"], after={"name": "gold"}),
+        rc("databricks_schema", ["create"], after={"name": "gold_extra"}),
         rc("databricks_schema", ["create"], after={"name": "stockout_radar_gold"}),
         rc("databricks_secret_scope", ["create"], after={"name": "stockout_radar_prod"}),
         rc("databricks_secret_acl", ["create"], after={"scope": "supply_chain_qa"}),
@@ -172,7 +172,7 @@ def test_a_schema_or_landing_volume_without_a_folder_fails(tmp_path):
     (tmp_path / "datamarts" / "_draft" / "job.yml").write_text("resources:\n")
     (tmp_path / "sources" / "no_job").mkdir(parents=True)
     bad = [
-        rc("databricks_schema", ["create"], after={"name": "gold"}),
+        rc("databricks_schema", ["create"], after={"name": "gold_extra"}),
         rc("databricks_schema", ["create"], after={"name": "stockout_radar_gold"}),
         rc("databricks_schema", ["create"], after={"name": "_draft"}),
         volume("landing", "unknown_source"),
@@ -182,6 +182,28 @@ def test_a_schema_or_landing_volume_without_a_folder_fails(tmp_path):
     ]
     for change in bad:
         assert len(check_plan(plan(change), repo_root=tmp_path)) == 1, change["change"]["after"]
+
+
+def _job(root, name, settings):
+    (root / "jobs" / name).mkdir(parents=True)
+    (root / "jobs" / name / "settings.yml").write_text(settings)
+
+
+def test_gold_schema_passes():
+    change = rc("databricks_schema", ["create"], after={"name": "gold"})
+    assert check_plan(plan(change)) == []
+
+
+def test_job_landing_volume_passes(tmp_path):
+    _job(tmp_path, "zz", 'description: "x"\nschedule: "0 0 6 * * ?"\nlanding_volume: true\n')
+    assert check_plan(plan(volume("landing", "zz")), repo_root=tmp_path) == []
+
+
+def test_job_without_landing_volume_flag_fails(tmp_path):
+    _job(tmp_path, "zz", 'description: "x"\nschedule: "0 0 6 * * ?"\n')
+    _job(tmp_path, "_draft", 'description: "x"\nlanding_volume: true\n')
+    for name in ("zz", "_draft", "missing"):
+        assert len(check_plan(plan(volume("landing", name)), repo_root=tmp_path)) == 1, name
 
 
 def test_unknown_child_attribute_passes_but_unknown_parent_fails():
