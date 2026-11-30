@@ -108,7 +108,7 @@ To read a table from another schema, use `IDENTIFIER(:catalog || '.silver.fuel_p
 
 | Schema | What goes in it |
 |---|---|
-| `landing` | Files in volumes. Your volume is `landing.<job>` (`landing_volume: true`). Terraform creates it, so you never write `CREATE VOLUME` |
+| `landing` | Files in volumes. Your volume is `landing.<job>` (`landing_volume: true`). In staging and prod Terraform creates it, so no step ever writes `CREATE VOLUME`; in dev you create it once by hand (see "Run it in dev") |
 | `bronze` | What landed, as it came, plus `_ingest_ts`, `_ingest_date` and `_source_file` |
 | `silver` | Typed, de-duplicated rows, merged by key |
 | `gold` | Aggregates and facts for consumers. Name the table after your job, for example `gold.fuel_prices_monthly` |

@@ -166,7 +166,7 @@ A consumer contract failure (`contract stockout_risk.vw_stockout_risk_latest: co
 3. `make tf-project ENV=prod` applies the plan and restores the grant (Vitor only).
 4. `make tf-plan-project ENV=prod` again says `No changes.`
 
-The `tf-plan` job in CI runs as the staging service principal, which sees only its own grants. Its plan can show a grant difference that your plan, as a person, does not.
+`deploy.yml` and `release.yml` plan as the environment's service principal, which sees only its own grants. Their plan can show a grant difference that your plan, as a person, does not.
 
 ## Rotate service principal secrets
 
