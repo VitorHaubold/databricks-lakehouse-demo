@@ -8,7 +8,7 @@ Who can change what in each environment, what enforces it, and how to check it y
 flowchart LR
   eng["Engineers<br/>supply_chain_engineers"]
   subgraph gh["GitHub"]
-    pr["Pull request<br/>7 CI checks"] -->|if green| main["Merge to main"] -->|"staging passed, you tag it"| disp["Tag v*<br/>prod environment"]
+    pr["Pull request<br/>5 CI checks"] -->|if green| main["Merge to main"] -->|"staging passed, you tag it"| disp["Tag v*<br/>prod environment"]
   end
   subgraph ws["Databricks workspace"]
     dev[("dev_supply_chain<br/>sandbox")]
@@ -61,7 +61,7 @@ Source API keys live in one Databricks secret scope per environment, defined in 
 | `supply_chain_staging` | `sp_stockout_radar_staging` | Workspace admins |
 | `supply_chain_prod` | `sp_stockout_radar_prod` | Workspace admins |
 
-Terraform creates the scopes and who may use them, never a value, so no key reaches Terraform state or a laptop's `.env`. The owner of a source puts its key in from a scratch notebook with the Databricks SDK (`dbutils.secrets` can only read, and the UI can't add values): the engineer in dev, a workspace admin in staging and prod, so engineers never hold production credentials ([ADDING_A_SOURCE.md](ADDING_A_SOURCE.md), step 2). A job reads a key at run time with `dbutils.secrets.get`; Databricks redacts the literal value in notebook and job output (not a transformed one), and the CLI and API return values unredacted to whoever may read the scope. Never put a key in code, a committed notebook, a job parameter or a log line.
+Terraform creates the scopes and who may use them, never a value, so no key reaches Terraform state or a laptop's `.env`. The owner of a source puts its key in from a scratch notebook with the Databricks SDK (`dbutils.secrets` can only read, and the UI can't add values): the engineer in dev, a workspace admin in staging and prod, so engineers never hold production credentials ([RUNBOOK.md](RUNBOOK.md), "Set or rotate a source API key"). A job reads a key at run time with `dbutils.secrets.get`; Databricks redacts the literal value in notebook and job output (not a transformed one), and the CLI and API return values unredacted to whoever may read the scope. Never put a key in code, a committed notebook, a job parameter or a log line.
 
 ## Jobs and the code they run
 
@@ -90,10 +90,12 @@ It runs in every environment, so a hand-made change to a table in staging or pro
 
 ## Promotion
 
-1. **Staging, automatic.** A merge to `main` runs [deploy.yml](../.github/workflows/deploy.yml): deploy staging and run the whole job. It passes only when the run ends `SUCCESS`; `bundle run` alone also accepts `SUCCESS_WITH_FAILURES`, where a task failed but the last checks passed. Nothing reaches prod.
-2. **Prod, by decision.** Pushing a `v*` tag runs [release.yml](../.github/workflows/release.yml). It deploys the tagged commit only if that commit is on `main` and has a successful `deploy.yml` run, so prod gets exactly the code staging validated, without running staging again. The deploy goes through the `prod` GitHub environment: its secrets, and once the repository is public a required reviewer.
+1. **Staging, automatic.** A merge to `main` runs [deploy.yml](../.github/workflows/deploy.yml). It plans the staging project stack (`infra/databricks/project`: schemas, volumes, grants), runs `scripts/plan_guard.py` on the plan, applies exactly that plan, validates the bundle, deploys it and runs the whole job. A plan the guard refuses stops the run before anything changes. It passes only when the run ends `SUCCESS`; `bundle run` alone also accepts `SUCCESS_WITH_FAILURES`, where a task failed but the last checks passed. Nothing reaches prod.
+2. **Prod, by decision.** Pushing a `v*` tag runs [release.yml](../.github/workflows/release.yml). It deploys the tagged commit only if that commit is on `main` and has a successful `deploy.yml` run, so prod gets exactly the code staging validated, without running staging again. In the `prod` environment job it then does the same infrastructure steps as staging (plan, plan guard, apply of the prod project stack, bundle validate) before the deploy. The job goes through the `prod` GitHub environment: its secrets, and once the repository is public a required reviewer.
 3. **Rollback** is a manual run of `release.yml` with an older tag.
 4. CI reaches AWS through GitHub OIDC (no stored keys) and Databricks with each environment's service principal, stored as that GitHub environment's secrets.
+5. **Pull requests get no environment and no secrets.** `ci.yml` runs only checks that need none (lint, tests, `terraform validate`, gitleaks, the frontend). The AWS role trusts only jobs in the `staging` and `prod` environments, never `pull_request`, and each environment accepts only its branch (`main`) or tags (`v*`), so a pull request can't read state or change infrastructure.
+6. **What CI applies and what it doesn't.** CI applies only `infra/databricks/project`, as the environment's service principal, which holds `CREATE_SCHEMA` and `MANAGE` on its own catalog only ([catalogs.tf](../infra/databricks/platform/catalogs.tf)) and write access to its own state file. The `aws/*`, `platform` and `account` stacks and the dev project stack stay with Vitor ([RUNBOOK.md](RUNBOOK.md), "Infrastructure changes are applied by CI").
 
 Who may push `v*` tags is the real release permission, so a tag ruleset limits it to repository admins ([Going public](#going-public-done-2026-11-30)).
 
@@ -118,7 +120,8 @@ A pull request requests a review from the owners of every file it touches, never
 | Question | Command |
 |---|---|
 | Who has what on a catalog or schema? | `SHOW GRANTS ON CATALOG prod_supply_chain;` and `SHOW GRANTS ON SCHEMA prod_supply_chain.stockout_risk;` in the SQL editor |
-| Has anyone changed grants by hand? | `make tf-plan-project ENV=prod` (should say No changes) |
+| Has anyone changed grants by hand? | `make tf-plan-project ENV=prod` (should say No changes); the last `deploy.yml` and `release.yml` run summaries show the plan too |
+| Who can act as a service principal? | The rule set call under Known limits (read-only) |
 | Who can change what the prod job runs? | `databricks jobs get <job id>` shows each task's file path (run it for each of the five jobs); `databricks permissions get directories <object id of that folder>` lists who can write it |
 | Who can edit or run the prod job? | `databricks permissions get jobs <job id of stockout_radar_pipeline>` |
 | Did the last prod run succeed fully? | `databricks jobs list-runs --job-id <orchestrator job id> --limit 1` and check `result_state` is `SUCCESS` |
@@ -134,7 +137,9 @@ A pull request requests a review from the owners of every file it touches, never
 
 - **Workspace admins bypass all of this.** Vitor is a workspace admin and owns the three catalogs (created with SQL, [DECISIONS #46](DECISIONS.md)). In a company, catalog ownership would belong to a platform group and admin rights would be kept for emergencies.
 - **One workspace.** Free Edition has no account console, so the three catalogs can't be bound to separate workspaces. [infra/databricks/account](../infra/databricks/account) holds that setup as code: one workspace per environment, the prod catalog bound read-only into dev, and a cluster policy. CI validates it; nobody applies it.
-- **The staging SP sees only its own grants.** Unity Catalog shows a principal only the grants on objects it owns or manages, so CI's `tf-plan` (run as the staging SP) reports a change to the landing schema's engineer grant that a plan run by an admin doesn't show.
+- **MANAGE on the catalog is a broad right.** To update schemas and grants that Vitor created, each environment's SP holds `MANAGE` on its own catalog, which also lets it change grants there. It is limited to that catalog and exercised only by the guarded project plan. `MANAGE` is a documented catalog privilege but was not confirmed on this metastore: the first `make tf-platform` apply proves it (an error naming the privilege means the SPs need ownership of the schemas instead).
+- **The SP sees every grant of its catalog.** With `MANAGE`, CI's plan (run as the SP) sees the same grants an admin's plan does, so the earlier difference for the landing schema's engineer grant should disappear.
+- **"Nobody else can act as a service principal" is checked, not enforced.** Who may use a service principal is set by its account rule set, and Free Edition's account access-control API answers read-only checks, but Terraform doesn't manage it here. On 2026-11-30 `sp_stockout_radar_staging` had exactly one `servicePrincipal.manager` grant. Check it with the SDK, read-only: `w.account_access_control_proxy.get_rule_set(name=f"accounts/{account_id}/servicePrincipals/{application_id}/ruleSets/default", etag="")` and look for any principal besides the expected manager.
 - **Analysts have no sandbox and no row filter.** The per-state row filter was cut ([DESIGN.md](DESIGN.md), cut order).
 - **No group sync from an identity provider.** The groups were created in the workspace UI ([DECISIONS #47](DECISIONS.md)). In a company they would be synced from the identity provider to both Databricks and GitHub teams.
 
@@ -143,7 +148,7 @@ A pull request requests a review from the owners of every file it touches, never
 The repository became public on 2026-11-30, with:
 
 1. **Secret scanning and push protection** on.
-2. **`main` ruleset:** pull request required, the 7 CI checks, linear history, no force pushes and no deletion. With a second person: also one approving review from a code owner.
+2. **`main` ruleset:** pull request required, the 5 CI checks, linear history, no force pushes and no deletion. With a second person: also one approving review from a code owner.
 3. **Tag ruleset** on `refs/tags/v*`: only the repository admin role (`actor_id: 5`) may create, update or delete release tags.
 4. **`prod` environment:** a required reviewer (Vitor), and deployment rules allowing only tag `v*` and branch `main`.
 5. **Actions:** workflows from outside contributors need approval.

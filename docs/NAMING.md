@@ -18,6 +18,7 @@ integration layers (`landing`, `bronze`, `silver`), conformed dimensions are bui
 | Catalog | `<env>_<domain>` | `prod_supply_chain` | Environment first, so sorted lists group by environment. Named for the business domain, so several repos can share it |
 | Integration schema | `landing`, `bronze`, `silver`, `ops` | `silver` | Shared by every source system; `landing` holds only volumes; `ops` holds pipeline bookkeeping |
 | Conformed schema | `conformed` | `conformed.dim_store` | Dimensions built once and shared by every datamart |
+| Gold schema | `gold` | `gold.fact_fuel_price` | Facts and aggregates of every job in `jobs/`, for consumers; analysts read it in prod, the app does not |
 | Datamart schema | `<mart>`, the gold layer of one datamart | `stockout_risk` | Grants can stop at a datamart; the catalog already names the domain |
 | Volume | `<source_system>` inside the landing schema | `landing.open_meteo` | Files grouped by the system they came from |
 | Secret scope | `<domain>_<env>` | `supply_chain_prod` | One per domain and environment, like the catalogs; readable by the identity its jobs run as |
@@ -44,6 +45,7 @@ integration layers (`landing`, `bronze`, `silver`), conformed dimensions are bui
 | Source job | `source_<system>`, in `sources/<system>/job.yml` | `source_m5` |
 | Conformed job | `conformed_dimensions`, in `conformed/job.yml` | `conformed_dimensions` |
 | Datamart job | `mart_<mart>`, in `datamarts/<mart>/job.yml` | `mart_stockout_risk` |
+| Job folder | `jobs/<name>/` (`^[a-z][a-z0-9_]*$`): steps `NN_<what>.ipynb` or `.sql`, and `settings.yml`; the job key is the folder name; `landing.<name>` is its landing volume when `landing_volume: true` | `jobs/fuel_prices/` |
 | Orchestrator job | `<project>_pipeline`, in `resources/`; runs the jobs above in order | `stockout_radar_pipeline` |
 | Task | `<layer>_<entity>` or a verb | `silver_sales_daily`, `ingest_weather`, `reconcile` |
 | SQL file | `<owner>/sql/NN_<table>.sql` (run order); `98_comments.sql` and `99_tags.sql` for comments and tags | `datamarts/stockout_risk/sql/08_fact_stockout_risk.sql` |

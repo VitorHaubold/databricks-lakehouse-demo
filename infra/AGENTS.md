@@ -15,7 +15,7 @@ Terraform stacks for AWS (`aws/bootstrap`, `aws/main`) and `databricks/platform`
 - `make tf-plan-aws`: the same for `aws/main` (needs `TF_STATE_BUCKET` and `TF_VAR_alert_email`).
 - `make tf-plan-platform`: plan for `databricks/platform` (needs `TF_STATE_BUCKET`, `DATABRICKS_CONFIG_PROFILE`, `DATABRICKS_WAREHOUSE_ID`). Agents may run it.
 - `make tf-plan-project ENV=dev|staging|prod`: plan for `databricks/project` (needs `TF_STATE_BUCKET`, `DATABRICKS_CONFIG_PROFILE`; the platform stack must be applied first). Agents may run it.
-- `make tf-bootstrap`, `make tf-aws`, `make tf-platform`, `make tf-project ENV=...`: plan, guard, then apply. Vitor only.
+- `make tf-bootstrap`, `make tf-aws`, `make tf-platform`, `make tf-project ENV=dev`: plan, guard, then apply. Vitor only. Staging and prod project stacks are applied by CI (`deploy.yml`, `release.yml`), after the same plan guard.
 
 ## Decisions
 | Date | Decision | Reason |

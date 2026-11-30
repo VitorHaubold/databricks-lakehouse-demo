@@ -5,7 +5,7 @@ MAX_LINES := 300
 SOURCE_GLOBS := '*.py' '*.ts' '*.tsx' '*.sql' '*.tf'
 
 .DEFAULT_GOAL := help
-.PHONY: help setup lint imports unused test test-spark check orchestrator tf-check tf-plan-bootstrap tf-bootstrap tf-plan-aws tf-aws tf-plan-platform tf-platform tf-plan-project tf-project sp-secrets catalogs replay deploy run teardown
+.PHONY: help setup lint imports unused test test-spark check jobs orchestrator tf-check tf-plan-bootstrap tf-bootstrap tf-plan-aws tf-aws tf-plan-platform tf-platform tf-plan-project tf-project sp-secrets catalogs replay deploy run teardown
 
 help: ## List the targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -41,8 +41,10 @@ test-spark: ## Local PySpark + Delta tests on synthetic data (needs Java 17)
 
 check: lint imports unused test ## Everything that runs in seconds; runs before every commit
 
-orchestrator: ## Regenerate resources/stockout_radar_pipeline.job.yml from the source and mart folders
-	uv run python scripts/orchestrator.py
+jobs: ## Generate resources/jobs/*.job.yml from the jobs/ folders, and the orchestrator
+	uv run python scripts/generate_jobs.py
+
+orchestrator: jobs ## Alias of jobs (the orchestrator is written by the same script)
 
 TF_STACKS := infra/aws/bootstrap infra/aws/main infra/databricks/platform infra/databricks/project infra/databricks/account
 BOOTSTRAP := infra/aws/bootstrap

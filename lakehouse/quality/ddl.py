@@ -2,6 +2,7 @@ import json
 import re
 from collections.abc import Mapping
 from importlib import resources
+from pathlib import Path
 
 # Column name -> type, as Spark prints it (`int`, `decimal(10,2)`); table key -> columns.
 Columns = dict[str, str]
@@ -19,7 +20,8 @@ _TYPE_NAMES = {
 }
 _CREATE = re.compile(r"CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+([\w.]+)\s*\(", re.IGNORECASE)
 _USE = re.compile(r"USE\s+IDENTIFIER\(\s*:catalog\s*\|\|\s*'\.(\w+)'\s*\)", re.IGNORECASE)
-_TARGET = re.compile(r'target\s*=\s*f"\{catalog\}\.(\w+)\.(\w+)"')
+_TABLE_VARIABLE = re.compile(r'^\s*(\w+)\s*=\s*f"\{catalog\}\.(\w+)\.(\w+)"', re.MULTILINE)
+_CREATE_THROUGH = re.compile(r"CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+\{(\w+)\}(?!\.)", re.IGNORECASE)
 _CREATES_TABLE = re.compile(r"CREATE\s+(OR\s+REPLACE\s+)?TABLE\b", re.IGNORECASE)
 _COLUMN = re.compile(
     r"\s*(\w+)\s+(.*?)(?:\s+(?:NOT\s+NULL|COMMENT|DEFAULT|GENERATED)\b.*)?\s*", re.DOTALL | re.I
@@ -144,26 +146,58 @@ def _sql_tables(package: str) -> Declared:
     return declared
 
 
-def _notebook_tables(package: str) -> Declared:
-    """Tables the notebooks of `<package>/notebooks` create: their `CREATE TABLE IF NOT EXISTS
-    {target}` statement, with `target` named in a `target = f"{catalog}.<schema>.<table>"` line.
+def _notebook_code(path) -> str:
+    """The code cells of a notebook as one text; `source` is a list of lines or one string."""
+    cells = json.loads(path.read_text())["cells"]
+    sources = ["".join(c["source"]) for c in cells if c["cell_type"] == "code"]
+    return "\n".join(sources)
 
-    A notebook that creates no table (a landing notebook that only writes files) is skipped.
-    """
+
+def _notebook_declared(name: str, code: str) -> Declared:
+    """Tables a notebook creates: each `CREATE TABLE IF NOT EXISTS {var} (...)` resolved through a
+    `var = f"{catalog}.<schema>.<table>"` line, or written inline as `{catalog}.<schema>.<table>`.
+    A notebook that creates no table is skipped."""
+    if not _CREATES_TABLE.search(code):
+        return {}
+    tables = {m[1]: f"{m[2]}.{m[3]}" for m in _TABLE_VARIABLE.finditer(code)}
+    for var in _CREATE_THROUGH.findall(code):
+        if var not in tables:
+            raise ValueError(f'{name}: {var} is not set as f"{{catalog}}.<schema>.<table>"')
+    for var, table in tables.items():
+        code = code.replace(f"{{{var}}}", table)
+    missing = f'{name} names no f"{{catalog}}.<schema>.<table>" for a table it creates'
+    try:
+        declared = parse_create_tables(code.replace("{catalog}.", ""))
+    except ValueError as error:  # a bare table name
+        raise ValueError(missing) from error
+    if not declared and not tables:
+        raise ValueError(missing)
+    return declared
+
+
+def _notebook_tables(package: str) -> Declared:
+    """Tables the notebooks of `<package>/notebooks` create (see `_notebook_declared`)."""
     folder = resources.files(package).joinpath("notebooks")
     declared: Declared = {}
     if folder.is_dir():
         for path in sorted(folder.iterdir(), key=lambda p: p.name):
             if path.name.endswith(".ipynb"):
-                cells = json.loads(path.read_text())["cells"]
-                code = "\n".join("".join(c["source"]) for c in cells if c["cell_type"] == "code")
-                if not _CREATES_TABLE.search(code):
-                    continue
-                target = _TARGET.search(code)
-                if target is None:
-                    raise ValueError(f'{path.name} names no `target = f"{{catalog}}.s.t"` line')
-                table = ".".join(target.groups())
-                declared.update(parse_create_tables(code.replace("{target}", table)))
+                declared.update(_notebook_declared(path.name, _notebook_code(path)))
+    return declared
+
+
+def declared_from_job_folder(package: str, folder: str) -> Declared:
+    """The tables created by the step files (`*.sql`, `*.ipynb`) at the root of a job folder.
+
+    `package` names the folder (`jobs.fuel_prices`, used in errors); `folder` is its path. A job
+    folder is not a Python package, so it is read from disk.
+    """
+    declared: Declared = {}
+    for path in sorted(Path(folder).iterdir(), key=lambda p: p.name):
+        if path.name.endswith(".sql"):
+            declared.update(parse_create_tables(path.read_text()))
+        elif path.name.endswith(".ipynb"):
+            declared.update(_notebook_declared(f"{package}/{path.name}", _notebook_code(path)))
     return declared
 
 

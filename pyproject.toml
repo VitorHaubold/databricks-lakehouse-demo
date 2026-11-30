@@ -21,7 +21,7 @@ build-backend = "uv_build"
 # One wheel, four top-level packages, found at the repository root.
 [tool.uv.build-backend]
 module-root = ""
-module-name = ["lakehouse", "sources", "datamarts", "conformed"]
+module-name = ["lakehouse", "sources", "datamarts", "conformed", "jobs"]
 
 [dependency-groups]
 dev = [
@@ -32,6 +32,7 @@ dev = [
     "pyarrow>=26.0.1",
     "pyspark==4.2.0",
     "pytest>=9.2.0",
+    "pyyaml>=6.0.4",
     "ruff>=0.17.6",
     "vulture>=2.16",
 ]

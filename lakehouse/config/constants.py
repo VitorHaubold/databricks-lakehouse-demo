@@ -5,7 +5,7 @@ from datetime import date
 ENVIRONMENTS = ("dev", "staging", "prod")
 # The platform's own schemas. Every datamart adds one more, named like its folder, with no entry
 # here (`Names` accepts any lowercase identifier).
-BASE_SCHEMAS = ("landing", "bronze", "silver", "conformed", "ops")
+BASE_SCHEMAS = ("landing", "bronze", "silver", "conformed", "ops", "gold")
 SCHEMA_NAME = re.compile(r"[a-z][a-z0-9_]*")
 
 # M5 day d_1184, d_1885 and d_1913.

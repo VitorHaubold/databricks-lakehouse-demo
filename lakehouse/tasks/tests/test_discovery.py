@@ -5,6 +5,7 @@ import textwrap
 
 import pytest
 
+import jobs
 import sources
 from lakehouse.tasks import DECLARED, TASKS, discover, discover_packages
 
@@ -121,3 +122,36 @@ def test_every_pipeline_task_comes_from_a_package():
         "dq_checks",
     } <= set(TASKS)
     assert "conformed.dim_store" in DECLARED
+
+
+def _make_job(root, name, sql):
+    """A job folder with one SQL step; like the real ones, it has no `__init__.py`."""
+    (root / name).mkdir()
+    (root / name / "01_tables.sql").write_text(sql)
+
+
+@pytest.fixture
+def extra_jobs(tmp_path, monkeypatch):
+    """Put a folder on the `jobs` path, so job folders created in it are found like real ones."""
+    monkeypatch.setattr(jobs, "__path__", [*jobs.__path__, str(tmp_path)])
+    return tmp_path
+
+
+def test_a_job_folder_is_discovered_and_owns_its_tables(extra_jobs):
+    _make_job(extra_jobs, "zz_job", "CREATE TABLE IF NOT EXISTS silver.zz (id INT);")
+    _make_job(extra_jobs, "_hidden", "CREATE TABLE IF NOT EXISTS silver.hidden (id INT);")
+
+    found = discover()
+
+    assert found.declared["silver.zz"] == {"id": "int"}
+    assert found.declared_by["silver.zz"] == "jobs.zz_job"
+    assert found.declared_by["silver.sales_daily"] == "sources.m5"
+    assert "silver.hidden" not in found.declared
+
+
+def test_a_table_declared_by_a_job_and_a_package_fails(extra_jobs, extra_sources):
+    _make_source(extra_sources, "zz_src", sql="CREATE TABLE IF NOT EXISTS silver.twice (id INT);")
+    _make_job(extra_jobs, "zz_job", "CREATE TABLE IF NOT EXISTS silver.twice (id INT);")
+
+    with pytest.raises(ValueError, match=r"silver\.twice.*sources\.zz_src.*jobs\.zz_job"):
+        discover()

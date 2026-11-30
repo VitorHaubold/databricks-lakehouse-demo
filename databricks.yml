@@ -11,6 +11,7 @@ artifacts:
 
 include:
   - resources/*.yml
+  - resources/jobs/*.yml
   - sources/*/job.yml
   - conformed/job.yml
   - datamarts/*/job.yml
@@ -22,6 +23,7 @@ sync:
     - sources
     - conformed
     - datamarts
+    - jobs
   exclude:
     - "**/*.py"
     - "**/tests/**"
@@ -45,6 +47,9 @@ variables:
     default: ""
   notification_email:
     description: Receives the job failure email (TF_VAR_alert_email locally, ALERT_EMAIL in CI)
+  schedule_pause_status:
+    description: PAUSED or UNPAUSED for the schedules and table triggers of the jobs/ folders; set UNPAUSED by the prod target
+    default: PAUSED
 
 targets:
   dev:
@@ -83,6 +88,7 @@ targets:
     variables:
       env: prod
       catalog: prod_supply_chain
+      schedule_pause_status: UNPAUSED
     run_as:
       service_principal_name: ${var.run_as_application_id}
     permissions:

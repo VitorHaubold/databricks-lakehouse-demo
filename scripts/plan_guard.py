@@ -3,7 +3,8 @@
 Fails when the plan deletes or replaces anything (unless allowed by address), touches a resource
 type that has no rule below, names something outside the project's patterns, or creates an AWS
 resource without the project tags. Schema and landing volume names must match the repo's
-`datamarts/*` and `sources/*` folders (each with a job.yml). Run it through the `make tf-*` apply
+`datamarts/*` and `sources/*` folders (each with a job.yml) or a `jobs/*` folder with
+`landing_volume: true`. Run it through the `make tf-*` apply
 targets and in CI.
 """
 
@@ -15,9 +16,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+import yaml
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 REQUIRED_TAGS = {"Project": "stockout-radar", "ManagedBy": "terraform"}
-BASE_SCHEMAS = frozenset({"landing", "bronze", "silver", "conformed", "ops"})
+BASE_SCHEMAS = frozenset({"landing", "bronze", "silver", "conformed", "ops", "gold"})
 
 
 @dataclass(frozen=True)
@@ -105,6 +108,16 @@ def _folders(repo_root: Path, parent: str) -> set[str]:
     }
 
 
+def _landing_job_volumes(repo_root: Path) -> set[str]:
+    """Names of the jobs/* folders whose settings.yml has `landing_volume: true`."""
+    names = set()
+    for path in (repo_root / "jobs").glob("*/settings.yml"):
+        settings = yaml.safe_load(path.read_text()) or {}
+        if not path.parent.name.startswith("_") and settings.get("landing_volume") is True:
+            names.add(path.parent.name)
+    return names
+
+
 def _folder_violation(rtype: str, change: dict, repo_root: Path) -> str | None:
     """Schemas and landing volumes must match the repo's folders (the Terraform derives them)."""
     side = change.get("after") or change.get("before") or {}
@@ -114,8 +127,13 @@ def _folder_violation(rtype: str, change: dict, repo_root: Path) -> str | None:
             return f"name {side.get('name')!r} is not a base schema or a datamarts/<name>/job.yml"
     if rtype == "databricks_volume":
         schema, name = side.get("schema_name"), side.get("name")
-        if schema == "landing" and name not in _folders(repo_root, "sources"):
-            return f"landing volume {name!r} has no sources/<name>/job.yml"
+        if schema == "landing" and name not in (
+            _folders(repo_root, "sources") | _landing_job_volumes(repo_root)
+        ):
+            return (
+                f"landing volume {name!r} has no sources/<name>/job.yml "
+                "or jobs/<name>/settings.yml with landing_volume: true"
+            )
         if schema == "ops" and name != "checkpoints":
             return f"ops volume {name!r} is not 'checkpoints'"
     return None

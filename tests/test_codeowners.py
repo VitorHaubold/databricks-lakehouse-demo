@@ -48,6 +48,11 @@ def test_every_domain_folder_has_its_own_line():
     )
 
 
+def test_jobs_folder_has_one_line_and_needs_none_per_job():
+    rules = _rules()
+    assert _last_match("jobs/any_new_job/01_x.ipynb", rules) == "/jobs/"
+
+
 def test_platform_paths_are_owned_explicitly():
     rules = _rules()
     for path in ("infra/", ".github/", "databricks.yml", "resources/", "lakehouse/"):

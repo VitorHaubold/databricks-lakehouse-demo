@@ -22,6 +22,7 @@ locals {
     bronze    = { layer = "bronze", comment = "Append-only copies of the landed files" }
     silver    = { layer = "silver", comment = "Cleaned, typed, one row per business key" }
     conformed = { layer = "gold", comment = "Conformed dimensions shared by every datamart" }
+    gold      = { layer = "gold", comment = "Gold tables of every job: facts and aggregates for consumers" }
     ops       = { layer = "ops", comment = "Pipeline bookkeeping: watermarks, quarantine, quality results, reconciliation, runs" }
   }
   mart_schemas = {

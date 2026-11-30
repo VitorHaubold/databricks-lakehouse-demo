@@ -26,6 +26,19 @@ How to run, inspect and fix the pipeline. Load `.env` into the shell first (`set
 
 To roll back, deploy an older tag: `gh workflow run release.yml -f tag=v0.2.0`, then run the job. Data written by the newer version stays; re-run the affected tasks after the rollback if it changed table contents.
 
+## Infrastructure changes are applied by CI
+
+The project stack (`infra/databricks/project`: schemas, landing volumes, schema grants) is applied by CI. `deploy.yml` (merge to `main`) applies it to staging and `release.yml` (`v*` tag, after the `prod` approval) to prod, each as that environment's service principal. The steps are plan, `scripts/plan_guard.py`, apply of that exact plan, then the bundle. A refused plan (a delete, a replace, an unknown name) fails the run before anything changes: fix the code, or have Vitor apply it by hand.
+
+Still Vitor's, run from his laptop: the `aws/bootstrap`, `aws/main`, `platform` and `account` stacks, the dev project stack (`make tf-project ENV=dev`), and anything the guard refuses.
+
+**First rollout, in this order, before merging the pull request that adds this:**
+1. `make tf-aws`: the GitHub role loses the `pull_request` trust and gains write access to the project state.
+2. `make tf-platform`: the staging and prod service principals gain `CREATE_SCHEMA` and `MANAGE` on their own catalogs. If this fails on `MANAGE`, stop and report the error text.
+3. Set the GitHub environments' deployment rules (staging: branch `main`; prod: tag `v*` and branch `main`) and make `AWS_ROLE_ARN`, `AWS_REGION` and `TF_STATE_BUCKET` available to both the `staging` and `prod` environments.
+4. Remove the `tf-plan` and `bundle` checks from the `main` ruleset's required status checks (the workflow no longer has them, so the pull request would wait forever).
+5. Merge. The first `deploy.yml` run shows the plan and its guard result in the log and summary.
+
 ## Replay a week
 
 The pipeline replays history. Release the next weekly sales file, then run again:
@@ -153,7 +166,7 @@ A consumer contract failure (`contract stockout_risk.vw_stockout_risk_latest: co
 3. `make tf-project ENV=prod` applies the plan and restores the grant (Vitor only).
 4. `make tf-plan-project ENV=prod` again says `No changes.`
 
-The `tf-plan` job in CI runs as the staging service principal, which sees only its own grants. Its plan can show a grant difference that your plan, as a person, does not.
+`deploy.yml` and `release.yml` plan as the environment's service principal, which sees only its own grants. Their plan can show a grant difference that your plan, as a person, does not.
 
 ## Rotate service principal secrets
 
