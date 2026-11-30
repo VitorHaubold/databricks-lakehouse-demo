@@ -1,0 +1,368 @@
+# Adding or changing a job
+
+This guide is for a data engineer who writes PySpark and SQL in the Databricks workspace. You need no laptop and no knowledge of this repo. You write notebooks and SQL files, plus one small settings file. Everything else is generated.
+
+Read [GOVERNANCE.md](GOVERNANCE.md) if you want to know who can change what.
+
+## 1. What a job is
+
+A job is one folder in `jobs/`. The folder name is the job name. It holds:
+- steps: notebooks (`.ipynb`) and SQL files (`.sql`), named `NN_<what>`. They run one after another, in number order;
+- one `settings.yml`.
+
+```
+jobs/
+  _generate.ipynb              run this after you add, rename or remove a step
+  fuel_prices/
+    settings.yml
+    01_land.ipynb              download the files
+    02_bronze.ipynb            load them as they are
+    03_silver.ipynb            clean and type them
+    04_gold.sql                aggregate them
+```
+
+| Where | What it is |
+|---|---|
+| `jobs/<name>/NN_<what>.ipynb` or `.sql` | A step. Two digits, lower case, for example `01_land.ipynb`. Each step is one task of the job, so a failed step is retried on its own |
+| `jobs/<name>/settings.yml` | The job's settings (next section) |
+| `jobs/_generate.ipynb` | Writes the job definition for you |
+| `resources/jobs/` | The generated job definitions. Never edit these by hand |
+
+A job may have one step or ten. It may go from a download to a gold table, or do only one layer. Subfolders and files starting with a dot are ignored, so you can keep scratch work in a subfolder.
+
+## 2. `settings.yml`
+
+| Key | Required | Rule |
+|---|---|---|
+| `description` | yes | Text. It is the job's description and the comment of its landing volume |
+| `schedule` | no | A Quartz cron string, in UTC. Not together with `run_after` |
+| `run_after` | no | A list of `schema.table` names, without the catalog. Not together with `schedule` |
+| `landing_volume` | no | `true` creates a volume `landing.<job>` for downloaded files. Default `false` |
+
+Any other key is an error. A job with neither `schedule` nor `run_after` runs only when you start it by hand.
+
+A job that runs every Monday at 06:00 and keeps files:
+
+```yaml
+description: EIA weekly U.S. retail fuel prices from Kaggle
+schedule: "0 0 6 ? * MON"
+landing_volume: true
+```
+
+A job that runs when the silver tables it reads change:
+
+```yaml
+description: Weekly sales joined with fuel prices
+run_after:
+  - silver.sales_daily
+  - silver.fuel_prices_weekly
+```
+
+`run_after` starts the job when any listed table changes. On Free Edition it starts a few minutes after the change (a probe measured about 8 minutes on 2026-11-30).
+
+Schedules and triggers run only in prod. In dev and staging they are paused. Staging runs every job once through the pipeline run on each merge.
+
+## 3. Writing steps
+
+### Notebooks
+
+- Save every notebook as Jupyter (`.ipynb`). This is the default format for new notebooks in the workspace, so you normally do nothing. If a notebook was created in source format (a `.py` file), the generator rejects it with "save it as Jupyter (.ipynb)". Create a new notebook in your Git folder and paste the cells into it. You can change your own default under your profile, **Settings**, **Developer**.
+- Read the catalog and the environment from widgets, with a dev default. Never hard-code a catalog:
+
+  ```python
+  dbutils.widgets.text("catalog", "dev_supply_chain")
+  dbutils.widgets.text("env", "dev")
+  catalog = dbutils.widgets.get("catalog")
+  env = dbutils.widgets.get("env")
+  ```
+
+- Create each table you write in the step that writes it, with `CREATE TABLE IF NOT EXISTS`, every column and a comment. Set the table name from the catalog in a variable (any name works), or write it inline:
+
+  ```python
+  silver = f"{catalog}.silver.fuel_prices_weekly"
+  spark.sql(f"""
+  CREATE TABLE IF NOT EXISTS {silver} (
+    week_start_date DATE NOT NULL COMMENT 'Monday the EIA week starts on',
+    ...
+  ) COMMENT '...'
+  """)
+  ```
+
+  Write the column list out in full: a column list built in Python (`", ".join(...)`) cannot be read by the check that compares your code with the tables. A table made only with `saveAsTable`, `writeTo` or `CREATE TABLE ... AS SELECT` has no `CREATE` the check can read, so it is not allowed either.
+- Upsert with `MERGE`, so a re-run gives the same table.
+- Adding a column later: add it to the `CREATE` in the same pull request, and turn on schema evolution for that one write with `.option("mergeSchema", "true")`. Never turn it on for the whole session. Dropping or renaming a column is not automatic: ask Vitor.
+
+### SQL steps
+
+Start the file with `USE IDENTIFIER(:catalog || '.<schema>')`. The job passes `catalog` as the parameter `:catalog`. Then name tables without a schema:
+
+```sql
+USE IDENTIFIER(:catalog || '.gold');
+
+CREATE TABLE IF NOT EXISTS fuel_prices_monthly (...);
+```
+
+To read a table from another schema, use `IDENTIFIER(:catalog || '.silver.fuel_prices_weekly')`.
+
+### Which schema
+
+| Schema | What goes in it |
+|---|---|
+| `landing` | Files in volumes. Your volume is `landing.<job>` (`landing_volume: true`). Terraform creates it, so you never write `CREATE VOLUME` |
+| `bronze` | What landed, as it came, plus `_ingest_ts`, `_ingest_date` and `_source_file` |
+| `silver` | Typed, de-duplicated rows, merged by key |
+| `gold` | Aggregates and facts for consumers. Name the table after your job, for example `gold.fuel_prices_monthly` |
+
+All jobs share these schemas, so each table has exactly one owner (see the rules below). Other names follow [NAMING.md](NAMING.md).
+
+## 4. Credentials
+
+Never put a key in code, in `.env`, in a job parameter or in a log line. A notebook reads it when it runs:
+
+```python
+key = dbutils.secrets.get(scope=f"supply_chain_{env}", key="<job>_<name>")
+```
+
+Name the key after your job, for example `fred_api_key`. This is how `sources/m5/ingest.py` reads its Kaggle token. The key goes into the scope from a scratch notebook in your user folder (dev) or from a workspace admin (staging and prod). The steps are in the [RUNBOOK](RUNBOOK.md), "Set or rotate a source API key".
+
+Never commit notebook output. The Git folder's default is to not commit it.
+
+## 5. Run it in dev
+
+Dev is free. In `dev_supply_chain` you can create, change and drop what you like, by hand or in code. Staging and prod get only what your committed code creates.
+
+1. In the workspace, create a Git folder from the repository and a branch from `main` (**Git** next to the folder name, **Create Branch**).
+2. Write your steps and `settings.yml` in `jobs/<name>/`.
+3. If your job has `landing_volume: true`, the dev volume does not exist yet. Create it once in a scratch cell: `CREATE VOLUME IF NOT EXISTS dev_supply_chain.landing.<name>`. Never put this in a step. In staging and prod CI creates the volume.
+4. Run your notebooks and SQL one at a time, as you would anywhere.
+5. Open `jobs/_generate` and click **Run all**. It writes the job definition under `resources/jobs/`. Do this each time you add, rename or remove a step or a job.
+6. In the Git dialog, **Commit & Push**.
+7. Open `databricks.yml` and the **Deployments** panel, choose the target **dev**, and click **Deploy**. Then open **Jobs** and run `[dev <your user>] <name>`. Never deploy to `staging` or `prod` from here.
+
+You are done in dev when the job run ends `SUCCESS` and a second run changes nothing it should not.
+
+## 6. The three rules
+
+1. **One owner per table.** Exactly one job holds a table's `CREATE`. Other jobs may write to it, never redefine it. If two jobs create the same table, the generator and CI fail and name both.
+2. **One ingestion per source.** One job downloads a source. Every other job reads that job's silver tables.
+3. **Shared writers don't collide.** Several jobs may write one table only if they never run at the same time, or each writes its own slice (a partition or a key range). Say so in a comment next to the table's `CREATE`.
+
+## 7. Promotion
+
+1. **Pull request.** Open it on GitHub. CI runs the checks. A stale generated file fails and prints the content to paste. A code owner reviews it ([CODEOWNERS](../.github/CODEOWNERS)); it is never the author.
+2. **Merge.** CI deploys staging. It creates the storage your job needs (for example the landing volume), then runs the pipeline once, including your job. The run must end `SUCCESS`. If it fails, fix it with a new pull request. Staging is never edited by hand.
+3. **Release tag.** When staging is green, a tag `v*` goes on that commit. Vitor approves the prod deploy.
+4. **Prod.** CI deploys the same commit. Your schedule or trigger now runs.
+
+Nobody runs anything as the staging or prod service principals. See [GOVERNANCE.md](GOVERNANCE.md), "Promotion", and [RUNBOOK.md](RUNBOOK.md), "Infrastructure changes are applied by CI".
+
+## 8. Worked example: fuel prices
+
+A job that downloads the weekly U.S. retail gasoline and diesel prices from Kaggle and builds a monthly table. The dataset is public: no Kaggle key is needed.
+
+In the repo each notebook below is an `.ipynb` file. They are shown here as Python with `# cell` between cells. Create one notebook cell per block.
+
+### `jobs/fuel_prices/settings.yml`
+
+```yaml
+description: EIA weekly U.S. retail gasoline and diesel prices from Kaggle
+schedule: "0 0 6 ? * MON"
+landing_volume: true
+```
+
+### `jobs/fuel_prices/01_land.ipynb`
+
+```python
+%pip install kagglehub
+# cell
+dbutils.widgets.text("catalog", "dev_supply_chain")
+catalog = dbutils.widgets.get("catalog")
+# cell
+import os
+import shutil
+
+import kagglehub
+
+target_dir = f"/Volumes/{catalog}/landing/fuel_prices"
+
+# Download to the local cache, then copy each CSV into the volume.
+path = kagglehub.dataset_download("mruanova/us-gasoline-and-diesel-retail-prices-19952021")
+for name in os.listdir(path):
+    if name.endswith(".csv"):
+        shutil.copy(os.path.join(path, name), os.path.join(target_dir, name))
+        print(f"copied {name} to {target_dir}")
+
+display(dbutils.fs.ls(target_dir))
+```
+
+### `jobs/fuel_prices/02_bronze.ipynb`
+
+```python
+dbutils.widgets.text("catalog", "dev_supply_chain")
+catalog = dbutils.widgets.get("catalog")
+# cell
+bronze = f"{catalog}.bronze.fuel_prices_weekly"
+target_dir = f"/Volumes/{catalog}/landing/fuel_prices"
+PRICE_COLUMNS = ["A1", "A2", "A3", "R1", "R2", "R3", "M1", "M2", "M3", "P1", "P2", "P3", "D1"]
+
+spark.sql(f"""
+CREATE TABLE IF NOT EXISTS {bronze} (
+  Date STRING COMMENT 'Week start as MM/dd/yyyy, as published',
+  A1 STRING, A2 STRING, A3 STRING, R1 STRING, R2 STRING, R3 STRING,
+  M1 STRING, M2 STRING, M3 STRING, P1 STRING, P2 STRING, P3 STRING, D1 STRING,
+  _ingest_ts TIMESTAMP COMMENT 'When the row was loaded',
+  _ingest_date DATE COMMENT 'Load date: the partition column',
+  _source_file STRING COMMENT 'The landing file the row came from'
+)
+PARTITIONED BY (_ingest_date)
+COMMENT 'EIA weekly U.S. retail fuel prices, as landed'
+""")
+# cell
+from pyspark.sql import functions as F
+
+csv_schema = "Date STRING, " + ", ".join(f"{c} STRING" for c in PRICE_COLUMNS)
+
+landed = (
+    spark.read.option("header", True)
+    .schema(csv_schema)
+    .csv(target_dir)
+    .withColumn("_ingest_ts", F.current_timestamp())
+    .withColumn("_ingest_date", F.current_date())
+    .withColumn("_source_file", F.col("_metadata.file_path"))
+)
+
+# Files already in bronze are not loaded again.
+loaded = spark.table(bronze).select("_source_file").distinct()
+new_rows = landed.join(loaded, "_source_file", "left_anti")
+count = new_rows.count()  # before the write, which makes the anti-join empty
+
+(
+    new_rows.select(spark.table(bronze).columns)
+    .write.mode("append")
+    .partitionBy("_ingest_date")
+    .saveAsTable(bronze)
+)
+print(f"loaded {count:,} new rows into {bronze}")
+```
+
+### `jobs/fuel_prices/03_silver.ipynb`
+
+```python
+dbutils.widgets.text("catalog", "dev_supply_chain")
+catalog = dbutils.widgets.get("catalog")
+# cell
+bronze = f"{catalog}.bronze.fuel_prices_weekly"
+silver = f"{catalog}.silver.fuel_prices_weekly"
+
+spark.sql(f"""
+CREATE TABLE IF NOT EXISTS {silver} (
+  week_start_date DATE NOT NULL COMMENT 'Monday the EIA week starts on',
+  gasoline_all_usd_per_gallon DECIMAL(6, 3) COMMENT 'All grades (EIA A1), USD per gallon',
+  gasoline_regular_usd_per_gallon DECIMAL(6, 3) COMMENT 'Regular (EIA R1), USD per gallon',
+  diesel_usd_per_gallon DECIMAL(6, 3) COMMENT 'On-highway diesel (EIA D1), USD per gallon',
+  _updated_ts TIMESTAMP COMMENT 'When this row was last inserted or changed'
+) COMMENT 'EIA weekly U.S. retail fuel prices, one row per week'
+""")
+# cell
+from delta.tables import DeltaTable
+from pyspark.sql import Window
+from pyspark.sql import functions as F
+
+PRICE = "decimal(6,3)"
+
+# The latest load of each week wins; text becomes typed values.
+latest_first = Window.partitionBy("Date").orderBy(F.col("_ingest_ts").desc())
+weekly = (
+    spark.table(bronze)
+    .withColumn("_rank", F.row_number().over(latest_first))
+    .filter("_rank = 1")
+    .select(
+        F.to_date("Date", "MM/dd/yyyy").alias("week_start_date"),
+        F.col("A1").cast(PRICE).alias("gasoline_all_usd_per_gallon"),
+        F.col("R1").cast(PRICE).alias("gasoline_regular_usd_per_gallon"),
+        F.col("D1").cast(PRICE).alias("diesel_usd_per_gallon"),
+    )
+    .filter(F.col("week_start_date").isNotNull())
+    .withColumn("_updated_ts", F.current_timestamp())
+)
+# cell
+VALUES = ["gasoline_all_usd_per_gallon", "gasoline_regular_usd_per_gallon", "diesel_usd_per_gallon"]
+changed = " OR ".join(f"t.{c} IS DISTINCT FROM s.{c}" for c in VALUES)
+
+(
+    DeltaTable.forName(spark, silver).alias("t")
+    .merge(weekly.alias("s"), "t.week_start_date = s.week_start_date")
+    .whenMatchedUpdate(
+        condition=changed,
+        set={**{c: f"s.{c}" for c in VALUES}, "_updated_ts": "s._updated_ts"},
+    )
+    .whenNotMatchedInsertAll()
+    .execute()
+)
+display(spark.sql(f"SELECT count(*) AS weeks, min(week_start_date), max(week_start_date) FROM {silver}"))
+```
+
+### `jobs/fuel_prices/04_gold.sql`
+
+This step is SQL, to show the other kind of step. It does the same job as the monthly aggregate of the notebook it came from.
+
+```sql
+USE IDENTIFIER(:catalog || '.gold');
+
+CREATE TABLE IF NOT EXISTS fuel_prices_monthly (
+  month_start_date DATE NOT NULL COMMENT 'First day of the month',
+  gasoline_regular_avg_usd DECIMAL(6, 3) COMMENT 'Average regular gasoline price over the month''s weeks',
+  diesel_avg_usd DECIMAL(6, 3) COMMENT 'Average diesel price over the month''s weeks',
+  weeks INT COMMENT 'EIA weeks that start in the month',
+  gasoline_regular_mom_pct DOUBLE COMMENT 'Change of the regular gasoline average against the previous month, in percent',
+  _updated_ts TIMESTAMP COMMENT 'When this row was last inserted or changed'
+) COMMENT 'EIA U.S. retail fuel prices, one row per month';
+
+MERGE INTO fuel_prices_monthly AS t
+USING (
+  SELECT
+    month_start_date,
+    gasoline_regular_avg_usd,
+    diesel_avg_usd,
+    weeks,
+    CAST(round((gasoline_regular_avg_usd / lag(gasoline_regular_avg_usd) OVER (ORDER BY month_start_date) - 1) * 100, 2) AS DOUBLE) AS gasoline_regular_mom_pct,
+    current_timestamp() AS _updated_ts
+  FROM (
+    SELECT
+      trunc(week_start_date, 'month') AS month_start_date,
+      CAST(avg(gasoline_regular_usd_per_gallon) AS DECIMAL(6, 3)) AS gasoline_regular_avg_usd,
+      CAST(avg(diesel_usd_per_gallon) AS DECIMAL(6, 3)) AS diesel_avg_usd,
+      CAST(count(*) AS INT) AS weeks
+    FROM IDENTIFIER(:catalog || '.silver.fuel_prices_weekly')
+    GROUP BY 1
+  )
+) AS s
+ON t.month_start_date = s.month_start_date
+WHEN MATCHED AND (
+  t.gasoline_regular_avg_usd IS DISTINCT FROM s.gasoline_regular_avg_usd
+  OR t.diesel_avg_usd IS DISTINCT FROM s.diesel_avg_usd
+  OR t.weeks IS DISTINCT FROM s.weeks
+  OR t.gasoline_regular_mom_pct IS DISTINCT FROM s.gasoline_regular_mom_pct
+) THEN UPDATE SET
+  t.gasoline_regular_avg_usd = s.gasoline_regular_avg_usd,
+  t.diesel_avg_usd = s.diesel_avg_usd,
+  t.weeks = s.weeks,
+  t.gasoline_regular_mom_pct = s.gasoline_regular_mom_pct,
+  t._updated_ts = s._updated_ts
+WHEN NOT MATCHED THEN INSERT *;
+```
+
+### The steps
+
+1. **Build it.** In your Git folder, on a new branch, create `jobs/fuel_prices/` with the five files above.
+2. **Dev volume.** Run `CREATE VOLUME IF NOT EXISTS dev_supply_chain.landing.fuel_prices` once in a scratch cell.
+3. **Run it in dev.** Run the four steps one at a time and check each table. Then open `jobs/_generate` and click **Run all**.
+4. **Commit & Push.** Use the Git dialog. The commit holds your five files and the generated files under `resources/jobs/`.
+5. **Deploy and run in dev.** **Deployments**, target **dev**, **Deploy**. Run `[dev <your user>] fuel_prices` from **Jobs**. It must end `SUCCESS`.
+6. **Pull request.** Open it on GitHub. Wait for CI and the review.
+7. **Merge.** CI creates the volume `landing.fuel_prices` in staging, deploys, and runs the pipeline including `fuel_prices`. It must end `SUCCESS`.
+8. **Tag and approve.** The release tag goes on the commit, and Vitor approves the prod deploy. From then on the job runs every Monday at 06:00 UTC in prod, and `gold.fuel_prices_monthly` fills.
+
+## 9. Existing jobs, until converted
+
+`sources/`, `conformed/` and `datamarts/` still use the old style: a Python package, a `job.yml` and an orchestrator. Each moves into `jobs/` one at a time, and v1.0.0 removes the old structure. Do not add new work there. To change one of them today, read its own `AGENTS.md` and `docs/MODULE_TEMPLATE.md`.

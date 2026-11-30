@@ -75,7 +75,7 @@ The full model, and how each rule is enforced, is in [docs/GOVERNANCE.md](docs/G
 | Terraform across environments | [infra/aws/bootstrap](infra/aws/bootstrap), [infra/aws/main](infra/aws/main), [infra/databricks/platform](infra/databricks/platform), and [infra/databricks/project](infra/databricks/project), whose schemas, volumes and grants are derived from the source and mart folders |
 | Unity Catalog and access control | [infra/databricks/platform](infra/databricks/platform) (catalogs, groups, service principals, secret scopes), [infra/databricks/project](infra/databricks/project) (schema grants) |
 | Data quality and monitoring | [lakehouse/quality](lakehouse/quality), [lakehouse/runtime](lakehouse/runtime), the `ops` schema, and the `dq_checks` task in [datamarts/stockout_risk/](datamarts/stockout_risk/) |
-| Adding a source in the workspace UI | [docs/ADDING_A_SOURCE.md](docs/ADDING_A_SOURCE.md) |
+| Adding or changing a job in the workspace UI | [docs/ADDING_A_JOB.md](docs/ADDING_A_JOB.md) |
 | Data modeling | [conformed/](conformed/) (shared dimensions), [datamarts/stockout_risk/](datamarts/stockout_risk/) (star schema, `vw_*` views, the consumer contract in [contract.json](datamarts/stockout_risk/contract.json)) |
 | Where it's going | The approved design for simpler jobs, where engineers write only PySpark and SQL: [spec](docs/superpowers/specs/2026-11-30-simple-jobs-design.md) and [plan](docs/superpowers/plans/2026-11-30-simple-jobs.md) |
 
@@ -144,6 +144,7 @@ M5 has no inventory data, so inventory is simulated. The pipeline replays histor
 | Folder | What it holds |
 |---|---|
 | `lakehouse/` | The shared platform: the bronze, silver and quality engines, `config`, `runtime` and the `tasks` command line the jobs call |
+| `jobs/<name>/` | One job: numbered notebook and SQL steps and a `settings.yml`; the job files in `resources/jobs/` are generated from it (`make jobs`, or Run all in `jobs/_generate`). See [docs/ADDING_A_JOB.md](docs/ADDING_A_JOB.md) |
 | `sources/<system>/` | One source system, from landing to silver: code, `sql/` comments and tags, its job `job.yml`, tests (`m5`, `open_meteo`) |
 | `conformed/` | The dimensions every datamart shares (`dim_date`, `dim_store`, `dim_item`), as SQL, with the job `conformed_dimensions` |
 | `datamarts/<mart>/` | One datamart: its Python, `sql/` facts and views, notebooks, job `mart_stockout_risk`, tests (`stockout_risk`) |
@@ -463,7 +464,7 @@ Defined in `.env` (copied from `.env.example`, never committed).
 - `docs/LIMITATIONS_LOG.md`: Databricks Free Edition limits found and their workarounds
 - `docs/RUNBOOK.md`: run, replay, debug, triage, rotate secrets, tear down
 - `docs/GOVERNANCE.md`: who can change what in each environment, how it is enforced and how to check it
-- `docs/ADDING_A_SOURCE.md`: how to add a source system or a datamart, step by step, in the Databricks workspace UI (a laptop is optional)
+- `docs/ADDING_A_JOB.md`: how to add or change a job (numbered notebooks and SQL plus `settings.yml`), with the fuel-prices example, in the Databricks workspace UI (a laptop is optional)
 
 ## Cost and teardown
 

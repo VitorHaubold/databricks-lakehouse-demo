@@ -61,7 +61,7 @@ Source API keys live in one Databricks secret scope per environment, defined in 
 | `supply_chain_staging` | `sp_stockout_radar_staging` | Workspace admins |
 | `supply_chain_prod` | `sp_stockout_radar_prod` | Workspace admins |
 
-Terraform creates the scopes and who may use them, never a value, so no key reaches Terraform state or a laptop's `.env`. The owner of a source puts its key in from a scratch notebook with the Databricks SDK (`dbutils.secrets` can only read, and the UI can't add values): the engineer in dev, a workspace admin in staging and prod, so engineers never hold production credentials ([ADDING_A_SOURCE.md](ADDING_A_SOURCE.md), step 2). A job reads a key at run time with `dbutils.secrets.get`; Databricks redacts the literal value in notebook and job output (not a transformed one), and the CLI and API return values unredacted to whoever may read the scope. Never put a key in code, a committed notebook, a job parameter or a log line.
+Terraform creates the scopes and who may use them, never a value, so no key reaches Terraform state or a laptop's `.env`. The owner of a source puts its key in from a scratch notebook with the Databricks SDK (`dbutils.secrets` can only read, and the UI can't add values): the engineer in dev, a workspace admin in staging and prod, so engineers never hold production credentials ([RUNBOOK.md](RUNBOOK.md), "Set or rotate a source API key"). A job reads a key at run time with `dbutils.secrets.get`; Databricks redacts the literal value in notebook and job output (not a transformed one), and the CLI and API return values unredacted to whoever may read the scope. Never put a key in code, a committed notebook, a job parameter or a log line.
 
 ## Jobs and the code they run
 
