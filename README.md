@@ -13,16 +13,20 @@ This is a live project: every merge to `main` deploys and runs staging, and a `v
 
 ## Architecture
 
+What runs today, in each of the three environments:
+
 ```mermaid
 flowchart LR
   subgraph SRC[Sources]
     K[M5 on Kaggle<br/>task ingest_m5]
     OM[Open-Meteo API<br/>task ingest_weather]
   end
+  KEY[(secret scope<br/>supply_chain_env)] -. Kaggle token .-> K
   subgraph CAT["Unity Catalog · dev_ / staging_ / prod_supply_chain"]
     L[landing<br/>one volume per source]
     B[bronze<br/>Auto Loader, append-only]
     S[silver<br/>dedupe + MERGE + rules]
+    SIM[silver sim_* tables<br/>simulated inventory, labeled]
     C[conformed<br/>dim_date, dim_store, dim_item]
     M[stockout_risk mart<br/>facts + vw_* views]
     O[ops<br/>runs, quality, quarantine,<br/>reconciliation, drift + contract checks]
@@ -31,9 +35,11 @@ flowchart LR
   K --> L
   OM --> L
   L --> B --> S --> C --> M
-  S --> M
+  S --> SIM --> M
   S -. rule failures .-> O
   M -- vw_* views --> APP
+  O -- quality page --> APP
+  TF[Terraform<br/>catalogs, schemas, volumes, grants,<br/>service principals, secret scopes] -.-> CAT
   subgraph CICD[GitHub Actions]
     PR[PR: checks] --> STG[merge: deploy + full run in staging,<br/>green only on SUCCESS] --> PRD[v* tag on that commit:<br/>deploy prod]
   end
@@ -89,8 +95,30 @@ Measured in this repo; details in the [first-run section](#6-first-run-in-dev) a
 
 ## Roadmap
 
-In order:
-1. **Simpler jobs.** Engineers write only PySpark notebooks and SQL in `jobs/<name>/`, plus a short `settings.yml`. The platform generates the job and creates its storage, and CI applies the Terraform ([design](docs/superpowers/specs/2026-11-30-simple-jobs-design.md)). Fuel prices is the first new-style job; the existing jobs move over one at a time.
+### Next: simpler jobs (approved design, not built yet)
+
+Today a new source means a Python package, its own job file and an admin applying Terraform. The approved design ([spec](docs/superpowers/specs/2026-11-30-simple-jobs-design.md), [plan](docs/superpowers/plans/2026-11-30-simple-jobs.md)) cuts that down to what a data engineer actually writes:
+
+```mermaid
+flowchart LR
+  subgraph ENG["jobs/name/ · what the engineer writes"]
+    N1[01_ingest.ipynb] --> N2[02_bronze.ipynb] --> N3[03_silver.sql] --> N4[04_gold.ipynb]
+    ST[settings.yml<br/>description + schedule or run_after]
+  end
+  ENG --> GEN[jobs/_generate notebook<br/>Run all: writes the job file]
+  GEN --> CI[merge: CI applies Terraform,<br/>deploys and runs staging]
+  CI --> TAG[v* tag: prod]
+  TAG --> RUN[runs on its schedule,<br/>or when its upstream tables update]
+```
+
+- **What the engineer writes:** only notebooks and SQL, plus a 2 to 4 line `settings.yml`.
+- **Tables:** each job creates its own (`CREATE TABLE IF NOT EXISTS`), and adds new columns through Delta schema evolution on that one write.
+- **Scheduling:** each job has its own schedule, or runs when the tables it reads are updated.
+- **Infrastructure:** CI applies the Terraform after merge. No person can act as the staging or prod service principal.
+- **Ownership:** three rules keep it safe. Each table has one owning job, each source is ingested by one job, and jobs that share a table don't collide.
+
+Then, in order:
+1. **Fuel prices** becomes the first new-style job, and the existing jobs move over one at a time.
 2. **Governance:** a second datamart on the same conformed dimensions, and one additive schema change taken through all three environments.
 3. **ETL performance and quality work.**
 4. **An agent layer on top of gold:** an MCP server over the `vw_*` views.
@@ -312,7 +340,7 @@ What the runs measured in this repo (dev from a laptop with `make run`; staging 
 | Task runs and rule results under the orchestrator's run id | 9 task runs, 15 rule results | 9 task runs, 15 rule results |
 | Bronze to silver reconciliation (backfill sales rows) | 1,053,000 = 1,053,000 rows and 7,619,424 = 7,619,424 units | 1,053,000 = 1,053,000 rows and 7,619,424 = 7,619,424 units, 0 quarantined |
 | Series per as-of date in `fact_stockout_risk` (10 stores x 150 items) | 1,500 | 1,500 |
-| `make check` | about 3 seconds, 84 tests | n/a |
+| `make check` | a few seconds, 124 tests | n/a |
 
 In dev, compared with the old `stockout_radar_<layer>` schemas (since dropped), the new ones hold the same row count in every bronze, silver, dimension and daily fact table, and the risk view has the same 1,500 rows with the same `risk_level` and `top_reason` (floating-point noise of at most 1.1e-13 units in `forecast_units_7d`). Tables that keep history (ops tables, per-as-of-day snapshots, bronze weather files) have fewer rows because the new schemas hold one run.
 
