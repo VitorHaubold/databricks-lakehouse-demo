@@ -49,12 +49,15 @@ Move code into `sources/`, `conformed/` and `datamarts/stockout_risk/` without c
 **Tests (local Spark):** an added, removed or retyped column fails the check with a message naming the table and column; a matching schema passes.
 **Acceptance:** a staging run fails when the environment's schema differs from the code, or when a PR breaks a view the app reads.
 
-### Task 10.4: The walkthrough: FRED as the `logistics_cost` datamart, following the guide literally
-Separate PRs, each through CI, staging and a tag:
-1. **Infra PR:** landing volume for FRED; scope from 10.2 if not there yet; the mart's schema. Vitor applies.
-2. **Pipeline PR:** `sources/fred/` (client with windows, retries, watermark; key from `supply_chain_<env>`; bronze `fred_observations`; silver `fuel_price_weekly` with rules: date not null, price positive, one row per week); `datamarts/logistics_cost/` gold `fact_fuel_price_weekly` joining the conformed `dim_date`; comments, tags, job tasks, tests. Stockout risk is not changed.
-3. **Schema change PR:** one additive column on the new table, through Delta schema evolution, released to prod; the drift check proves every environment matches.
-4. **Release:** a tag per PR; prod run `SUCCESS`; the app's quality page shows the new rules.
+### Task 10.4: The walkthrough: the Kaggle download moves into Databricks, done by Vitor in the workspace UI
+Changed on 2026-11-30 ([DECISIONS #69](../../DECISIONS.md)): a FRED key needs an application, so the walkthrough onboards the Kaggle key the repo already uses. Vitor follows `docs/ADDING_A_SOURCE.md` himself, in the workspace UI; agents only answer questions and watch runs read-only.
+1. **Key:** put `kaggle_api_token` into `supply_chain_dev` from a scratch notebook (step 1 of the guide); as admin, the same for staging and prod before the pipeline PR merges.
+2. **Explore (step 0):** in a dev notebook, download the M5 competition files with the token from the scope into the landing volume.
+3. **Pipeline PR:** an `ingest_m5` task in `sources/m5/` that downloads the competition files into `landing.m5` and writes the subset files the bronze streams already read (what `scripts/prepare_m5.py` does on a laptop today), with tests; then `make data`, `make upload` and `KAGGLE_API_TOKEN` leave the laptop path (`.env.example`, README).
+4. **Schema change PR:** one additive column on an existing table through Delta schema evolution, released to prod; the drift check proves every environment matches.
+5. **Release:** a tag per PR; prod run `SUCCESS`.
+
+The FRED source and the `logistics_cost` datamart (the original 10.4) wait until the FRED key arrives.
 
 Keep a **walkthrough log** in each PR description: every place the guide was unclear, wrong or missing a step, and the fix.
 
@@ -72,8 +75,8 @@ Keep a **walkthrough log** in each PR description: every place the guide was unc
 
 ## M10 acceptance
 
-- Two datamarts share conformed dimensions; FRED flows source → bronze → silver → `logistics_cost` gold in dev, staging and prod, released by tags, every prod run `SUCCESS`.
-- The API key exists only in the `supply_chain_<env>` scopes and `.env`: nowhere in git, Terraform state, job parameters or logs.
+- The M5 files reach the landing volume from a Databricks task that reads the Kaggle key from `supply_chain_<env>`, in dev, staging and prod, released by tags, every prod run `SUCCESS`; a second datamart (FRED, `logistics_cost`) follows when its key arrives.
+- The API key exists only in the `supply_chain_<env>` scopes: nowhere in git, `.env`, Terraform state, job parameters or logs.
 - One additive schema change reached all three environments through schema evolution, and the drift check shows each environment matches the code.
 - A deliberately broken consumer view fails the check (shown once in dev).
 - `docs/ADDING_A_SOURCE.md` has no M10 markers and matches what was done.
