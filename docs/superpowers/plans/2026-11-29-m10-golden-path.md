@@ -51,7 +51,7 @@ Move code into `sources/`, `conformed/` and `datamarts/stockout_risk/` without c
 
 ### Task 10.4: The walkthrough: the Kaggle download moves into Databricks, done by Vitor in the workspace UI
 Changed on 2026-11-30 ([DECISIONS #69](../../DECISIONS.md)): a FRED key needs an application, so the walkthrough onboards the Kaggle key the repo already uses. Vitor follows `docs/ADDING_A_SOURCE.md` himself, in the workspace UI; agents only answer questions and watch runs read-only.
-1. **Key:** put `kaggle_api_token` into `supply_chain_dev` from a scratch notebook (step 1 of the guide); as admin, the same for staging and prod before the pipeline PR merges.
+1. **Key:** put `kaggle_api_token` into `supply_chain_dev` from a scratch notebook (step 2 of the guide); as admin, the same for staging and prod before the pipeline PR merges.
 2. **Explore (step 0):** in a dev notebook, download the M5 competition files with the token from the scope into the landing volume.
 3. **Pipeline PR:** an `ingest_m5` task in `sources/m5/` that downloads the competition files into `landing.m5` and writes the subset files the bronze streams already read (what `scripts/prepare_m5.py` does on a laptop today), with tests; then `make data`, `make upload` and `KAGGLE_API_TOKEN` leave the laptop path (`.env.example`, README).
 4. **Schema change PR:** one additive column on an existing table through Delta schema evolution, released to prod; the drift check proves every environment matches.
@@ -61,15 +61,16 @@ The FRED source and the `logistics_cost` datamart (the original 10.4) wait until
 
 Keep a **walkthrough log** in each PR description: every place the guide was unclear, wrong or missing a step, and the fix.
 
-### Task 10.5: Finish the guide
+### Task 10.5: Finish the guide (done 2026-11-30)
 **Files:** `docs/ADDING_A_SOURCE.md` (no M10 markers; walkthrough log folded in), README documentation list, GOVERNANCE.md.
+**Done:** the guide is rewritten UI-first (Git folder and branch, key, your folder, shared files, dev run, storage applied by the platform admin, PR) after sources and marts became discovered and the orchestrator and project infra derived from the folders (DECISIONS #71 and #72). The 13 walkthrough findings are folded into the steps; the status banner and the M10 markers are gone.
 **Acceptance:** a cold reader can follow the guide without asking anything.
 
 ## C. Vitor's steps
 
 | When | Step |
 |---|---|
-| Before the 10.4 pipeline PR | Create a free FRED API key and put it into `supply_chain_dev` from a scratch notebook (ADDING_A_SOURCE.md step 1); as admin, the same for staging and prod (DECISIONS #68) |
+| Before the 10.4 pipeline PR | Create a free FRED API key and put it into `supply_chain_dev` from a scratch notebook (ADDING_A_SOURCE.md step 2); as admin, the same for staging and prod (DECISIONS #68) |
 | After 10.0, 10.2 and the 10.4 infra PR | Terraform applies for the three environments |
 | Each release | Tag the validated commit (unless delegated, see the permissions note in the handoff) |
 
