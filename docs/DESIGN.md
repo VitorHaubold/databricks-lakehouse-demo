@@ -53,7 +53,7 @@ The project demonstrates:
 ### AWS
 
 - Allowed: S3 (Terraform state only, SSE-S3), IAM, AWS Budgets, SNS email. Nothing billed by the hour (no NAT, ALB, EC2, ECS, RDS, API Gateway).
-- Every resource is named `stockout-radar-*` and tagged `Project=stockout-radar`, `ManagedBy=terraform`, `Repo=<owner>/stockout-radar` through provider `default_tags`.
+- Every resource is named `stockout-radar-*` and tagged `Project=stockout-radar`, `ManagedBy=terraform`, `Repo=<owner>/databricks-lakehouse-demo` through provider `default_tags`.
 - The account may host other projects: never touch anything outside the prefix. Reuse an existing GitHub OIDC provider through a data source (`create_github_oidc_provider = false`).
 
 ### Secrets

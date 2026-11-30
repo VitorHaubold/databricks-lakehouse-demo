@@ -61,7 +61,7 @@ Grants go to groups and service principals, never to individual users. The servi
 ## AWS
 
 - Resources: `stockout-radar-<thing>`, for example `stockout-radar-tfstate-<account_id>`, `stockout-radar-github-actions`.
-- Tags on everything: `Project=stockout-radar`, `ManagedBy=terraform`, `Repo=<owner>/stockout-radar`.
+- Tags on everything: `Project=stockout-radar`, `ManagedBy=terraform`, `Repo=<owner>/databricks-lakehouse-demo`.
 
 ## Terraform state keys
 
