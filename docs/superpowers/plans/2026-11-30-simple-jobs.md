@@ -247,7 +247,7 @@ Run each probe in dev and record the outcome:
   - `AGENTS.md`: layout (`jobs/`, `resources/jobs/`), the commands (`make jobs`);
   - `README.md`: the docs list and the layout table;
   - `docs/DECISIONS.md`: row 75 (simple jobs, linking the spec) and row 76 (CI applies the project stack; plans only on `main`);
-  - `prep/HANDS-ON-fuel-prices.md` (local): Vitor's flow in the new style. His notebook becomes steps `01_` to `04_`, plus a `settings.yml` with `landing_volume: true` and `schedule`. Then: Run all on `_generate`, Commit & Push, PR, merge, the staging run, the tag.
+  - the worked example in `docs/ADDING_A_JOB.md`: Vitor's flow in the new style. His notebook becomes steps `01_` to `04_`, plus a `settings.yml` with `landing_volume: true` and `schedule`. Then: Run all on `_generate`, Commit & Push, PR, merge, the staging run, the tag.
 - Test: `make check`, which covers links through the CODEOWNERS and test suites.
 
 - [ ] **Step 1: Write the docs.** Every path and command they name must exist; check each with `ls` or `grep`.
@@ -256,7 +256,7 @@ Run each probe in dev and record the outcome:
 
 ### Acceptance (Vitor, after Tasks 1–6 are merged and released)
 
-Vitor builds `jobs/fuel_prices/` in the workspace UI, following `prep/HANDS-ON-fuel-prices.md`:
+Vitor builds `jobs/fuel_prices/` in the workspace UI, following the worked example in `docs/ADDING_A_JOB.md`:
 1. a dev run, `SUCCESS`;
 2. PR, then merge;
 3. the staging deploy applies the `landing.fuel_prices` volume by itself, and the staging run is `SUCCESS`;

@@ -128,7 +128,7 @@ A pull request requests a review from the owners of every file it touches, never
 | Date | Finding | Evidence | Fix |
 |---|---|---|---|
 | 2026-11-29 | Any workspace user could change what the prod job runs. | Staging and prod deployed to `/Workspace/Shared/.bundle/…`. `databricks permissions get directories` showed `users: CAN_MANAGE (inherited)` on the prod folder and on each SQL file; the prod job's SQL tasks read those files (`source: WORKSPACE`). Inherited folder permissions can't be narrowed, so the bundle's `CAN_VIEW` for engineers couldn't help. | Deploy into the `run_as` service principal's folder ([DECISIONS #57](DECISIONS.md)). |
-| 2026-11-29 | The staging gate promoted a run in which a task had failed. | Staging run 192679143852157 ended `SUCCESS_WITH_FAILURES` (`gold_comments` failed); `bundle run` exited 0 and the workflow was green. | The deploy step requires the run's `result_state` to be `SUCCESS`. |
+| 2026-11-29 | The staging gate promoted a run in which a task had failed. | A staging run ended `SUCCESS_WITH_FAILURES` (`gold_comments` failed); `bundle run` exited 0 and the workflow was green. | The deploy step requires the run's `result_state` to be `SUCCESS`. |
 
 ## Known limits
 

@@ -2,39 +2,98 @@
 
 [![CI](https://github.com/VitorHaubold/databricks-lakehouse-demo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/VitorHaubold/databricks-lakehouse-demo/actions/workflows/ci.yml?query=branch%3Amain)
 
-Which stores risk running out of an item next week, and why?
+**Which stores risk running out of which items next week, and why?** Stockout Radar answers that with a governed Databricks lakehouse:
+- **Unity Catalog:** one catalog per environment (dev, staging, prod), schema-level grants, groups and service principals.
+- **Modeling:** a medallion lakehouse feeding a Kimball bus (conformed dimensions shared by datamarts).
+- **Everything as code:** Terraform for Databricks and AWS, Databricks Asset Bundles for the jobs, GitHub Actions for CI/CD.
+- **Data:** real Walmart M5 sales (from Kaggle) and real Open-Meteo weather, ingested by job tasks. Inventory is simulated and labeled as such.
+- **Consumer:** a local Next.js app reads the gold views through a read-only service principal.
 
-Stockout Radar answers that question with a Databricks lakehouse built entirely as code. Real Walmart M5 sales and real historical weather flow from an API and legacy files through bronze, silver and gold Delta tables into a Kimball star schema. A local Next.js app reads the gold layer through a service principal, shows data quality checks and pipeline status, and can trigger the pipeline.
+This is a live project: every merge to `main` deploys and runs staging, and a `v*` tag on a commit that passed staging deploys prod.
 
-- **Databricks:** Unity Catalog, Lakeflow Jobs (PySpark and SQL tasks), Auto Loader, Delta MERGE, SQL warehouse, service principals with OAuth M2M, Asset Bundles
-- **Infrastructure as code:** Terraform for Databricks and AWS, with remote state in S3
-- **CI/CD:** GitHub Actions with OIDC, deploys to dev, staging and prod
-- **App:** Next.js reading Databricks through the official SQL driver and REST APIs
+## Architecture
 
 ```mermaid
 flowchart LR
-  subgraph Sources
-    A[Open-Meteo API<br/>real weather]
-    B[M5 legacy extract<br/>wide CSV]
-    C[M5 weekly feed<br/>long CSV]
+  subgraph SRC[Sources]
+    K[M5 on Kaggle<br/>task ingest_m5]
+    OM[Open-Meteo API<br/>task ingest_weather]
   end
-  subgraph Databricks["Databricks · prod_supply_chain"]
+  subgraph CAT["Unity Catalog · dev_ / staging_ / prod_supply_chain"]
     L[landing<br/>one volume per source]
-    BR[bronze<br/>Auto Loader]
-    SI[silver<br/>MERGE + quality]
-    CO[conformed<br/>shared dimensions]
-    GO[stockout_risk<br/>datamart: facts + views]
-    WH[(SQL warehouse)]
+    B[bronze<br/>Auto Loader, append-only]
+    S[silver<br/>dedupe + MERGE + rules]
+    C[conformed<br/>dim_date, dim_store, dim_item]
+    M[stockout_risk mart<br/>facts + vw_* views]
+    O[ops<br/>runs, quality, quarantine,<br/>reconciliation, drift + contract checks]
   end
-  APP[Next.js app<br/>localhost:3000]
-  A -- job task --> L
-  B -- job task --> L
-  C -- make replay --> L
-  L --> BR --> SI --> CO --> GO --> WH
-  SI --> GO
-  WH -- service principal<br/>OAuth M2M --> APP
-  APP -- Jobs API run-now --> Databricks
+  APP[Next.js app<br/>app service principal, read-only]
+  K --> L
+  OM --> L
+  L --> B --> S --> C --> M
+  S --> M
+  S -. rule failures .-> O
+  M -- vw_* views --> APP
+  subgraph CICD[GitHub Actions]
+    PR[PR: checks] --> STG[merge: deploy + full run in staging,<br/>green only on SUCCESS] --> PRD[v* tag on that commit:<br/>deploy prod]
+  end
 ```
+
+One orchestrator job runs one job per source and per mart, in order: `source_m5`, `source_open_meteo`, `conformed_dimensions`, `mart_stockout_risk`. It ends with `dq_checks`, which runs even when an earlier job failed:
+- quality rules;
+- reconciliation against the source;
+- a schema drift check: every table in the environment matches the `CREATE` in code;
+- a consumer contract check: the columns the app reads still exist with their types.
+
+## Governance at a glance
+
+| Area | How it works here |
+|---|---|
+| Environments | Three catalogs, `dev_supply_chain`, `staging_supply_chain` and `prod_supply_chain`, each with the same schemas (`landing`, `bronze`, `silver`, `conformed`, `stockout_risk`, `ops`) |
+| Identities | `sp_stockout_radar_staging` and `sp_stockout_radar_prod` run the jobs. `sp_stockout_radar_app` only reads prod. The groups `supply_chain_engineers` and `supply_chain_analysts` |
+| Access | Engineers: all privileges on dev, read on staging and prod. Each environment's service principal: what the pipeline needs, per schema. Analysts: read on prod's conformed dimensions and marts. The app: read on `stockout_risk` and `ops` only ([infra/databricks/platform](infra/databricks/platform), [infra/databricks/project](infra/databricks/project)) |
+| Secrets | One scope per environment (`supply_chain_dev`, `supply_chain_staging`, `supply_chain_prod`). Engineers write dev. Each service principal reads its own environment's scope. Only admins write staging and prod. Source API keys never touch a laptop `.env` |
+| Promotion | A PR runs the checks. A merge deploys staging and runs the whole pipeline there, green only on `SUCCESS`. A `v*` tag on a commit that passed staging deploys prod. Nobody edits staging or prod by hand |
+| Guardrails | A Terraform plan guard ([scripts/plan_guard.py](scripts/plan_guard.py)) refuses deletes, replacements and off-pattern names. CODEOWNERS is enforced by a test. Also: schema drift and consumer contract checks, reconciliation, quarantine, gitleaks in pre-commit and CI |
+| AI agents | Rules for humans and agents live in [AGENTS.md](AGENTS.md) and [.claude/settings.json](.claude/settings.json). The repo's permission rules deny agents Terraform applies, secret creation, `git push`, and deploying staging or prod |
+
+The full model, and how each rule is enforced, is in [docs/GOVERNANCE.md](docs/GOVERNANCE.md).
+
+## Where to look
+
+| Topic | Paths |
+|---|---|
+| Legacy wide CSV → Delta medallion, with reconciliation | [sources/m5/](sources/m5/) (bronze sources, silver transforms, [reconcile.py](sources/m5/reconcile.py)), the engines in [lakehouse/bronze](lakehouse/bronze) and [lakehouse/silver](lakehouse/silver). The schema restructure: new schemas built side by side, row counts compared, then the old ones dropped (DECISIONS #60, #65 in [docs/DECISIONS.md](docs/DECISIONS.md)) |
+| Job design and its cost | The measured job-split trade-off, DECISIONS #62 in [docs/DECISIONS.md](docs/DECISIONS.md); the Free Edition limits in [docs/LIMITATIONS_LOG.md](docs/LIMITATIONS_LOG.md) |
+| CI/CD across dev, staging and prod | [.github/workflows/](.github/workflows/) (`ci.yml`, `deploy.yml`, `release.yml`), [docs/GOVERNANCE.md](docs/GOVERNANCE.md), [scripts/plan_guard.py](scripts/plan_guard.py) |
+| Terraform across environments | [infra/aws/bootstrap](infra/aws/bootstrap), [infra/aws/main](infra/aws/main), [infra/databricks/platform](infra/databricks/platform), and [infra/databricks/project](infra/databricks/project), whose schemas, volumes and grants are derived from the source and mart folders |
+| Unity Catalog and access control | [infra/databricks/platform](infra/databricks/platform) (catalogs, groups, service principals, secret scopes), [infra/databricks/project](infra/databricks/project) (schema grants) |
+| Data quality and monitoring | [lakehouse/quality](lakehouse/quality), [lakehouse/runtime](lakehouse/runtime), the `ops` schema, and the `dq_checks` task in [datamarts/stockout_risk/](datamarts/stockout_risk/) |
+| Adding a source in the workspace UI | [docs/ADDING_A_SOURCE.md](docs/ADDING_A_SOURCE.md) |
+| Data modeling | [conformed/](conformed/) (shared dimensions), [datamarts/stockout_risk/](datamarts/stockout_risk/) (star schema, `vw_*` views, the consumer contract in [contract.json](datamarts/stockout_risk/contract.json)) |
+| Where it's going | The approved design for simpler jobs, where engineers write only PySpark and SQL: [spec](docs/superpowers/specs/2026-11-30-simple-jobs-design.md) and [plan](docs/superpowers/plans/2026-11-30-simple-jobs.md) |
+
+## Measured
+
+Measured in this repo; details in the [first-run section](#6-first-run-in-dev) and in [docs/DECISIONS.md](docs/DECISIONS.md):
+- **Reconciliation:** bronze to silver matched 1,053,000 = 1,053,000 backfill rows and 7,619,424 = 7,619,424 units, in dev and in staging (0 quarantined in staging).
+- **A fresh build** of every schema from the landing files: `SUCCESS` in 610 s in dev and 596 s in staging, against about 350 to 375 s before the pipeline was split into one job per source and mart (the trade-off is in DECISIONS #62).
+- **Risk output:** 1,500 series per as-of date in `fact_stockout_risk` (10 stores × 150 items).
+
+## Constraints and trade-offs
+
+- **Databricks Free Edition:** serverless only, one small SQL warehouse, at most 5 concurrent job tasks, a daily compute quota, no account console. The design and the job split follow these limits ([docs/LIMITATIONS_LOG.md](docs/LIMITATIONS_LOG.md)).
+- **AWS costs cents a month:** an S3 bucket for Terraform state, an IAM role for GitHub OIDC, a budget with SNS email. Nothing is billed by the hour.
+- **Simulated inventory:** M5 has no inventory data, so on-hand stock and purchase orders are simulated, deterministic, and labeled `data_source = 'SIMULATED'` in `sim_*` tables.
+- **M5 data:** used under the Kaggle competition rules (non-commercial). It is downloaded by the pipeline and never stored in this repository.
+
+## Roadmap
+
+In order:
+1. **Simpler jobs.** Engineers write only PySpark notebooks and SQL in `jobs/<name>/`, plus a short `settings.yml`. The platform generates the job and creates its storage, and CI applies the Terraform ([design](docs/superpowers/specs/2026-11-30-simple-jobs-design.md)). Fuel prices is the first new-style job; the existing jobs move over one at a time.
+2. **Governance:** a second datamart on the same conformed dimensions, and one additive schema change taken through all three environments.
+3. **ETL performance and quality work.**
+4. **An agent layer on top of gold:** an MCP server over the `vw_*` views.
 
 ## Real vs simulated
 
@@ -249,13 +308,11 @@ What the runs measured in this repo (dev from a laptop with `make run`; staging 
 
 | Measurement | Dev | Staging |
 |---|---|---|
-| Job run, a fresh build of the new schemas from the landing files (serverless, Free Edition) | `SUCCESS` in 610 s (run 41224010332532); the single job before the split took about 350 to 375 s | `SUCCESS` in 596 s (run 671028694098723); every data table has the same row count as the legacy staging schemas |
+| Job run, a fresh build of the new schemas from the landing files (serverless, Free Edition) | `SUCCESS` in 610 s; the single job before the split took about 350 to 375 s | `SUCCESS` in 596 s; every data table has the same row count as the legacy staging schemas |
 | Task runs and rule results under the orchestrator's run id | 9 task runs, 15 rule results | 9 task runs, 15 rule results |
 | Bronze to silver reconciliation (backfill sales rows) | 1,053,000 = 1,053,000 rows and 7,619,424 = 7,619,424 units | 1,053,000 = 1,053,000 rows and 7,619,424 = 7,619,424 units, 0 quarantined |
 | Series per as-of date in `fact_stockout_risk` (10 stores x 150 items) | 1,500 | 1,500 |
 | `make check` | about 3 seconds, 84 tests | n/a |
-
-<!-- measured: prod job duration -->
 
 In dev, compared with the old `stockout_radar_<layer>` schemas (since dropped), the new ones hold the same row count in every bronze, silver, dimension and daily fact table, and the risk view has the same 1,500 rows with the same `risk_level` and `top_reason` (floating-point noise of at most 1.1e-13 units in `forecast_units_7d`). Tables that keep history (ops tables, per-as-of-day snapshots, bronze weather files) have fewer rows because the new schemas hold one run.
 

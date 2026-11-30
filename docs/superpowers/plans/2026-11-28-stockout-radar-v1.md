@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.12, uv (`uv_build` backend), PySpark + delta-spark (local tests only), pandas, requests; Terraform ≥ 1.10 (aws + databricks providers); Databricks CLI ≥ 1.28 and Asset Bundles; GitHub Actions; Next.js (App Router, TypeScript), `@databricks/sql`, Vitest.
 
-**Spec:** `docs/DESIGN.md` (build spec), `docs/NAMING.md`, `AGENTS.md` (repo rules). Executors read all three. The artifacts listed in `prep/HANDOFF.md` §2 mirror the spec.
+**Spec:** `docs/DESIGN.md` (build spec), `docs/NAMING.md`, `AGENTS.md` (repo rules). Executors read all three.
 
 ## Global Constraints
 
@@ -115,7 +115,6 @@ The README's Linux install line gets `libatomic1` in M9.
 
 **Files:**
 - Modify: `docs/DESIGN.md` (§7 weather window, §8 DAG order, §5 warehouse grants, §9 dq row counts), `docs/DECISIONS.md` (one row per adjustment A1–A10), `README.md` (teardown line), `.env.example` (A7)
-- Artifacts: Claude Doc (Summary §8 and Detailed §6, §8, §12), `prep/artifacts/architecture.html`, `prep/artifacts/application.html`
 
 - [ ] **Step 1:** Apply A1–A10 to the docs above (A10 also adds `ALERT_EMAIL` to the README secrets table).
 - [ ] **Step 2:** Fix artifact drift found while planning. The architecture page "Repository" section still shows `tests/unit/`, `docs/adr/`, `ARCHITECTURE`/`COST_AND_SAFETY` docs, "Conventional Commits", a `report` Make target and "config: settings from env". The Ops table says "dashboard's health tile". The Detailed tab mentions a "Databricks PAT", an `Owner` tag, ADRs and "teardown destroys aws/main only". Make all of these match `AGENTS.md` and the README.
@@ -664,7 +663,7 @@ Scripts: `dev` (`next dev`), `build`, `start`, `lint` (`eslint .`), `typecheck` 
 **Files:** Create `frontend/src/app/{layout.tsx,page.tsx,globals.css}`, `app/quality/page.tsx`, `app/risk/page.tsx`, `app/api/health/route.ts`, `app/api/status/route.ts`, `app/api/quality/route.ts`, `app/api/risk/route.ts`, `app/api/pipeline/run/route.ts`, `app/api/pipeline/runs/[runId]/route.ts`, `src/components/{ConnectionPanel.tsx,RunButton.tsx,RiskFilters.tsx}`.
 
 - Pages are server components that call `lib/server` directly. `RunButton` is a client component: `POST /api/pipeline/run`, then `GET /api/pipeline/runs/<id>` every 10 s while the run is active. `/api/health` returns `{ ok: true }` without touching Databricks.
-- The layout follows `prep/artifacts/application.html`: a side menu (Status, Pipeline quality, Stockout risk) and the connection panel. Plain CSS with variables; dark mode through `prefers-color-scheme`.
+- The layout: a side menu (Status, Pipeline quality, Stockout risk) and the connection panel. Plain CSS with variables; dark mode through `prefers-color-scheme`.
 - Errors show the problem without secrets: "Workspace unreachable", "Missing DATABRICKS_APP_CLIENT_ID".
 - [ ] **Step 1:** Implement. `npm run check` and `npm run build` green.
 - [ ] **Step 2:** The app SP can read only prod, and prod has no job or data until M8. Vitor runs `cd frontend && npm run dev` with `STOCKOUT_RADAR_ENV=prod`: the status view shows the identity and warehouse state now, the job shows "not deployed", and the quality and risk views show "no data yet" (not an error). They fill in at the M8 acceptance. `curl -s localhost:3000/api/health` returns `{"ok":true}`.
