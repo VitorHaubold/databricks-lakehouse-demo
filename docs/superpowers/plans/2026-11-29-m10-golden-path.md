@@ -66,8 +66,8 @@ Keep a **walkthrough log** in each PR description: every place the guide was unc
 
 | When | Step |
 |---|---|
-| Before 10.2 | Create a free FRED API key; put it in `.env` as `FRED_API_KEY` |
-| After 10.0, 10.2 and the 10.4 infra PR | Terraform applies for the three environments; the secrets script after 10.2 |
+| Before the 10.4 pipeline PR | Create a free FRED API key and put it into `supply_chain_dev` from a scratch notebook (ADDING_A_SOURCE.md step 1); as admin, the same for staging and prod (DECISIONS #68) |
+| After 10.0, 10.2 and the 10.4 infra PR | Terraform applies for the three environments |
 | Each release | Tag the validated commit (unless delegated, see the permissions note in the handoff) |
 
 ## M10 acceptance

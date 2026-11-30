@@ -40,7 +40,20 @@ Anything that holds data or grants access is Terraform, in [infra/databricks/pro
 
 - **Landing volume** for the raw files: `landing.<source_system>` ([NAMING.md](NAMING.md)). Add it to `volumes.tf`.
 - **Grants**: the project's schemas already grant the environment's service principal what the pipeline needs, so a new table in an existing schema needs no new grant. A new schema (a new datamart) or a new consumer does: add it to `schemas.tf` and `grants.tf`.
-- **API key**: the domain already has one secret scope per environment, `supply_chain_<env>` ([infra/databricks/platform/secrets.tf](../infra/databricks/platform/secrets.tf)), readable by the identity its jobs run as (engineers in dev, the service principal in staging and prod). A new key needs no Terraform: add it to `SECRETS` in [scripts/put_secrets.py](../scripts/put_secrets.py) (environment variable → key, named `<source_system>_<name>`, for example `fred_api_key`), to `.env.example` and the README's variable table; the platform admin puts the value in `.env` and runs `make source-secrets`.
+- **API key**: the domain already has one secret scope per environment, `supply_chain_<env>` ([infra/databricks/platform/secrets.tf](../infra/databricks/platform/secrets.tf)), readable by the identity its jobs run as (engineers in dev, the service principal in staging and prod). A new key needs no Terraform and never goes into `.env`. Name it `<source_system>_<name>` (for example `fred_api_key`) and put it into the dev scope yourself from a scratch notebook (engineers have `WRITE` on `supply_chain_dev`; `dbutils.secrets` can only read, so use the Databricks SDK):
+
+```python
+# Scratch notebook in your user folder, never in the Git folder. Delete it afterwards:
+# its revision history keeps whatever you type here.
+from databricks.sdk import WorkspaceClient
+
+WorkspaceClient().secrets.put_secret(
+    scope="supply_chain_dev", key="fred_api_key", string_value="<paste the key here>"
+)
+dbutils.secrets.list("supply_chain_dev")  # shows the key name, never the value
+```
+
+  Ask the platform admin to put the staging and prod values in the same way before your job PR merges (step 4); engineers can't write those scopes.
 
 Edit these files like any other, on a branch (in your Git folder or on a laptop, step 3), and open this as its own PR. CI runs `tf-plan` and the plan guard, and a platform admin (Vitor) applies dev, staging and prod with `make tf-project ENV=<env>` after the merge. The job PR in step 4 depends on it, so this one lands first.
 
@@ -78,7 +91,6 @@ Your own folder holds most of the work. These shared files also change, in the s
 | `pyproject.toml` | add `sources.<system>` to the "sources are independent" contract | nothing |
 | `tests/pipeline_parts.py`, `tests/test_landing_volumes.py` | add your `SOURCES`, `KEYS`, `RULES`, `TABLES` and volume | add your `TABLES` if you have silver specs |
 | `.github/CODEOWNERS` | a `/sources/<system>/` line | a `/datamarts/<mart>/` line |
-| `scripts/put_secrets.py`, `.env.example`, README variable table | an API key: a `SECRETS` line, the variable and its row | nothing |
 | Infra PR (step 1): `infra/databricks/project/volumes.tf` | the `landing.<source_system>` volume | nothing |
 | Infra PR (step 1): `infra/databricks/project/schemas.tf`, `grants.tf`, `scripts/plan_guard.py` (+ its test) | nothing | the schema, who reads it, and the schema name in the guard's pattern |
 | `docs/DECISIONS.md` | the source note row | a row for the mart |

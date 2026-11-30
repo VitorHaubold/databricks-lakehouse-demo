@@ -173,14 +173,20 @@ DROP SCHEMA IF EXISTS <env>_supply_chain.stockout_radar_landing CASCADE;
 
 ## Set or rotate a source API key
 
-Keys live in the `supply_chain_<env>` secret scopes (one per environment). Put the new value in `.env`, then (Vitor only):
+Keys live in the `supply_chain_<env>` secret scopes (one per environment), never in `.env`. Put the new value in from a scratch notebook in your user folder (engineers: dev; a workspace admin: staging and prod), then delete the notebook:
 
-```bash
-set -a; source .env; set +a
-make source-secrets               # every scope; ENVS=dev for one
+```python
+# Scratch notebook in your user folder, never in the Git folder. Delete it afterwards:
+# its revision history keeps whatever you type here.
+from databricks.sdk import WorkspaceClient
+
+WorkspaceClient().secrets.put_secret(
+    scope="supply_chain_<env>", key="fred_api_key", string_value="<paste the key here>"
+)
+dbutils.secrets.list("supply_chain_<env>")  # shows the key name, never the value
 ```
 
-Jobs read the key at run time, so the next run uses it. Nothing to redeploy.
+`put_secret` overwrites an existing key. Jobs read the key at run time, so the next run uses it. Nothing to redeploy.
 
 ## `bundle run` keeps waiting after the job ended
 
