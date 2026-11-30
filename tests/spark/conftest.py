@@ -12,7 +12,12 @@ from lakehouse.config import BASE_SCHEMAS, Names
 from lakehouse.tasks import DECLARED
 
 REPO = Path(__file__).resolve().parents[2]
-SQL_FOLDERS = (REPO / "conformed" / "sql", *REPO.glob("datamarts/*/sql"))
+# Every folder whose SQL the jobs run; `run_gold_sql` finds a file by its (unique) name.
+SQL_FOLDERS = (
+    REPO / "conformed" / "sql",
+    *sorted(REPO.glob("sources/*/sql")),
+    *sorted(REPO.glob("datamarts/*/sql")),
+)
 USE_SCHEMA = re.compile(r"USE IDENTIFIER\(:catalog \|\| '\.(\w+)'\)")
 
 

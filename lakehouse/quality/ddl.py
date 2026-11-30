@@ -20,6 +20,7 @@ _TYPE_NAMES = {
 _CREATE = re.compile(r"CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+([\w.]+)\s*\(", re.IGNORECASE)
 _USE = re.compile(r"USE\s+IDENTIFIER\(\s*:catalog\s*\|\|\s*'\.(\w+)'\s*\)", re.IGNORECASE)
 _TARGET = re.compile(r'target\s*=\s*f"\{catalog\}\.(\w+)\.(\w+)"')
+_CREATES_TABLE = re.compile(r"CREATE\s+(OR\s+REPLACE\s+)?TABLE\b", re.IGNORECASE)
 _COLUMN = re.compile(
     r"\s*(\w+)\s+(.*?)(?:\s+(?:NOT\s+NULL|COMMENT|DEFAULT|GENERATED)\b.*)?\s*", re.DOTALL | re.I
 )
@@ -145,7 +146,10 @@ def _sql_tables(package: str) -> Declared:
 
 def _notebook_tables(package: str) -> Declared:
     """Tables the notebooks of `<package>/notebooks` create: their `CREATE TABLE IF NOT EXISTS
-    {target}` statement, with `target` named in a `target = f"{catalog}.<schema>.<table>"` line."""
+    {target}` statement, with `target` named in a `target = f"{catalog}.<schema>.<table>"` line.
+
+    A notebook that creates no table (a landing notebook that only writes files) is skipped.
+    """
     folder = resources.files(package).joinpath("notebooks")
     declared: Declared = {}
     if folder.is_dir():
@@ -153,6 +157,8 @@ def _notebook_tables(package: str) -> Declared:
             if path.name.endswith(".ipynb"):
                 cells = json.loads(path.read_text())["cells"]
                 code = "\n".join("".join(c["source"]) for c in cells if c["cell_type"] == "code")
+                if not _CREATES_TABLE.search(code):
+                    continue
                 target = _TARGET.search(code)
                 if target is None:
                     raise ValueError(f'{path.name} names no `target = f"{{catalog}}.s.t"` line')
