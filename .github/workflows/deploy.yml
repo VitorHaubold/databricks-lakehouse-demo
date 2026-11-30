@@ -23,11 +23,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: staging
+    permissions:
+      contents: read
+      id-token: write
     env:
       DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
       DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
       DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
       ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+      AWS_REGION: ${{ secrets.AWS_REGION }}
+      TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+      TF_VAR_env: staging
+      PROJECT: infra/databricks/project
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The bundle artifact runs `uv build --wheel`.
@@ -38,6 +45,40 @@ jobs:
       - uses: databricks/setup-cli@2da6132749245fbffb3c10d57cec219de3669967 # v1.26.0
         with:
           version: 1.28.0  # the CLI version verified locally
+      # The project stack (schemas, volumes, grants) is applied here, as this environment's service
+      # principal, before the bundle that needs it. The plan guard refuses a plan that deletes or
+      # replaces anything, or touches a resource outside the project's names.
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ secrets.AWS_REGION }}
+      - name: Init the staging state
+        run: |
+          terraform -chdir="$PROJECT" init -input=false -reconfigure \
+            -backend-config=bucket="$TF_STATE_BUCKET" -backend-config=region="$AWS_REGION" \
+            -backend-config=key=databricks/project/staging.tfstate
+      - name: Plan
+        run: |
+          terraform -chdir="$PROJECT" plan -input=false -no-color -out=plan.out | tee plan.txt
+          terraform -chdir="$PROJECT" show -json plan.out > "$PROJECT/plan.json"
+      - name: Plan guard
+        run: uv run --frozen python scripts/plan_guard.py "$PROJECT/plan.json"
+      - name: Apply the guarded plan
+        run: terraform -chdir="$PROJECT" apply -input=false -no-color plan.out
+      - name: Plan summary
+        if: always()
+        run: |
+          echo "### Terraform plan (staging, infra/databricks/project)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- $(grep -E '^(Plan:|No changes)' plan.txt | head -n 1 || true)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Validate the bundle
+        run: >
+          databricks bundle validate -t staging
+          --var run_as_application_id="$DATABRICKS_CLIENT_ID"
+          --var notification_email="$ALERT_EMAIL"
       - name: Deploy the bundle
         run: >
           databricks bundle deploy -t staging

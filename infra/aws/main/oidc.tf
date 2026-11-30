@@ -37,10 +37,11 @@ resource "aws_iam_role" "github_actions" {
         StringEquals = {
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
         }
+        # Only jobs that run in the staging or prod GitHub environment (deploy.yml, release.yml): their
+        # sub is environment:<name>. Pull requests and plain branch jobs get no AWS access, so a
+        # pull request can't touch the state bucket.
         StringLike = {
           "token.actions.githubusercontent.com:sub" = [
-            "${local.github_sub_prefix}:pull_request",
-            "${local.github_sub_prefix}:ref:refs/heads/main",
             "${local.github_sub_prefix}:environment:staging",
             "${local.github_sub_prefix}:environment:prod",
           ]
@@ -50,7 +51,8 @@ resource "aws_iam_role" "github_actions" {
   })
 }
 
-# State access only: read state, and manage the lock objects.
+# State access only: read every state, write the project stacks' state (CI applies them), and
+# manage the lock objects. The aws and platform stacks stay read-only here: Vitor applies them.
 resource "aws_iam_role_policy" "state_access" {
   name = "terraform-state-access"
   role = aws_iam_role.github_actions.id
@@ -67,6 +69,11 @@ resource "aws_iam_role_policy" "state_access" {
         Effect   = "Allow"
         Action   = "s3:GetObject"
         Resource = "arn:aws:s3:::${var.state_bucket}/*"
+      },
+      {
+        Effect   = "Allow"
+        Action   = "s3:PutObject"
+        Resource = "arn:aws:s3:::${var.state_bucket}/databricks/project/*.tfstate"
       },
       {
         Effect   = "Allow"

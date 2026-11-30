@@ -291,7 +291,7 @@ The pipeline downloads the M5 data itself: its first task, `ingest_m5`, calls Ka
    set -a; source .env; set +a
    ```
    Secrets last 90 days and are never printed. Every run creates a new secret (the old ones expire on their own), so run it again to rotate.
-8. Create this project's schemas, volumes and grants in each environment, then plan once more:
+8. Create this project's schemas, volumes and grants in each environment, then plan once more. Once CI is set up, it applies staging and prod itself on every merge and release; applying them by hand here is the one-time bootstrap:
    ```bash
    make tf-project ENV=dev
    make tf-project ENV=staging

@@ -25,6 +25,15 @@ resource "databricks_catalog" "env" {
 locals {
   engineer_read = ["USE_CATALOG", "USE_SCHEMA", "SELECT"]
 
+  # CI applies infra/databricks/project as the environment's service principal (deploy.yml,
+  # release.yml), on schemas and volumes that Vitor created and owns. CREATE_SCHEMA lets it add a
+  # schema; MANAGE on its own catalog lets it update and grant on those existing objects. Never on
+  # another environment's catalog. The first platform apply proves the metastore accepts MANAGE.
+  # The project stack's databricks_grants are on schemas, not on the catalog, so the SP's own MANAGE
+  # (which would be stripped if it managed catalog grants itself) is not at risk; only this stack,
+  # run by an admin, manages catalog grants.
+  ci_apply = ["USE_CATALOG", "CREATE_SCHEMA", "MANAGE"]
+
   # Catalog-level grants per environment (DESIGN section 5). Principals are group display names
   # or service principal application IDs.
   catalog_grants = {
@@ -33,11 +42,11 @@ locals {
     ]
     staging = [
       { principal = local.engineers_group, privileges = local.engineer_read },
-      { principal = databricks_service_principal.staging.application_id, privileges = ["USE_CATALOG"] },
+      { principal = databricks_service_principal.staging.application_id, privileges = local.ci_apply },
     ]
     prod = [
       { principal = local.engineers_group, privileges = local.engineer_read },
-      { principal = databricks_service_principal.prod.application_id, privileges = ["USE_CATALOG"] },
+      { principal = databricks_service_principal.prod.application_id, privileges = local.ci_apply },
       { principal = databricks_service_principal.app.application_id, privileges = ["USE_CATALOG"] },
       { principal = local.analysts_group, privileges = ["USE_CATALOG"] },
     ]
