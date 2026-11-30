@@ -1,4 +1,5 @@
 import importlib
+import json
 import sys
 import textwrap
 
@@ -61,6 +62,38 @@ def test_a_folder_with_only_sql_is_declared_without_python(extra_sources):
     )
 
     assert discover().declared["zz_mart.facts"] == {"id": "int"}
+
+
+def _notebook(path, *cells):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    code = [{"cell_type": "code", "id": str(i), "source": [c]} for i, c in enumerate(cells)]
+    path.write_text(json.dumps({"cells": code}))
+
+
+def test_a_notebook_only_source_declares_its_tables_and_skips_landing_notebooks(extra_sources):
+    package = extra_sources / "zz_notebooks"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    _notebook(package / "notebooks" / "ingest.ipynb", "print('writes files only')")
+    _notebook(
+        package / "notebooks" / "bronze.ipynb",
+        'target = f"{catalog}.bronze.zz_prices"\n',
+        'spark.sql(f"CREATE TABLE IF NOT EXISTS {target} (week DATE, price DOUBLE)")',
+    )
+
+    assert discover().declared["bronze.zz_prices"] == {"week": "date", "price": "double"}
+
+
+def test_a_notebook_that_creates_a_table_without_a_target_line_fails(extra_sources):
+    package = extra_sources / "zz_no_target"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    _notebook(
+        package / "notebooks" / "bronze.ipynb", 'spark.sql("CREATE TABLE IF NOT EXISTS t (a INT)")'
+    )
+
+    with pytest.raises(ValueError, match=r"bronze\.ipynb names no"):
+        discover()
 
 
 def test_a_duplicate_task_name_names_both_packages(extra_sources):
