@@ -2,7 +2,9 @@
 
 Fails when the plan deletes or replaces anything (unless allowed by address), touches a resource
 type that has no rule below, names something outside the project's patterns, or creates an AWS
-resource without the project tags. Run it through the `make tf-*` apply targets and in CI.
+resource without the project tags. Schema and landing volume names must match the repo's
+`datamarts/*` and `sources/*` folders (each with a job.yml). Run it through the `make tf-*` apply
+targets and in CI.
 """
 
 import argparse
@@ -13,7 +15,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
 REQUIRED_TAGS = {"Project": "stockout-radar", "ManagedBy": "terraform"}
+BASE_SCHEMAS = frozenset({"landing", "bronze", "silver", "conformed", "ops"})
 
 
 @dataclass(frozen=True)
@@ -45,7 +49,7 @@ NAME_RULES: dict[str, Rule] = {
     "aws_sns_topic_subscription": Rule("topic_arn", _TOPIC_ARN, search=True),
     "aws_budgets_budget": Rule("name", "^stockout-radar-"),
     "databricks_catalog": Rule("name", "^(dev|staging|prod)_supply_chain$"),
-    "databricks_schema": Rule("name", "^(landing|bronze|silver|conformed|stockout_risk|ops)$"),
+    "databricks_schema": Rule(None, None),  # the name is checked against the folders
     "databricks_volume": Rule("schema_name", "^(landing|ops)$"),
     "databricks_secret_scope": Rule("name", _SCOPE),
     "databricks_secret_acl": Rule("scope", _SCOPE),
@@ -92,7 +96,32 @@ def _name_violation(rule: Rule, rtype: str, change: dict) -> str | None:
     return None
 
 
-def _check_change(rc: dict, allow_delete: frozenset[str]) -> list[str]:
+def _folders(repo_root: Path, parent: str) -> set[str]:
+    """Names of the folders under `parent` that hold a job.yml and do not start with `_`."""
+    return {
+        job.parent.name
+        for job in (repo_root / parent).glob("*/job.yml")
+        if not job.parent.name.startswith("_")
+    }
+
+
+def _folder_violation(rtype: str, change: dict, repo_root: Path) -> str | None:
+    """Schemas and landing volumes must match the repo's folders (the Terraform derives them)."""
+    side = change.get("after") or change.get("before") or {}
+    if rtype == "databricks_schema":
+        allowed = BASE_SCHEMAS | _folders(repo_root, "datamarts")
+        if side.get("name") not in allowed:
+            return f"name {side.get('name')!r} is not a base schema or a datamarts/<name>/job.yml"
+    if rtype == "databricks_volume":
+        schema, name = side.get("schema_name"), side.get("name")
+        if schema == "landing" and name not in _folders(repo_root, "sources"):
+            return f"landing volume {name!r} has no sources/<name>/job.yml"
+        if schema == "ops" and name != "checkpoints":
+            return f"ops volume {name!r} is not 'checkpoints'"
+    return None
+
+
+def _check_change(rc: dict, allow_delete: frozenset[str], repo_root: Path) -> list[str]:
     address, rtype, change = rc["address"], rc["type"], rc["change"]
     actions = change["actions"]
     problems = []
@@ -107,6 +136,8 @@ def _check_change(rc: dict, allow_delete: frozenset[str]) -> list[str]:
         problems.append(f"{rtype} may only be created, not {'+'.join(actions)}")
     if (problem := _name_violation(rule, rtype, change)) is not None:
         problems.append(problem)
+    if (problem := _folder_violation(rtype, change, repo_root)) is not None:
+        problems.append(problem)
     tags = (change.get("after") or {}).get("tags_all")
     if tags is not None:
         problems += [
@@ -117,13 +148,15 @@ def _check_change(rc: dict, allow_delete: frozenset[str]) -> list[str]:
     return [f"{address}: {problem}" for problem in problems]
 
 
-def check_plan(plan: dict, allow_delete: frozenset[str] = frozenset()) -> list[str]:
+def check_plan(
+    plan: dict, allow_delete: frozenset[str] = frozenset(), repo_root: Path = REPO_ROOT
+) -> list[str]:
     """Return one message per violation, each starting with the resource address."""
     violations = []
     for rc in plan.get("resource_changes", []):
         if rc.get("mode") == "data" or rc["change"]["actions"] in (["no-op"], ["read"], ["forget"]):
             continue
-        violations += _check_change(rc, allow_delete)
+        violations += _check_change(rc, allow_delete, repo_root)
     return violations
 
 
@@ -131,12 +164,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("plan_json", type=Path, help="output of `terraform show -json plan.out`")
     parser.add_argument("--allow-delete", action="append", default=[], metavar="ADDRESS")
+    parser.add_argument("--repo-root", type=Path, default=REPO_ROOT, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     try:
         plan = json.loads(args.plan_json.read_text())
     except (OSError, ValueError) as error:
         parser.error(f"cannot read plan JSON {args.plan_json}: {error}")
-    violations = check_plan(plan, frozenset(args.allow_delete))
+    violations = check_plan(plan, frozenset(args.allow_delete), args.repo_root)
     for violation in violations:
         print(violation)
     if violations:

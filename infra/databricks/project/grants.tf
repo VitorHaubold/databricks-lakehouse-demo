@@ -24,17 +24,26 @@ locals {
   analysts_read  = var.env == "prod" ? [{ principal = "supply_chain_analysts", privileges = local.read_privileges }] : []
   app_read       = var.env == "prod" ? [{ principal = local.app_sp_id, privileges = local.read_privileges }] : []
 
+  # The app reads these marts. Exposing a new mart to the app is a deliberate change: add its name
+  # here (every mart is readable by the analysts without a line).
+  app_marts = ["stockout_risk"]
+
   # Who else may use each schema. Views run with their owner's rights, so the app reads the
   # datamart's views without a grant on conformed.
-  consumers = {
-    landing = [{
-      principal  = "supply_chain_engineers"
-      privileges = ["USE_SCHEMA", "READ_VOLUME", "WRITE_VOLUME"]
-    }]
-    conformed     = local.analysts_read
-    stockout_risk = concat(local.analysts_read, local.app_read)
-    ops           = local.app_read
-  }
+  consumers = merge(
+    {
+      landing = [{
+        principal  = "supply_chain_engineers"
+        privileges = ["USE_SCHEMA", "READ_VOLUME", "WRITE_VOLUME"]
+      }]
+      conformed = local.analysts_read
+      ops       = local.app_read
+    },
+    {
+      for name in keys(local.mart_schemas) :
+      name => concat(local.analysts_read, contains(local.app_marts, name) ? local.app_read : [])
+    },
+  )
 
   schema_grants = local.is_dev ? {} : {
     for name in keys(local.schemas) : name => concat(local.pipeline_grant, lookup(local.consumers, name, []))

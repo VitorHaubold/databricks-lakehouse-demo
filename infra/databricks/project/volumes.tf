@@ -1,10 +1,13 @@
 # Managed volumes: Free Edition has no external locations to point at.
 locals {
-  volumes = {
-    m5          = { schema = "landing", comment = "M5 files as uploaded: wide backfill, weekly feed, calendar and prices" }
-    open_meteo  = { schema = "landing", comment = "Open-Meteo API responses as landed JSON" }
-    checkpoints = { schema = "ops", comment = "Auto Loader schema and checkpoint locations" }
-  }
+  # One landing volume per source folder, commented with the source job's description.
+  volumes = merge(
+    {
+      for name, job in local.source_jobs :
+      name => { schema = "landing", comment = try(job.description, "") }
+    },
+    { checkpoints = { schema = "ops", comment = "Auto Loader schema and checkpoint locations" } },
+  )
 }
 
 resource "databricks_volume" "this" {
@@ -15,4 +18,11 @@ resource "databricks_volume" "this" {
   name         = each.key
   volume_type  = "MANAGED"
   comment      = each.value.comment
+
+  lifecycle {
+    precondition {
+      condition     = each.value.comment != ""
+      error_message = "sources/${each.key}/job.yml needs a `description:` on its job: it becomes the comment of the volume landing.${each.key}."
+    }
+  }
 }

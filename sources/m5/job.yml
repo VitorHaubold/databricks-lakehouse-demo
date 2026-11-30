@@ -2,6 +2,7 @@ resources:
   jobs:
     source_m5:
       name: source_m5
+      description: "M5 files as uploaded: wide backfill, weekly feed, calendar and prices"
       max_concurrent_runs: 1
       parameters:
         - name: as_of_date
