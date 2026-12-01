@@ -1,7 +1,7 @@
 # lakehouse.quality
 
 ## Purpose
-The generic rule engine: splits a DataFrame into valid and quarantined rows by declared rules, records the results in the `ops` tables, and judges a finished run. The concrete rules per table belong to the source that owns the table. It knows nothing about how silver is merged or how gold is built.
+The generic rule engine: splits a DataFrame into valid and quarantined rows by declared rules, records the results in the `ops` tables, and judges a finished run. The concrete rules per table belong to the source that owns the table. It knows nothing about how silver is written or how gold is built.
 
 ## Public entry
 `__init__.py` exports:
@@ -9,7 +9,7 @@ The generic rule engine: splits a DataFrame into valid and quarantined rows by d
 - `RuleResult(table_name, rule_name, rows_checked, rows_failed)`: frozen dataclass with property `passed`.
 - `split(df, table_name, rules, run_id) -> (valid, quarantined, results)`: valid rows keep the input columns; a bad row is quarantined once, under the first failing rule in `rules` order; per-rule counts come from one aggregation and count every rule a row fails. Raises `ValueError` when `rules` is empty.
 - `record(spark, names, quarantined, results, run_id) -> None`: appends to `ops.quarantine` and `ops.dq_results`.
-- `check(spark, catalog, table, df, rules, run_id) -> DataFrame`: the one call for a job notebook. `table` is `schema.table`, `rules` maps a rule name to a SQL boolean; it creates the ops tables, runs `split` (under the bare table name, as the silver engine does), calls `record` and returns the valid rows. Raises `ValueError` when `rules` is empty.
+- `check(spark, catalog, table, df, rules, run_id) -> DataFrame`: the one call for a job notebook. `table` is `schema.table`, `rules` maps a rule name to a SQL boolean; it creates the ops tables, runs `split` (under the bare table name, as the jobs do), calls `record` and returns the valid rows. Raises `ValueError` when `rules` is empty.
 - `ReconResult(check_name, legacy_value, lakehouse_value)`: frozen dataclass with property `matches`.
 - `record_reconciliation(spark, names, results, run_id) -> None`: appends to `ops.reconciliation`.
 - `evaluate_run(results, latest_sales_date, latest_risk_as_of, risk_rows_latest, series_count) -> list[str]`: failure messages (`rule failed`, `stale gold`, `row count`); empty when all is fine.

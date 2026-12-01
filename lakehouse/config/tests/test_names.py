@@ -1,6 +1,6 @@
 import pytest
 
-from lakehouse.config import BASE_SCHEMAS, STATE_NAMES, WEATHER_LOCATIONS, Names, catalog_for
+from lakehouse.config import BASE_SCHEMAS, Names, catalog_for
 
 
 def test_catalog_per_environment():
@@ -38,7 +38,3 @@ def test_an_invalid_schema_name_raises(schema):
         Names("x").schema(schema)
     with pytest.raises(ValueError):
         Names("x").volume(schema, "v")
-
-
-def test_every_state_has_one_weather_location():
-    assert sorted(loc.state_id for loc in WEATHER_LOCATIONS) == sorted(STATE_NAMES)

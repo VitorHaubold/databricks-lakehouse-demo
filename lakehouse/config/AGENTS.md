@@ -8,8 +8,8 @@ Settings and names: environment to catalog, schema, table, volume and checkpoint
 - `catalog_for(env) -> str`: catalog name for `dev`, `staging` or `prod`; `ValueError` otherwise.
 - `Names(catalog)`: frozen dataclass with `schema(schema)`, `table(schema, name)`, `volume(schema, volume)` and `checkpoint(stream)`. A schema is `landing`, `bronze`, `silver`, `conformed`, `ops` or the name of a datamart (any lowercase identifier, `^[a-z][a-z0-9_]*$`), with no project prefix (`dev_supply_chain.silver.sales_daily`); `ValueError` for an invalid name (uppercase, dots, spaces, empty). A mistyped but valid name is not caught here: the drift check in `dq_checks` reports its table as missing at run time.
 - `WeatherLocation`, `WEATHER_LOCATIONS`: one weather location per state (used by `jobs/m5` and `jobs/open_meteo`).
-- `ENVIRONMENTS`, `BASE_SCHEMAS` (the platform's five schemas; a mart adds its own with no edit here), `STATE_NAMES`: names and lookups.
-- `HISTORY_START`, `BACKFILL_END`, `REPLAY_TODAY`: M5 dates for d_1184, d_1885 and d_1913.
+- `ENVIRONMENTS`, `BASE_SCHEMAS` (the platform's five schemas; a mart adds its own with no edit here): names and lookups.
+- `HISTORY_START`, `REPLAY_TODAY`: M5 dates for d_1184 and d_1913.
 
 ## Depends on
 Nothing.

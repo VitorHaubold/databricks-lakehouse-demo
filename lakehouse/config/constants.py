@@ -8,12 +8,9 @@ ENVIRONMENTS = ("dev", "staging", "prod")
 BASE_SCHEMAS = ("landing", "bronze", "silver", "conformed", "ops", "gold")
 SCHEMA_NAME = re.compile(r"[a-z][a-z0-9_]*")
 
-# M5 day d_1184, d_1885 and d_1913.
+# M5 day d_1184 and d_1913.
 HISTORY_START = date(2014, 4, 26)
-BACKFILL_END = date(2016, 3, 27)
 REPLAY_TODAY = date(2016, 4, 24)
-
-STATE_NAMES = {"CA": "California", "TX": "Texas", "WI": "Wisconsin"}
 
 
 @dataclass(frozen=True)

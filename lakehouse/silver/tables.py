@@ -2,9 +2,6 @@ from pyspark.sql import SparkSession
 
 from lakehouse.config import Names
 
-# The column every merged table ends with: `merge` stamps it.
-UPDATED_TS = "_updated_ts TIMESTAMP COMMENT 'When the MERGE last inserted or changed the row'"
-
 # Table name -> (table comment, column definitions with their comments).
 TableSpecs = dict[str, tuple[str, list[str]]]
 
