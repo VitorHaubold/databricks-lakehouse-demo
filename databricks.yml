@@ -12,13 +12,11 @@ artifacts:
 include:
   - resources/*.yml
   - resources/jobs/*.yml
-  - datamarts/*/job.yml
 
 # Upload only the SQL files and notebooks the jobs read at run time; the wheel is built and uploaded
-# separately. The package folders also hold Python, tests, docs and job files, which stay local.
+# separately. The job folders also hold settings, docs and Python, which stay local.
 sync:
   paths:
-    - datamarts
     - jobs
   exclude:
     - "**/*.py"

@@ -1,22 +1,22 @@
 # lakehouse.tasks
 
 ## Purpose
-The job's command line: parses the arguments, builds the `TaskContext` and runs one task. It discovers every package under `datamarts/` and merges what each exports into the `TASKS` registry and the `DECLARED` schema of every table; nothing names a mart. It is the only place that reads command-line arguments or environment variables, and the only one that uses `dbutils`, except that a source job's ingest notebook reads its own API key from its secret scope (root AGENTS.md, DECISIONS #67). It holds no business logic.
+The wheel's command line, and what ties the jobs together. It runs `dq_checks`, the last task of the orchestrator: it fails the run on a failed quality rule of this run, a table whose columns differ from what the jobs declare (schema drift) or a table or view that breaks a consumer contract. It also finds every job folder under `jobs/` by itself and merges what each declares; nothing names a job. It is the only place that reads command-line arguments or environment variables. It holds no business logic: a job's own checks are a step of that job (for example `jobs/stockout_risk/09_gold_checks.ipynb`).
 
 ## Public entry
 `__init__.py` exports:
-- `main(argv=None) -> int`: the `stockout-radar-task` command. `--task`, `--env` are required; `--catalog` defaults to `catalog_for(env)`; `--run-id`, `--as-of-date` are optional. `--landing-root`, `--checkpoint-root` and `--no-autoloader` are for local tests only. Returns 0; a failed task raises.
-- `TASKS`: `dict[str, Callable[[TaskContext], int]]` of job task names, every `TASKS` entry of every package plus its `CHECK_TASKS` bound to the merged `DECLARED` and `CONTRACT` (today `dq_checks`). Task functions raise on any failure.
-- `DECLARED`: `dict[str, dict[str, str]]`, the columns of every table the pipeline creates, keyed `schema.table`: `quality.ops_declared()`, `ops.pipeline_runs` (from `runtime.CREATE_RUNS`), then per package the tables of its `sql/*.sql` and `notebooks/*.ipynb` (`quality.declared_from_package`) with its own `DECLARED` on top, and the same for every `jobs/<name>/` folder (`quality.declared_from_job_folder`).
-- `DECLARED_BY`: `dict[str, str]`, the owner of each table of `DECLARED` (`datamarts.<name>`, `jobs.<name>`, `the platform`).
-- `discover_packages(parents=("datamarts",)) -> list[ModuleType]`: the imported packages, sorted by name within each parent, skipping names that start with `_`. Tests use it to put every mart together (`tests/pipeline_parts.py`).
-- `discover(parents, base) -> Discovered`: the merge itself (`tasks`, `declared`, `contract`), for tests with a throwaway package. A package exports `TASKS`, `CHECK_TASKS` (functions that also take `declared=` and `contract=`), `DECLARED`, `CONTRACT`, all optional. Order: marts, then `jobs/` folders (names starting with `_` skipped). A task, table or contract key defined twice raises `ValueError` naming both packages.
+- `main(argv=None) -> int`: the `stockout-radar-task` command. `--task`, `--env` are required; `--catalog` defaults to `catalog_for(env)`; `--run-id` is optional. Returns 0; a failed task records a `failed` row in `ops.pipeline_runs` and raises.
+- `TASKS`: `dict[str, Callable[[TaskContext], int]]` of the wheel tasks: only `dq_checks`, bound to `DECLARED` and the merged contract.
+- `dq_checks(ctx, declared, contract) -> int`: the check itself, for tests with explicit declarations; returns the number of rule results of this run.
+- `DECLARED`: `dict[str, dict[str, str]]`, the columns of every table the pipeline creates, keyed `schema.table`: `quality.ops_declared()`, `ops.pipeline_runs` (from `runtime.CREATE_RUNS`), then the tables of every `jobs/<name>/` folder (`quality.declared_from_job_folder`).
+- `DECLARED_BY`: `dict[str, str]`, the owner of each table of `DECLARED` (`jobs.<name>` or `the platform`).
+- `discover(base) -> Discovered`: the merge itself (`declared`, `contract`, `declared_by`), for tests with a throwaway job folder. Each job folder may hold a `contract.json` (table or view to its columns and types, what the app reads). A table or contract key defined twice raises `ValueError` naming both jobs.
 
 ## Depends on
-`lakehouse.config`, `lakehouse.quality`, `lakehouse.runtime`, and the `__init__.py` of every package found under `datamarts/`, imported by discovery (the import-linter contracts stop every other module from importing them).
+`lakehouse.config`, `lakehouse.quality`, `lakehouse.runtime`, and the folders under `jobs/`, read from disk (the import-linter contracts stop every other module from importing this one).
 
 ## Must not
-- Hold business logic: window arithmetic, schemas, rules and task bodies live in their job or mart.
+- Hold business logic: window arithmetic, schemas, rules and task bodies live in their job.
 - Swallow exceptions or return an error code: `python_wheel_task` ignores return values, so a failed task must raise.
 - Be imported by any other module.
 
@@ -25,3 +25,4 @@ The job's command line: parses the arguments, builds the `TaskContext` and runs 
 |---|---|---|
 | 2026-11-29 | `dq_checks` is bound here to the merged declarations and the contract (a `functools.partial`, now made from the package's `CHECK_TASKS`). | Only `tasks` sees every package, and no engine or source may import another, so the drift check gets its input here. |
 | 2026-11-30 | Discovery replaces registration: `lakehouse.tasks` imports every package under `sources` and `datamarts` and merges its `TASKS`, `CHECK_TASKS`, `DECLARED` and `CONTRACT`; a duplicate name fails naming both packages. A package whose `sql/` or `notebooks/` folder holds the CREATEs needs no Python for the drift check. | Adding a source or mart no longer edits a shared file (DECISIONS #71). |
+| 2026-12-01 | The stockout-risk mart became `jobs/stockout_risk/`. `dq_checks` moved here from the mart, minus the stale-gold and row-count checks (step `09_gold_checks` of the job); discovery lost packages, `TASKS` and `CHECK_TASKS`; `contract.json` is read from the job folder (DECISIONS #82). | Nothing else is left in `datamarts/`, so discovery reads only job folders. |

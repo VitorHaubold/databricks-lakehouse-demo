@@ -1,7 +1,5 @@
 import json
 import re
-from collections.abc import Mapping
-from importlib import resources
 from pathlib import Path
 
 # Column name -> type, as Spark prints it (`int`, `decimal(10,2)`); table key -> columns.
@@ -130,22 +128,6 @@ def parse_create_tables(sql: str) -> Declared:
     return declared
 
 
-def declared_from_specs(schema: str, specs: Mapping[str, tuple[str, list[str]]]) -> Declared:
-    """The columns of silver-style table specs: table name -> (comment, column definitions)."""
-    return {f"{schema}.{table}": parse_columns(cols) for table, (_, cols) in specs.items()}
-
-
-def _sql_tables(package: str) -> Declared:
-    """The tables created by `<package>/sql/*.sql`, read as package data."""
-    folder = resources.files(package).joinpath("sql")
-    declared: Declared = {}
-    if folder.is_dir():
-        for path in sorted(folder.iterdir(), key=lambda p: p.name):
-            if path.name.endswith(".sql"):
-                declared.update(parse_create_tables(path.read_text()))
-    return declared
-
-
 def _notebook_code(path) -> str:
     """The code cells of a notebook as one text; `source` is a list of lines or one string."""
     cells = json.loads(path.read_text())["cells"]
@@ -175,17 +157,6 @@ def _notebook_declared(name: str, code: str) -> Declared:
     return declared
 
 
-def _notebook_tables(package: str) -> Declared:
-    """Tables the notebooks of `<package>/notebooks` create (see `_notebook_declared`)."""
-    folder = resources.files(package).joinpath("notebooks")
-    declared: Declared = {}
-    if folder.is_dir():
-        for path in sorted(folder.iterdir(), key=lambda p: p.name):
-            if path.name.endswith(".ipynb"):
-                declared.update(_notebook_declared(path.name, _notebook_code(path)))
-    return declared
-
-
 def declared_from_job_folder(package: str, folder: str) -> Declared:
     """The tables created by the step files (`*.sql`, `*.ipynb`) at the root of a job folder.
 
@@ -199,11 +170,3 @@ def declared_from_job_folder(package: str, folder: str) -> Declared:
         elif path.name.endswith(".ipynb"):
             declared.update(_notebook_declared(f"{package}/{path.name}", _notebook_code(path)))
     return declared
-
-
-def declared_from_package(package: str) -> Declared:
-    """The tables a folder creates in SQL (`sql/*.sql`) or in notebooks (`notebooks/*.ipynb`).
-
-    Both folders are optional, so a package with only SQL and notebooks is declared with no code.
-    """
-    return {**_sql_tables(package), **_notebook_tables(package)}

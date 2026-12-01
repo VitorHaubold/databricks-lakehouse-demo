@@ -1,40 +1,16 @@
-import pkgutil
-from collections.abc import Callable, Iterable
+import json
 from dataclasses import dataclass, field
-from functools import partial
 from importlib import import_module
 from pathlib import Path
-from types import ModuleType
 
-from lakehouse.quality import Declared, declared_from_job_folder, declared_from_package
-from lakehouse.runtime import TaskContext
-
-PARENTS = ("datamarts",)
-
-Task = Callable[[TaskContext], int]
+from lakehouse.quality import Declared, declared_from_job_folder, normalize_type
 
 
 @dataclass
 class Discovered:
-    tasks: dict[str, Task] = field(default_factory=dict)
     declared: Declared = field(default_factory=dict)
     contract: Declared = field(default_factory=dict)
     declared_by: dict[str, str] = field(default_factory=dict)  # `schema.table` -> owner
-
-
-def discover_packages(parents: Iterable[str] = PARENTS) -> list[ModuleType]:
-    """Every package under `datamarts`, imported, in sorted order per parent.
-
-    Names starting with `_` are skipped. Import errors are raised, never hidden.
-    """
-    found = []
-    for parent in parents:
-        for info in sorted(
-            pkgutil.iter_modules(import_module(parent).__path__), key=lambda info: info.name
-        ):
-            if info.ispkg and not info.name.startswith("_"):
-                found.append(import_module(f"{parent}.{info.name}"))
-    return found
 
 
 def _merge(target: dict, owners: dict, additions: dict, owner: str, kind: str) -> None:
@@ -57,34 +33,31 @@ def discover_job_folders() -> list[tuple[str, str]]:
     return [(f"jobs.{entry.name}", str(entry)) for entry in sorted(folders, key=lambda e: e.name)]
 
 
-def discover(
-    parents: Iterable[str] = PARENTS,
-    base: Declared | None = None,
-) -> Discovered:
-    """Merge what every mart declares; a duplicate fails loudly.
+def _contract(folder: str) -> Declared:
+    """The columns and types a consumer reads, per table or view, from `contract.json`."""
+    path = Path(folder) / "contract.json"
+    if not path.is_file():
+        return {}
+    raw = json.loads(path.read_text())
+    return {
+        name: {col: normalize_type(kind) for col, kind in cols.items()}
+        for name, cols in raw.items()
+    }
 
-    A package may export `TASKS` (name -> function of a `TaskContext`), `CHECK_TASKS` (the same,
-    for functions that also take `declared=` and `contract=`), `DECLARED` and `CONTRACT`; each is
-    optional. Its `sql/` and `notebooks/` folders are read for CREATE statements first, and its
-    own `DECLARED` goes on top of them. Each folder under `jobs/` is a job: the CREATEs of its
-    `*.sql` and `*.ipynb` steps are declared, owned as `jobs.<name>`. `base` is the platform's own
+
+def discover(base: Declared | None = None) -> Discovered:
+    """Merge what every job folder under `jobs/` declares; a duplicate fails loudly.
+
+    The CREATEs of its `*.sql` and `*.ipynb` steps are declared, owned as `jobs.<name>`, and an
+    optional `contract.json` lists what a consumer relies on. `base` is the platform's own
     declarations.
     """
     result = Discovered(declared=dict(base or {}))
-    owners = {"table": dict.fromkeys(result.declared, "the platform"), "task": {}, "contract": {}}
-    checks: dict[str, Callable[..., int]] = {}
-    packages = [(module.__name__, module) for module in discover_packages(parents)]
-    for name, module in packages:
-        own = declared_from_package(name)
-        own.update(getattr(module, "DECLARED", {}))
-        _merge(result.declared, owners["table"], own, name, "table")
-        _merge(result.tasks, owners["task"], getattr(module, "TASKS", {}), name, "task")
-        _merge(checks, owners["task"], getattr(module, "CHECK_TASKS", {}), name, "task")
-        _merge(result.contract, owners["contract"], getattr(module, "CONTRACT", {}), name, "table")
+    owners = {"table": dict.fromkeys(result.declared, "the platform"), "contract": {}}
     for name, folder in discover_job_folders():
-        own = declared_from_job_folder(name, folder)
-        _merge(result.declared, owners["table"], own, name, "table")
+        _merge(
+            result.declared, owners["table"], declared_from_job_folder(name, folder), name, "table"
+        )
+        _merge(result.contract, owners["contract"], _contract(folder), name, "table")
     result.declared_by = dict(owners["table"])
-    for task, function in checks.items():
-        result.tasks[task] = partial(function, declared=result.declared, contract=result.contract)
     return result

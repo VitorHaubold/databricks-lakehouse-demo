@@ -31,6 +31,7 @@ resources:
             warehouse_id: ${var.warehouse_id}
             parameters:
               catalog: ${var.catalog}
+              as_of_date: "{{job.parameters.as_of_date}}"
         - task_key: dim_store
           depends_on:
             - task_key: dim_date
@@ -42,6 +43,7 @@ resources:
             warehouse_id: ${var.warehouse_id}
             parameters:
               catalog: ${var.catalog}
+              as_of_date: "{{job.parameters.as_of_date}}"
         - task_key: dim_item
           depends_on:
             - task_key: dim_store
@@ -53,6 +55,7 @@ resources:
             warehouse_id: ${var.warehouse_id}
             parameters:
               catalog: ${var.catalog}
+              as_of_date: "{{job.parameters.as_of_date}}"
         - task_key: tags
           depends_on:
             - task_key: dim_item
@@ -64,3 +67,4 @@ resources:
             warehouse_id: ${var.warehouse_id}
             parameters:
               catalog: ${var.catalog}
+              as_of_date: "{{job.parameters.as_of_date}}"

@@ -31,7 +31,7 @@ imports: ## import-linter: module boundaries
 
 unused: ## vulture (dead code) and deptry (unused or missing packages)
 	uv run vulture
-	uv run deptry lakehouse datamarts
+	uv run deptry lakehouse
 
 test: ## pytest unit tests (without the spark marker)
 	uv run pytest -m "not spark"

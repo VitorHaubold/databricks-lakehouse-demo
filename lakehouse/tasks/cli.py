@@ -1,7 +1,8 @@
 import argparse
 import logging
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
+from functools import partial
 
 from pyspark.sql import SparkSession
 
@@ -9,19 +10,23 @@ from lakehouse.config import ENVIRONMENTS, Names, catalog_for
 from lakehouse.quality import Declared, ops_declared, parse_create_tables
 from lakehouse.runtime import CREATE_RUNS, TaskContext, record_run, was_recorded
 from lakehouse.tasks.discovery import discover
+from lakehouse.tasks.dq import dq_checks
 
 log = logging.getLogger(__name__)
 
-# Every mart and SQL folder found on disk, merged: nothing here names a package.
+# Every job folder found on disk, merged: nothing here names a job.
 _FOUND = discover(
     base={**ops_declared(), **parse_create_tables(CREATE_RUNS.format(table="ops.pipeline_runs"))}
 )
 
-# The columns every table of the pipeline must have, and every task of the job.
+# The columns every table of the pipeline must have.
 DECLARED: Declared = _FOUND.declared
-TASKS: dict[str, Callable[[TaskContext], int]] = _FOUND.tasks
-# The owner of every declared table: `datamarts.<name>`, `jobs.<name>`, `the platform`.
+# The owner of every declared table: `jobs.<name>` or `the platform`.
 DECLARED_BY: dict[str, str] = _FOUND.declared_by
+# What the wheel tasks of the orchestrator can run.
+TASKS: dict[str, Callable[[TaskContext], int]] = {
+    "dq_checks": partial(dq_checks, declared=DECLARED, contract=_FOUND.contract),
+}
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -30,15 +35,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--env", required=True, choices=ENVIRONMENTS)
     parser.add_argument("--catalog", help="Defaults to the catalog of --env")
     parser.add_argument("--run-id", default="local")
-    parser.add_argument("--as-of-date", default="", help="YYYY-MM-DD; empty means the latest")
-    parser.add_argument("--landing-root", help="Local tests only: replaces the landing volumes")
-    parser.add_argument("--checkpoint-root", help="Local tests only: replaces the checkpoints")
-    parser.add_argument("--no-autoloader", action="store_true", help="Local tests only")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run one job task. A failure is recorded in `ops.pipeline_runs` and raised again.
+    """Run one wheel task. A failure is recorded in `ops.pipeline_runs` and raised again.
 
     `python_wheel_task` ignores return values, so a failed task must raise to fail the job.
     """
@@ -49,10 +50,6 @@ def main(argv: list[str] | None = None) -> int:
         names=Names(args.catalog or catalog_for(args.env)),
         env=args.env,
         run_id=args.run_id,
-        as_of_date=date.fromisoformat(args.as_of_date) if args.as_of_date else None,
-        landing_root=args.landing_root,
-        checkpoint_root=args.checkpoint_root,
-        autoloader=not args.no_autoloader,
     )
     started = datetime.now(UTC)
     try:

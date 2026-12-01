@@ -1,33 +1,26 @@
 """dq_checks fails a run whose tables differ from the declared columns or break the contract."""
 
-import json
 from datetime import date, timedelta
-from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 import requests
-from pipeline_parts import ensure_all_silver_tables, run_weather
+from pipeline_parts import ensure_all_silver_tables, run_mart, run_weather
 
 from lakehouse.quality import ensure_ops_tables
 from lakehouse.tasks import DECLARED, main
 
 pytestmark = pytest.mark.spark
 
-REPO = Path(__file__).resolve().parents[2]
-NOTEBOOK = (
-    REPO / "datamarts" / "stockout_risk" / "notebooks" / "gold_fact_stockout_risk_store.ipynb"
-)
 GOLD_FILES = [
     "01_dim_date.sql",
     "02_dim_store.sql",
     "03_dim_item.sql",
-    "04_fact_sales_daily.sql",
-    "05_fact_weather_daily.sql",
-    "06_fact_inventory_daily.sql",
-    "07_fact_demand_forecast.sql",
-    "08_fact_stockout_risk.sql",
-    "09_vw_stockout_risk_latest.sql",
+    "02_fact_sales_daily.sql",
+    "03_fact_weather_daily.sql",
+    "04_fact_inventory_daily.sql",
+    "05_fact_demand_forecast.sql",
+    "06_fact_stockout_risk.sql",
+    "07_vw_stockout_risk_latest.sql",
 ]
 VIEW = "stockout_risk.vw_stockout_risk_latest"
 SALES_DAY = date(2016, 4, 24)
@@ -49,16 +42,6 @@ class _Response:
         return self._payload
 
 
-def _run_notebook(spark, catalog):
-    """The notebook's cells, with the `catalog` widget set (as in test_notebooks.py)."""
-
-    widgets = SimpleNamespace(text=lambda name, default: None, get=lambda name: catalog)
-    scope = {"spark": spark, "dbutils": SimpleNamespace(widgets=widgets)}
-    for cell in json.loads(NOTEBOOK.read_text())["cells"]:
-        if cell["cell_type"] == "code":
-            exec("".join(cell["source"]), scope)
-
-
 @pytest.fixture
 def pipeline_tables(spark, names, run_gold_sql, insert_silver, tmp_path, monkeypatch):
     """Every declared table, built the way the pipeline builds it, with two series of sales."""
@@ -68,7 +51,7 @@ def pipeline_tables(spark, names, run_gold_sql, insert_silver, tmp_path, monkeyp
     ensure_all_silver_tables(spark, names)
     ensure_ops_tables(spark, names)
     run_gold_sql(GOLD_FILES)
-    _run_notebook(spark, names.catalog)
+    run_mart(spark, names, "08_fact_stockout_risk_store")
     insert_silver(
         "sales_daily",
         "store_id STRING, item_id STRING, sales_date DATE, units_sold INT",

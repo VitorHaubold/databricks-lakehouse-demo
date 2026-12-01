@@ -136,7 +136,7 @@ def test_dim_store_state_names(spark, names, run_gold_sql, insert_silver):
 def test_fact_sales_joins_weekly_price(spark, names, run_gold_sql, insert_silver):
     _fill_silver(insert_silver)
 
-    run_gold_sql(["04_fact_sales_daily.sql"])
+    run_gold_sql(["02_fact_sales_daily.sql"])
 
     fact = spark.table(names.table("stockout_risk", "fact_sales_daily"))
 
@@ -154,7 +154,7 @@ def test_fact_sales_joins_weekly_price(spark, names, run_gold_sql, insert_silver
 def test_fact_grains_unique(spark, names, run_gold_sql, insert_silver):
     _fill_silver(insert_silver)
 
-    files = ["04_fact_sales_daily.sql", "05_fact_weather_daily.sql", "06_fact_inventory_daily.sql"]
+    files = ["02_fact_sales_daily.sql", "03_fact_weather_daily.sql", "04_fact_inventory_daily.sql"]
     run_gold_sql(files)
     run_gold_sql(files)  # a re-run replaces the rows, it does not append them
 

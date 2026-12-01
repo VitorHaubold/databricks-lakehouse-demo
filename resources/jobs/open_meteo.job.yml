@@ -64,3 +64,4 @@ resources:
             warehouse_id: ${var.warehouse_id}
             parameters:
               catalog: ${var.catalog}
+              as_of_date: "{{job.parameters.as_of_date}}"

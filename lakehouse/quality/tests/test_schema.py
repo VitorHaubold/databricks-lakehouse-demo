@@ -1,5 +1,4 @@
 from lakehouse.quality import (
-    declared_from_specs,
     normalize_type,
     parse_create_tables,
     schema_messages,
@@ -35,14 +34,6 @@ def test_parse_create_tables_reads_names_and_types():
             "note": "string",
         },
         "ops.other": {"flag": "boolean"},
-    }
-
-
-def test_declared_from_specs_parses_column_definitions():
-    specs = {"stores": ("Stores", ["store_id STRING COMMENT 'Id, e.g. CA_1'", "n BIGINT"])}
-
-    assert declared_from_specs("silver", specs) == {
-        "silver.stores": {"store_id": "string", "n": "bigint"}
     }
 
 

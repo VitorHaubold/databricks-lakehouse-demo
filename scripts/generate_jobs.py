@@ -2,7 +2,8 @@
 
 A job folder holds numbered steps (`NN_<what>.ipynb` or `.sql`, run in number order), a
 `settings.yml` (`description`, then `schedule` or `run_after`, and optionally `landing_volume`) and
-optionally a `README.md`. Dotfiles and subfolders are ignored, so an engineer may keep scratch work
+optionally a `README.md` and a `contract.json` (the columns a consumer reads, checked by
+`dq_checks`). Dotfiles and subfolders are ignored, so an engineer may keep scratch work
 or tests in a subfolder. Folders starting with `_` are not jobs. Run `make jobs`, or Run all in
 `jobs/_generate`, after adding, renaming or removing a step or a job.
 """
@@ -85,7 +86,11 @@ def _steps(folder: Path) -> tuple[str, ...]:
     steps: dict[str, str] = {}
     for path in sorted(folder.iterdir()):
         name = path.name
-        if path.is_dir() or name.startswith(".") or name in ("settings.yml", "README.md"):
+        if (
+            path.is_dir()
+            or name.startswith(".")
+            or name in ("settings.yml", "README.md", "contract.json")
+        ):
             continue
         if name.endswith(".py"):
             raise ValueError(
@@ -114,13 +119,8 @@ def _task_key(step: str) -> str:
     return step.split("_", 1)[1].rsplit(".", 1)[0]
 
 
-def _taken_names(repo_root: Path) -> set[str]:
-    return {*orchestrator.child_keys(repo_root), "stockout_radar_pipeline"}
-
-
 def load(repo_root: Path) -> list[Job]:
     """Every `jobs/*/settings.yml`, validated, sorted by name. Raises `ValueError` on any error."""
-    taken = _taken_names(repo_root)
     jobs = []
     root = repo_root / JOBS_DIR
     folders = [p for p in root.iterdir() if p.is_dir()] if root.is_dir() else []
@@ -129,7 +129,7 @@ def load(repo_root: Path) -> list[Job]:
             continue
         if not NAME.match(folder.name):
             raise ValueError(f"jobs/{folder.name}: a job folder is a lower-case identifier")
-        if folder.name in taken:
+        if folder.name == orchestrator.PIPELINE:
             raise ValueError(f"jobs/{folder.name}: the job name {folder.name!r} is already taken")
         data = _settings(folder)
         jobs.append(
@@ -156,7 +156,7 @@ def ordered(jobs: list[Job], declared_by: dict[str, str]) -> list[Job]:
     """Topological order on `run_after`, ties by name.
 
     A table of another job (`jobs.<name>`) orders the two; a table of the platform (the `ops`
-    tables) orders nothing. A table of a mart is an error: marts run after the jobs.
+    tables) orders nothing.
     Raises `ValueError` naming an unknown table, such an owner or a cycle.
     """
     after: dict[str, set[str]] = {job.name: set() for job in jobs}
@@ -165,8 +165,6 @@ def ordered(jobs: list[Job], declared_by: dict[str, str]) -> list[Job]:
             if table not in declared_by:
                 raise ValueError(f"jobs/{job.name}: run_after {table!r} is not declared by any job")
             owner = declared_by[table]
-            if owner.startswith("datamarts."):
-                raise ValueError(f"jobs/{job.name}: {table!r} is {owner}'s; convert {owner} first")
             if owner.startswith("jobs."):
                 after[job.name].add(owner.removeprefix("jobs."))
     by_name = {job.name: job for job in jobs}
@@ -218,6 +216,7 @@ SQL_TASK = """\
             warehouse_id: ${{var.warehouse_id}}
             parameters:
               catalog: ${{var.catalog}}
+              as_of_date: "{{{{job.parameters.as_of_date}}}}"
 """
 
 

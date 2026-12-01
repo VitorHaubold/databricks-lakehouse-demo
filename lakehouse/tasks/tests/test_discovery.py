@@ -1,125 +1,22 @@
-import importlib
 import json
-import sys
-import textwrap
 
 import pytest
 
-import datamarts
 import jobs
-from lakehouse.tasks import DECLARED, TASKS, discover, discover_packages
-
-
-def _make_mart(root, name, tasks=(), sql=""):
-    """A mart package on disk with the given task names and an optional `sql/` file."""
-    package = root / name
-    (package / "sql").mkdir(parents=True)
-    body = "".join(f'    "{task}": lambda ctx: 0,\n' for task in tasks)
-    (package / "__init__.py").write_text(f"TASKS = {{\n{body}}}\n" if tasks else "")
-    (package / "sql" / "01_tables.sql").write_text(textwrap.dedent(sql))
-
-
-@pytest.fixture
-def extra_marts(tmp_path, monkeypatch):
-    """Put a folder on the `datamarts` path, so packages created in it are found like real ones."""
-    monkeypatch.setattr(datamarts, "__path__", [*datamarts.__path__, str(tmp_path)])
-    importlib.invalidate_caches()
-    yield tmp_path
-    for name in [n for n in sys.modules if n.startswith("datamarts.zz_")]:
-        del sys.modules[name]
-
-
-def test_the_repo_marts_are_found():
-    assert [package.__name__ for package in discover_packages()] == ["datamarts.stockout_risk"]
-
-
-def test_a_new_mart_is_picked_up_without_editing_a_shared_file(extra_marts):
-    _make_mart(
-        extra_marts,
-        "zz_new_mart",
-        tasks=["ingest_new"],
-        sql="""
-            USE IDENTIFIER(:catalog || '.silver');
-            CREATE TABLE IF NOT EXISTS new_thing (id STRING NOT NULL, amount DECIMAL(10,2));
-        """,
-    )
-
-    found = discover()
-
-    assert "ingest_new" in found.tasks
-    assert found.declared["silver.new_thing"] == {"id": "string", "amount": "decimal(10,2)"}
-    assert "silver.sales_daily" in found.declared  # the real jobs and packages are still there
-
-
-def test_a_folder_with_only_sql_is_declared_without_python(extra_marts):
-    _make_mart(
-        extra_marts,
-        "zz_sql_only",
-        sql="CREATE TABLE IF NOT EXISTS zz_mart.facts (id INT);",
-    )
-
-    assert discover().declared["zz_mart.facts"] == {"id": "int"}
+from lakehouse.tasks import DECLARED, TASKS, discover
 
 
 def _notebook(path, *cells):
-    path.parent.mkdir(parents=True, exist_ok=True)
     code = [{"cell_type": "code", "id": str(i), "source": [c]} for i, c in enumerate(cells)]
     path.write_text(json.dumps({"cells": code}))
 
 
-def test_a_notebook_only_mart_declares_its_tables_and_skips_landing_notebooks(extra_marts):
-    package = extra_marts / "zz_notebooks"
-    package.mkdir()
-    (package / "__init__.py").write_text("")
-    _notebook(package / "notebooks" / "ingest.ipynb", "print('writes files only')")
-    _notebook(
-        package / "notebooks" / "bronze.ipynb",
-        'target = f"{catalog}.bronze.zz_prices"\n',
-        'spark.sql(f"CREATE TABLE IF NOT EXISTS {target} (week DATE, price DOUBLE)")',
-    )
-
-    assert discover().declared["bronze.zz_prices"] == {"week": "date", "price": "double"}
-
-
-def test_a_notebook_that_creates_a_table_without_a_target_line_fails(extra_marts):
-    package = extra_marts / "zz_no_target"
-    package.mkdir()
-    (package / "__init__.py").write_text("")
-    _notebook(
-        package / "notebooks" / "bronze.ipynb", 'spark.sql("CREATE TABLE IF NOT EXISTS t (a INT)")'
-    )
-
-    with pytest.raises(ValueError, match=r"bronze\.ipynb names no"):
-        discover()
-
-
-def test_a_duplicate_task_name_names_both_packages(extra_marts):
-    _make_mart(extra_marts, "zz_first", tasks=["same_task"])
-    _make_mart(extra_marts, "zz_second", tasks=["same_task"])
-
-    with pytest.raises(ValueError, match=r"same_task.*datamarts\.zz_first.*datamarts\.zz_second"):
-        discover()
-
-
-def test_a_duplicate_table_names_both_packages(extra_marts):
-    for name in ("zz_first", "zz_second"):
-        _make_mart(extra_marts, name, sql="CREATE TABLE IF NOT EXISTS silver.twice (id INT);")
-
-    with pytest.raises(
-        ValueError, match=r"silver\.twice.*datamarts\.zz_first.*datamarts\.zz_second"
-    ):
-        discover()
-
-
-def test_every_pipeline_task_comes_from_a_package():
-    assert {"simulate_inventory", "dq_checks"} <= set(TASKS)
-    assert "conformed.dim_store" in DECLARED  # declared by the job `conformed_dimensions`
-
-
-def _make_job(root, name, sql):
+def _make_job(root, name, sql="", contract=None):
     """A job folder with one SQL step; like the real ones, it has no `__init__.py`."""
     (root / name).mkdir()
     (root / name / "01_tables.sql").write_text(sql)
+    if contract is not None:
+        (root / name / "contract.json").write_text(json.dumps(contract))
 
 
 @pytest.fixture
@@ -141,9 +38,58 @@ def test_a_job_folder_is_discovered_and_owns_its_tables(extra_jobs):
     assert "silver.hidden" not in found.declared
 
 
-def test_a_table_declared_by_a_job_and_a_package_fails(extra_jobs, extra_marts):
-    _make_mart(extra_marts, "zz_src", sql="CREATE TABLE IF NOT EXISTS silver.twice (id INT);")
-    _make_job(extra_jobs, "zz_job", "CREATE TABLE IF NOT EXISTS silver.twice (id INT);")
+def test_a_sql_only_job_is_declared_with_the_schema_of_its_use_line(extra_jobs):
+    _make_job(
+        extra_jobs,
+        "zz_sql",
+        "USE IDENTIFIER(:catalog || '.zz_mart');\nCREATE TABLE IF NOT EXISTS facts (id INT);",
+    )
 
-    with pytest.raises(ValueError, match=r"silver\.twice.*datamarts\.zz_src.*jobs\.zz_job"):
+    assert discover().declared["zz_mart.facts"] == {"id": "int"}
+
+
+def test_a_notebook_step_declares_the_table_it_creates(extra_jobs):
+    (extra_jobs / "zz_nb").mkdir()
+    _notebook(
+        extra_jobs / "zz_nb" / "01_bronze.ipynb",
+        'target = f"{catalog}.bronze.zz_prices"\n',
+        'spark.sql(f"CREATE TABLE IF NOT EXISTS {target} (week DATE, price DOUBLE)")',
+    )
+
+    assert discover().declared["bronze.zz_prices"] == {"week": "date", "price": "double"}
+
+
+def test_a_notebook_that_creates_a_table_without_a_target_line_fails(extra_jobs):
+    (extra_jobs / "zz_bad").mkdir()
+    _notebook(
+        extra_jobs / "zz_bad" / "01_bronze.ipynb",
+        'spark.sql("CREATE TABLE IF NOT EXISTS t (a INT)")',
+    )
+
+    with pytest.raises(ValueError, match=r"01_bronze\.ipynb names no"):
         discover()
+
+
+def test_a_table_declared_by_two_jobs_names_both(extra_jobs):
+    for name in ("zz_first", "zz_second"):
+        _make_job(extra_jobs, name, "CREATE TABLE IF NOT EXISTS silver.twice (id INT);")
+
+    with pytest.raises(ValueError, match=r"silver\.twice.*jobs\.zz_first.*jobs\.zz_second"):
+        discover()
+
+
+def test_a_job_may_publish_a_contract_and_two_jobs_cannot_share_a_table_in_it(extra_jobs):
+    contract = {"zz.vw_latest": {"id": "INTEGER", "price": "DECIMAL(10,2)"}}
+    _make_job(extra_jobs, "zz_first", contract=contract)
+
+    assert discover().contract["zz.vw_latest"] == {"id": "int", "price": "decimal(10,2)"}
+    assert discover().contract["stockout_risk.vw_stockout_risk_latest"]["p_stockout"] == "double"
+
+    _make_job(extra_jobs, "zz_second", contract=contract)
+    with pytest.raises(ValueError, match=r"zz\.vw_latest.*jobs\.zz_first.*jobs\.zz_second"):
+        discover()
+
+
+def test_the_only_wheel_task_is_dq_checks():
+    assert set(TASKS) == {"dq_checks"}
+    assert "conformed.dim_store" in DECLARED  # declared by the job `conformed_dimensions`

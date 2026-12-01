@@ -65,9 +65,9 @@ Terraform creates the scopes and who may use them, never a value, so no key reac
 
 ## Jobs and the code they run
 
-Defined in [databricks.yml](../databricks.yml), [resources/stockout_radar_pipeline.job.yml](../resources/stockout_radar_pipeline.job.yml) the `jobs/<name>/` folders (their job files are generated into `resources/jobs/`), and the `job.yml` next to each datamart.
+Defined in [databricks.yml](../databricks.yml), [resources/stockout_radar_pipeline.job.yml](../resources/stockout_radar_pipeline.job.yml) and the `jobs/<name>/` folders (their job files are generated into `resources/jobs/`).
 
-There are five jobs: `m5`, `open_meteo`, `conformed_dimensions`, `mart_stockout_risk` and the orchestrator `stockout_radar_pipeline`, which runs the other four in order and then `dq_checks`. Every job of an environment runs as that environment's identity, so a child job has the same rights as the orchestrator that starts it. The app may run the orchestrator only: it has `CAN_MANAGE_RUN` on `stockout_radar_pipeline`.
+There are five jobs: `m5`, `open_meteo`, `conformed_dimensions`, `stockout_risk` and the orchestrator `stockout_radar_pipeline`, which runs the other four in order and then `dq_checks`. Every job of an environment runs as that environment's identity, so a child job has the same rights as the orchestrator that starts it. The app may run the orchestrator only: it has `CAN_MANAGE_RUN` on `stockout_radar_pipeline`.
 
 | | dev | staging | prod |
 |---|---|---|---|
@@ -77,14 +77,14 @@ There are five jobs: `m5`, `open_meteo`, `conformed_dimensions`, `mart_stockout_
 | Engineers on the job | `CAN_MANAGE` | `CAN_VIEW` | `CAN_VIEW` |
 | Others | none | none | app: `CAN_MANAGE_RUN` on the orchestrator |
 
-The jobs read their SQL files and notebooks from the deployment folder at run time, and install the wheel from there. So whoever can write that folder controls what the jobs run, with their identity. That is why staging and prod deploy into each service principal's own folder, which only that principal and workspace admins can open. The bundle uploads only the `.sql` files and notebooks under `sources/`, `conformed/` and `datamarts/`; the Python goes in the wheel.
+The jobs read their SQL files and notebooks from the deployment folder at run time, and install the wheel from there. So whoever can write that folder controls what the jobs run, with their identity. That is why staging and prod deploy into each service principal's own folder, which only that principal and workspace admins can open. The bundle uploads only the `.sql` files and notebooks under `jobs/`; the Python goes in the wheel.
 
 ## What `dq_checks` enforces
 
 The last task of every run fails the run, with one error that lists every problem, when:
-- a quality rule of the run failed, the gold risk snapshot is stale, or its row count differs from the series count;
+- a quality rule of the run failed (stale gold or a wrong risk row count fails the mart job's own `gold_checks` step);
 - a table differs from the schema the code declares (the `CREATE` statements, silver and ops specs and bronze schemas): a missing table, a missing or unexpected column, or a different type, as `schema drift <schema>.<table>: ...`. Tables the code does not declare are ignored; views are checked only through the contract;
-- a table or view the app reads lacks a column or type listed in `datamarts/stockout_risk/contract.json`, as `contract <schema>.<table>: ...`.
+- a table or view the app reads lacks a column or type listed in `jobs/stockout_risk/contract.json`, as `contract <schema>.<table>: ...`.
 
 It runs in every environment, so a hand-made change to a table in staging or prod fails the next run. See [RUNBOOK.md](RUNBOOK.md), "Change a table's columns".
 
@@ -108,12 +108,11 @@ Who may push `v*` tags is the real release permission, so a tag ruleset limits i
 | Platform (also the default) | `infra/`, `.github/`, `databricks.yml`, `resources/`, `lakehouse/`, `scripts/`, `pyproject.toml`, `uv.lock`, `Makefile` | Platform |
 | Each job (including each source system) | `jobs/<name>/` (one line for all of `jobs/`) | The engineers who own that integration |
 | Conformed dimensions | `jobs/conformed_dimensions/` (under the `jobs/` line) | Data modeling, with every mart's agreement |
-| Each datamart | `datamarts/<mart>/` | The mart's domain engineers |
 | The app | `frontend/` | The app's developers |
 
 A pull request requests a review from the owners of every file it touches, never from its author. Today every line names Vitor, the only person on the project, and GitHub doesn't let authors approve their own pull requests, so a review is **not required** ([DECISIONS #63](DECISIONS.md)). With a team, the owners become GitHub teams and the `main` ruleset requires a code owner's approval ([Going public](#going-public-done-2026-11-30)).
 
-`tests/test_codeowners.py` fails when a source or datamart folder has no line of its own, so a new one can't land without an owner.
+`tests/test_codeowners.py` fails when `jobs/` or a platform path loses its line, so a new job can't land without an owner.
 
 ## Check it yourself
 

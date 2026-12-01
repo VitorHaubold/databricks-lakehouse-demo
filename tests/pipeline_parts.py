@@ -1,32 +1,31 @@
-"""The marts and jobs of the pipeline put together, for tests that run all of it.
+"""The jobs of the pipeline put together, for tests that run all of it.
 
-Every package under `datamarts/` is found by `lakehouse.tasks`, so a new one is included with no
-edit here. Importable in tests through `pythonpath` in pyproject.toml.
+Importable in tests through `pythonpath` in pyproject.toml.
 """
 
 import shutil
 
 from notebooks import run_notebook
 
-from lakehouse.silver import ensure_silver_tables
-from lakehouse.tasks import discover_packages
-
-PACKAGES = discover_packages()
-
-
-def _merged(attribute: str) -> dict:
-    return {
-        key: value for package in PACKAGES for key, value in getattr(package, attribute, {}).items()
-    }
-
-
-SILVER_TABLES = _merged("TABLES")
 M5_BRONZE = ("m5_sales_wide", "m5_sales_feed", "m5_calendar", "m5_sell_prices")
 
 
 def gold_schema(table: str) -> str:
     """The schema of a gold table: the dimensions are conformed, every fact is the mart's."""
     return "conformed" if table.startswith("dim_") else "stockout_risk"
+
+
+def run_mart(spark, names, step: str, run_id: str = "run-1", **options):
+    """Run a step of the `stockout_risk` job (`01_simulate_inventory`, `08_fact_stockout_risk_store`
+    ...) on local Spark. `options` are `code_cells` and the widgets (`as_of_date`)."""
+    return run_notebook(
+        spark,
+        f"jobs/stockout_risk/{step}.ipynb",
+        catalog=names.catalog,
+        env="dev",
+        run_id=run_id,
+        **options,
+    )
 
 
 def run_weather(spark, names, step: str, volumes, run_id: str = "run-1", code_cells=None):
@@ -93,9 +92,9 @@ def land_weather(synthetic_root, volumes, names) -> None:
 
 
 def ensure_all_silver_tables(spark, names) -> None:
-    """The tables of the marts, and those the jobs create: their CREATE is in the first two code
-    cells of the notebook (`silver.weather_daily`, the m5 tables)."""
-    ensure_silver_tables(spark, names, SILVER_TABLES)
+    """The silver tables the jobs create: their CREATE is in the first code cells of the notebook
+    (`silver.weather_daily`, the m5 tables, the two simulated tables)."""
+    run_mart(spark, names, "01_simulate_inventory", code_cells=3)
     run_weather(spark, names, "03_silver", None, code_cells=2)
     for step in ("02_bronze", "03_silver_reference", "04_silver_sales"):
         run_m5(spark, names, step, None, code_cells=2)

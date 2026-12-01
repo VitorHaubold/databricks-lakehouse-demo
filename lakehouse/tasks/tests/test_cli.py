@@ -7,6 +7,90 @@ from lakehouse.tasks import DECLARED, DECLARED_BY, TASKS, cli, main
 
 SPARK = object()
 
+# The columns of every table of the stockout-risk mart, as they were before it became a job.
+MART_TABLES = {
+    "silver.sim_inventory_daily": {
+        "closing_units": "int",
+        "data_source": "string",
+        "inventory_date": "date",
+        "item_id": "string",
+        "lost_sales_units": "int",
+        "opening_units": "int",
+        "received_units": "int",
+        "sold_units": "int",
+        "store_id": "string",
+    },
+    "silver.sim_purchase_orders": {
+        "actual_arrival_date": "date",
+        "data_source": "string",
+        "expected_arrival_date": "date",
+        "is_delayed": "boolean",
+        "item_id": "string",
+        "order_date": "date",
+        "po_id": "string",
+        "qty_ordered": "int",
+        "store_id": "string",
+    },
+    "stockout_risk.fact_demand_forecast": {
+        "as_of_date_key": "int",
+        "forecast_date_key": "int",
+        "forecast_std": "double",
+        "forecast_units": "double",
+        "item_id": "string",
+        "store_id": "string",
+    },
+    "stockout_risk.fact_inventory_daily": {
+        "closing_units": "int",
+        "data_source": "string",
+        "date_key": "int",
+        "item_id": "string",
+        "lost_sales_units": "int",
+        "received_units": "int",
+        "store_id": "string",
+    },
+    "stockout_risk.fact_sales_daily": {
+        "date_key": "int",
+        "item_id": "string",
+        "revenue": "decimal(18,2)",
+        "sell_price": "decimal(10,2)",
+        "store_id": "string",
+        "units_sold": "int",
+    },
+    "stockout_risk.fact_stockout_risk": {
+        "as_of_date_key": "int",
+        "data_source": "string",
+        "days_of_cover": "double",
+        "est_stockout_date": "date",
+        "forecast_std_7d": "double",
+        "forecast_units_7d": "double",
+        "inbound_units_7d": "int",
+        "item_id": "string",
+        "on_hand_units": "int",
+        "p_stockout": "double",
+        "risk_level": "string",
+        "store_id": "string",
+        "top_reason": "string",
+    },
+    "stockout_risk.fact_stockout_risk_store": {
+        "as_of_date_key": "int",
+        "data_source": "string",
+        "forecast_units_7d": "double",
+        "inbound_units_7d": "bigint",
+        "items": "int",
+        "on_hand_units": "bigint",
+        "risk_level": "string",
+        "store_id": "string",
+        "top_reason": "string",
+    },
+    "stockout_risk.fact_weather_daily": {
+        "date_key": "int",
+        "precipitation_mm": "double",
+        "state_id": "string",
+        "temp_max_c": "double",
+        "temp_min_c": "double",
+    },
+}
+
 
 @pytest.fixture(autouse=True)
 def fake_spark(monkeypatch):
@@ -29,7 +113,6 @@ def test_catalog_defaults_from_env(monkeypatch):
 
     assert [ctx.names.catalog for ctx in seen] == ["staging_supply_chain", "spark_catalog"]
     assert seen[0].run_id == "local"
-    assert seen[0].as_of_date is None
     assert seen[0].spark is SPARK
 
 
@@ -81,6 +164,12 @@ def test_the_conformed_dimensions_keep_their_columns_and_belong_to_their_job():
         assert DECLARED_BY[f"conformed.{table}"] == "jobs.conformed_dimensions"
 
 
+def test_the_stockout_risk_tables_keep_their_columns_and_belong_to_their_job():
+    for table, columns in MART_TABLES.items():
+        assert DECLARED[table] == columns, table
+        assert DECLARED_BY[table] == "jobs.stockout_risk", table
+
+
 def test_every_pipeline_table_is_declared_with_its_columns():
     declared = DECLARED
 
@@ -88,8 +177,8 @@ def test_every_pipeline_table_is_declared_with_its_columns():
     assert declared["ops.pipeline_runs"]["started_ts"] == "timestamp"
     assert declared["bronze.open_meteo_daily"]["location_id"] == "string"
     for table in (
-        "stockout_risk.fact_stockout_risk",  # a SQL file of the mart
-        "stockout_risk.fact_stockout_risk_store",  # the mart's notebook
+        "stockout_risk.fact_stockout_risk",  # a SQL step of the mart job
+        "stockout_risk.fact_stockout_risk_store",  # a notebook step of the mart job
         "silver.sim_inventory_daily",
         "ops.ingest_watermarks",
         "ops.dq_results",

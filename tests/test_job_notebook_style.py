@@ -8,10 +8,11 @@ import pytest
 
 JOBS = Path(__file__).resolve().parents[1] / "jobs"
 NOTEBOOKS = sorted(path for path in JOBS.glob("*/*.ipynb"))  # `_generate` is platform code
-ALLOWED_FUNCTION = "merge_batch"  # foreachBatch needs a function
+ALLOWED_FUNCTIONS = {"merge_batch", "simulate_series"}  # foreachBatch and applyInPandas
 ADVICE = (
-    "job notebooks are plain top-to-bottom scripts; the only function allowed is merge_batch "
-    "for foreachBatch (see docs/ADDING_A_JOB.md, 'How a step should look')"
+    "job notebooks are plain top-to-bottom scripts; the only functions allowed are the ones "
+    "Spark calls for you: merge_batch (foreachBatch) and simulate_series (applyInPandas) "
+    "(see docs/ADDING_A_JOB.md, 'How a step should look')"
 )
 
 
@@ -28,7 +29,7 @@ def _problems(path: Path) -> list[str]:
             where = f"{path.parent.name}/{path.name}, cell {number}, line {node.lineno}"
             if isinstance(node, ast.ClassDef):
                 problems.append(f"{where}: class {node.name}")
-            elif node.name != ALLOWED_FUNCTION:
+            elif node.name not in ALLOWED_FUNCTIONS:
                 problems.append(f"{where}: def {node.name}")
             if node.decorator_list:
                 problems.append(f"{where}: decorator on {node.name}")

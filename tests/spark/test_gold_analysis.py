@@ -1,4 +1,4 @@
-"""The mart's example queries (`sql/analysis`) run on gold tables built from hand-made rows."""
+"""The mart's example queries (`jobs/stockout_risk/analysis`) run on hand-made gold tables."""
 
 from datetime import date, timedelta
 from pathlib import Path
@@ -8,7 +8,7 @@ from pipeline_parts import ensure_all_silver_tables, gold_schema
 
 pytestmark = pytest.mark.spark
 
-ANALYSIS = Path(__file__).resolve().parents[2] / "datamarts" / "stockout_risk" / "sql" / "analysis"
+ANALYSIS = Path(__file__).resolve().parents[2] / "jobs" / "stockout_risk" / "analysis"
 SILVER = ("sales_daily", "calendar_days", "weather_daily", "items", "stores", "sim_inventory_daily")
 GOLD = (
     "dim_date",
@@ -25,11 +25,11 @@ GOLD_FILES = [
     "01_dim_date.sql",
     "02_dim_store.sql",
     "03_dim_item.sql",
-    "04_fact_sales_daily.sql",
-    "05_fact_weather_daily.sql",
-    "07_fact_demand_forecast.sql",
-    "08_fact_stockout_risk.sql",
-    "09_vw_stockout_risk_latest.sql",
+    "02_fact_sales_daily.sql",
+    "03_fact_weather_daily.sql",
+    "05_fact_demand_forecast.sql",
+    "06_fact_stockout_risk.sql",
+    "07_vw_stockout_risk_latest.sql",
 ]
 
 
