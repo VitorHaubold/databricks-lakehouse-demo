@@ -87,23 +87,10 @@ source_modules = ["datamarts.stockout_risk.simulation"]
 forbidden_modules = ["lakehouse", "pyspark", "requests"]
 
 [[tool.importlinter.contracts]]
-name = "bronze depends only on config"
-type = "forbidden"
-source_modules = ["lakehouse.bronze"]
-forbidden_modules = [
-    "lakehouse.quality",
-    "lakehouse.silver",
-    "lakehouse.runtime",
-    "pandas",
-    "requests",
-]
-
-[[tool.importlinter.contracts]]
 name = "quality depends only on config"
 type = "forbidden"
 source_modules = ["lakehouse.quality"]
 forbidden_modules = [
-    "lakehouse.bronze",
     "lakehouse.silver",
     "lakehouse.runtime",
     "pandas",
@@ -111,17 +98,16 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "silver depends only on config and quality"
+name = "silver depends only on config"
 type = "forbidden"
 source_modules = ["lakehouse.silver"]
-forbidden_modules = ["lakehouse.bronze", "lakehouse.runtime", "pandas", "requests"]
+forbidden_modules = ["lakehouse.quality", "lakehouse.runtime", "pandas", "requests"]
 
 [[tool.importlinter.contracts]]
 name = "runtime depends only on config"
 type = "forbidden"
 source_modules = ["lakehouse.runtime"]
 forbidden_modules = [
-    "lakehouse.bronze",
     "lakehouse.quality",
     "lakehouse.silver",
     "pandas",
@@ -133,7 +119,6 @@ name = "the platform imports no mart, except tasks"
 type = "forbidden"
 source_modules = [
     "lakehouse.config",
-    "lakehouse.bronze",
     "lakehouse.quality",
     "lakehouse.silver",
     "lakehouse.runtime",
@@ -146,7 +131,6 @@ type = "forbidden"
 source_modules = [
     "datamarts",
     "lakehouse.config",
-    "lakehouse.bronze",
     "lakehouse.quality",
     "lakehouse.silver",
     "lakehouse.runtime",
