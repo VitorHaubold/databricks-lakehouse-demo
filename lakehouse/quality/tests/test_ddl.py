@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from lakehouse.quality import declared_from_job_folder
+from lakehouse.quality import declared_from_job_folder, declared_from_steps
 
 
 def _notebook(folder, name, *cells, databricks=False):
@@ -76,4 +76,12 @@ def test_a_struct_column_is_one_column(tmp_path):
         "id": "int",
         "daily": "struct<time:array<string>,temp:array<double>>",
         "loc": "string",
+    }
+
+
+def test_declared_from_steps_reads_file_texts_and_skips_other_files():
+    sql = "USE IDENTIFIER(:catalog || '.gold');\nCREATE TABLE IF NOT EXISTS m (a INT);"
+
+    assert declared_from_steps("jobs.x", {"01_m.sql": sql, "settings.yml": "description: x"}) == {
+        "gold.m": {"a": "int"}
     }

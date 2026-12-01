@@ -2,6 +2,7 @@ from lakehouse.quality.check import check
 from lakehouse.quality.ddl import (
     Declared,
     declared_from_job_folder,
+    declared_from_steps,
     normalize_type,
     parse_create_tables,
 )
@@ -23,6 +24,7 @@ __all__ = [
     "check",
     "check_schemas",
     "declared_from_job_folder",
+    "declared_from_steps",
     "ensure_ops_tables",
     "normalize_type",
     "ops_declared",
