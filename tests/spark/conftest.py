@@ -14,7 +14,6 @@ from lakehouse.tasks import DECLARED
 REPO = Path(__file__).resolve().parents[2]
 # Every folder whose SQL the jobs run; `run_gold_sql` finds a file by its (unique) name.
 SQL_FOLDERS = (
-    REPO / "conformed" / "sql",
     *sorted(REPO.glob("datamarts/*/sql")),
     *(d for d in sorted(REPO.glob("jobs/*")) if d.is_dir() and not d.name.startswith("_")),
 )

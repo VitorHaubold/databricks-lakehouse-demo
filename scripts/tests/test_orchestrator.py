@@ -21,11 +21,10 @@ def test_committed_orchestrator_is_up_to_date():
     )
 
 
-def test_chain_runs_jobs_then_conformed_then_marts(tmp_path):
+def test_chain_runs_jobs_then_marts(tmp_path):
     make_repo(
         tmp_path,
         **{
-            "conformed": "conformed_dimensions",
             "datamarts/z": "mart_z",
             "datamarts/y": "mart_y",
             "datamarts/_draft": "mart_draft",
@@ -34,7 +33,6 @@ def test_chain_runs_jobs_then_conformed_then_marts(tmp_path):
     assert orchestrator.child_keys(tmp_path, ["m5", "open_meteo"]) == [
         "m5",
         "open_meteo",
-        "conformed_dimensions",
         "mart_y",
         "mart_z",
     ]
@@ -42,7 +40,7 @@ def test_chain_runs_jobs_then_conformed_then_marts(tmp_path):
     assert "mart_draft" not in text
     assert "- task_key: open_meteo\n          depends_on:\n            - task_key: m5\n" in text
     final = text[text.index("- task_key: dq_checks") :]
-    assert final.count("- task_key: ") == 1 + 5 and "run_if: ALL_DONE" in final
+    assert final.count("- task_key: ") == 1 + 4 and "run_if: ALL_DONE" in final
 
 
 def test_a_folder_without_job_file_is_skipped(tmp_path):

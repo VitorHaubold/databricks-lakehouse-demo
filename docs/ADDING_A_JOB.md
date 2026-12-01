@@ -415,6 +415,6 @@ WHEN NOT MATCHED THEN INSERT *;
 
 ## 9. Existing jobs, until converted
 
-Converted so far: `jobs/open_meteo/` and `jobs/m5/`. Read them as examples: `m5` has a download with a secret, a bronze load of four tables, incremental silver and a reconciliation step.
+Converted so far: `jobs/open_meteo/`, `jobs/m5/` and `jobs/conformed_dimensions/`. Read them as examples: `m5` has a download with a secret, a bronze load of four tables, incremental silver and a reconciliation step; `conformed_dimensions` is plain SQL steps with `run_after` on the silver tables it reads.
 
-`conformed/` and `datamarts/` still use the old style: a Python package, a `job.yml` and an orchestrator. Each moves into `jobs/` one at a time, and v1.0.0 removes the old structure. Do not add new work there. To change one of them today, read its own `AGENTS.md` and `docs/MODULE_TEMPLATE.md`.
+`datamarts/stockout_risk` still uses the old style: a Python package, a `job.yml` and an orchestrator. It moves into `jobs/` next, and v1.0.0 removes the old structure. Do not add new work there. To change it today, read its own `AGENTS.md` and `docs/MODULE_TEMPLATE.md`.

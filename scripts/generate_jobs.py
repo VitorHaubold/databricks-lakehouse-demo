@@ -156,7 +156,7 @@ def ordered(jobs: list[Job], declared_by: dict[str, str]) -> list[Job]:
     """Topological order on `run_after`, ties by name.
 
     A table of another job (`jobs.<name>`) orders the two; a table of the platform (the `ops`
-    tables) orders nothing. A table of `conformed` or a mart is an error: they run after the jobs.
+    tables) orders nothing. A table of a mart is an error: marts run after the jobs.
     Raises `ValueError` naming an unknown table, such an owner or a cycle.
     """
     after: dict[str, set[str]] = {job.name: set() for job in jobs}
@@ -165,7 +165,7 @@ def ordered(jobs: list[Job], declared_by: dict[str, str]) -> list[Job]:
             if table not in declared_by:
                 raise ValueError(f"jobs/{job.name}: run_after {table!r} is not declared by any job")
             owner = declared_by[table]
-            if owner == "conformed" or owner.startswith("datamarts."):
+            if owner.startswith("datamarts."):
                 raise ValueError(f"jobs/{job.name}: {table!r} is {owner}'s; convert {owner} first")
             if owner.startswith("jobs."):
                 after[job.name].add(owner.removeprefix("jobs."))

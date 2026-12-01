@@ -13,7 +13,7 @@ from pipeline_parts import SILVER_TABLES
 from lakehouse.tasks import DECLARED_BY
 
 REPO = Path(__file__).resolve().parents[2]
-OWNERS = ("conformed", "datamarts/*")
+OWNERS = ("datamarts/*",)
 NOTEBOOK_TARGET = re.compile(r'target = f"\{catalog\}\.stockout_radar_\w+\.(\w+)"')
 CREATED = re.compile(
     r"CREATE\s+(?:TABLE\s+IF\s+NOT\s+EXISTS|OR\s+REPLACE\s+VIEW)\s+(\w+)", re.IGNORECASE
