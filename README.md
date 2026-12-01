@@ -94,9 +94,9 @@ Measured in this repo; details in the [first-run section](#6-first-run-in-dev) a
 
 ## Roadmap
 
-### v1.0: simpler jobs (approved design, being built)
+### v1.0: simpler jobs (done)
 
-Today a new source means a Python package, its own job file and an admin applying Terraform. The approved design ([spec](docs/superpowers/specs/2026-11-30-simple-jobs-design.md), [plan](docs/superpowers/plans/2026-11-30-simple-jobs.md)) cuts that down to what a data engineer actually writes:
+Before v1, a new source meant a Python package, its own job file and an admin applying Terraform. The design ([spec](docs/superpowers/specs/2026-11-30-simple-jobs-design.md), [plan](docs/superpowers/plans/2026-11-30-simple-jobs.md)) cut that down to what a data engineer actually writes:
 
 ```mermaid
 flowchart LR
@@ -116,16 +116,16 @@ flowchart LR
 - **Infrastructure:** CI applies the Terraform after merge. No person can act as the staging or prod service principal.
 - **Ownership:** three rules keep it safe. Each table has one owning job, each source is ingested by one job, and jobs that share a table don't collide.
 
-The current releases are v0.x. **v1.0.0 is tagged only when the simplification is complete**:
+**v1.0.0 is the simplification, complete:**
 1. **The platform pieces:** the generator, table discovery in `jobs/`, the shared `gold` schema, CI applying Terraform, and service principal secrets isolated.
-2. **Fuel prices** runs as the first new-style job, from dev to prod.
-3. **Every existing job is converted** into `jobs/`, one pull request each, each proven equal in staging by row counts and the drift check: Open-Meteo, M5, the conformed dimensions and the stockout-risk mart (all done).
-4. **The old structure is deleted:** `datamarts/` and the custom bronze and silver engines are gone (done). What remains of `lakehouse/` is `check`, the ops tables, `log_run` and `dq_checks` with the drift and contract checks.
+2. **Every existing job is converted** into `jobs/`, one pull request each, each proven equal in staging by row counts and the drift check: Open-Meteo, M5, the conformed dimensions and the stockout-risk mart.
+3. **The old structure is deleted:** `sources/`, `datamarts/` and the custom bronze and silver engines are gone. What remains of `lakehouse/` is `check`, the ops tables, `log_run` and `dq_checks` with the drift and contract checks.
 
 After v1, in order:
-1. **Governance:** a second datamart on the same conformed dimensions, and one additive schema change taken through all three environments.
-2. **ETL performance and quality work.**
-3. **An agent layer on top of gold:** an MCP server over the `vw_*` views.
+1. **Fuel prices:** a data engineer builds it from [docs/ADDING_A_JOB.md](docs/ADDING_A_JOB.md) as the first new-style job, from dev to prod.
+2. **Governance:** a second datamart on the same conformed dimensions, and one additive schema change taken through all three environments.
+3. **ETL performance and quality work.**
+4. **An agent layer on top of gold:** an MCP server over the `vw_*` views.
 
 ## Real vs simulated
 

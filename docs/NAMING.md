@@ -42,14 +42,12 @@ integration layers (`landing`, `bronze`, `silver`), conformed dimensions are bui
 
 | Object | Pattern | Example |
 |---|---|---|
-| Source job | `source_<system>`, in `sources/<system>/job.yml` | `source_m5` |
-| Conformed job | `conformed_dimensions`, in `conformed/job.yml` | `conformed_dimensions` |
-| Datamart job | `mart_<mart>`, in `datamarts/<mart>/job.yml` | `mart_stockout_risk` |
-| Job folder | `jobs/<name>/` (`^[a-z][a-z0-9_]*$`): steps `NN_<what>.ipynb` or `.sql`, and `settings.yml`; the job key is the folder name; `landing.<name>` is its landing volume when `landing_volume: true` | `jobs/fuel_prices/` |
-| Orchestrator job | `<project>_pipeline`, in `resources/`; runs the jobs above in order | `stockout_radar_pipeline` |
-| Task | `<layer>_<entity>` or a verb | `silver_sales_daily`, `ingest_weather`, `reconcile` |
-| SQL file | `<owner>/sql/NN_<table>.sql` (run order); `98_comments.sql` and `99_tags.sql` for comments and tags | `datamarts/stockout_risk/sql/08_fact_stockout_risk.sql` |
-| Python package | `lakehouse/<module>`, `sources/<system>`, `datamarts/<mart>` | `sources/open_meteo` |
+| Job folder | `jobs/<name>/` (`^[a-z][a-z0-9_]*$`): steps `NN_<what>.ipynb` or `.sql`, and `settings.yml`; the job key is the folder name; `landing.<name>` is its landing volume when `landing_volume: true` | `jobs/fuel_prices/`, `jobs/m5/` |
+| Job step | `NN_<what>.ipynb` or `NN_<what>.sql`, run in number order; the task key is `<what>` | `03_silver.ipynb` (task `silver`), `10_tags.sql` |
+| Generated job file | `resources/jobs/<name>.job.yml`, written by `make jobs` or Run all in `jobs/_generate`; never edited by hand | `resources/jobs/m5.job.yml` |
+| Orchestrator job | `<project>_pipeline`, in `resources/`; runs every job in `run_after` order, then `dq_checks` | `stockout_radar_pipeline` |
+| Run log task name | the name a step passes to `log_run` | `silver_weather_daily`, `simulate_inventory` |
+| Python package | `lakehouse/<module>` (the platform only) | `lakehouse/quality` |
 
 ## Identities
 
