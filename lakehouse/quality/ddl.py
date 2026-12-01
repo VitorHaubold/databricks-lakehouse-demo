@@ -128,9 +128,9 @@ def parse_create_tables(sql: str) -> Declared:
     return declared
 
 
-def _notebook_code(path) -> str:
+def _notebook_code(text: str) -> str:
     """The code cells of a notebook as one text; `source` is a list of lines or one string."""
-    cells = json.loads(path.read_text())["cells"]
+    cells = json.loads(text)["cells"]
     sources = ["".join(c["source"]) for c in cells if c["cell_type"] == "code"]
     return "\n".join(sources)
 
@@ -157,16 +157,25 @@ def _notebook_declared(name: str, code: str) -> Declared:
     return declared
 
 
+def declared_from_steps(package: str, steps: dict[str, str]) -> Declared:
+    """The tables created by step files, given as `{file name: text}` (`*.sql`, `*.ipynb`).
+
+    `package` names the job folder (`jobs.fuel_prices`, used in errors). Other files are skipped.
+    """
+    declared: Declared = {}
+    for name, text in sorted(steps.items()):
+        if name.endswith(".sql"):
+            declared.update(parse_create_tables(text))
+        elif name.endswith(".ipynb"):
+            declared.update(_notebook_declared(f"{package}/{name}", _notebook_code(text)))
+    return declared
+
+
 def declared_from_job_folder(package: str, folder: str) -> Declared:
     """The tables created by the step files (`*.sql`, `*.ipynb`) at the root of a job folder.
 
     `package` names the folder (`jobs.fuel_prices`, used in errors); `folder` is its path. A job
     folder is not a Python package, so it is read from disk.
     """
-    declared: Declared = {}
-    for path in sorted(Path(folder).iterdir(), key=lambda p: p.name):
-        if path.name.endswith(".sql"):
-            declared.update(parse_create_tables(path.read_text()))
-        elif path.name.endswith(".ipynb"):
-            declared.update(_notebook_declared(f"{package}/{path.name}", _notebook_code(path)))
-    return declared
+    files = [path for path in Path(folder).iterdir() if path.suffix in (".sql", ".ipynb")]
+    return declared_from_steps(package, {path.name: path.read_text() for path in files})

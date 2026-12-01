@@ -9,7 +9,6 @@ or tests in a subfolder. Folders starting with `_` are not jobs. Run `make jobs`
 """
 
 import json
-import re
 import sys
 from dataclasses import dataclass
 from importlib import import_module
@@ -18,16 +17,11 @@ from pathlib import Path
 import orchestrator
 import yaml
 
+from lakehouse.validate import Violation, read_job_files, step_names, task_key, validate
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 JOBS_DIR = Path("jobs")
 OUTPUT_DIR = Path("resources/jobs")
-NAME = re.compile(r"^[a-z][a-z0-9_]*$")
-STEP = re.compile(r"^(\d{2})_([a-z0-9_]+)\.(ipynb|sql)$")
-TABLE = re.compile(r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")
-KEYS = {"description", "schedule", "run_after", "landing_volume"}
-STEP_RULE = (
-    "a step is named NN_<what>.ipynb or NN_<what>.sql (two digits, lower case, e.g. 01_load.ipynb)"
-)
 CONDITION = "ANY_UPDATED"
 
 HEADER = (
@@ -51,95 +45,33 @@ def _quote(text: str) -> str:
     return json.dumps(text)
 
 
-def _settings(folder: Path) -> dict:
-    where = f"{folder.name}/settings.yml"
-    path = folder / "settings.yml"
-    if not path.is_file():
-        raise ValueError(f"{where}: missing; a job folder needs a settings.yml with a description")
-    try:
-        data = yaml.safe_load(path.read_text())
-    except yaml.YAMLError as error:
-        raise ValueError(f"{where}: not valid YAML ({error})") from error
-    if not isinstance(data, dict):
-        raise ValueError(f"{where}: must be a mapping with at least `description`")
-    if unknown := sorted(set(data) - KEYS):
-        raise ValueError(f"{where}: unknown key(s) {unknown}; allowed: {sorted(KEYS)}")
-    description = data.get("description")
-    if not isinstance(description, str) or not description.strip():
-        raise ValueError(f"{where}: `description` is required and must be text")
-    if "schedule" in data and "run_after" in data:
-        raise ValueError(f"{where}: use `schedule` or `run_after`, not both")
-    schedule = data.get("schedule")
-    if schedule is not None and not isinstance(schedule, str):
-        raise ValueError(f"{where}: `schedule` must be a Quartz cron string")
-    run_after = data.get("run_after", [])
-    if not isinstance(run_after, list) or not all(
-        isinstance(table, str) and TABLE.match(table) for table in run_after
-    ):
-        raise ValueError(f"{where}: `run_after` must be a list of schema.table names")
-    if not isinstance(data.get("landing_volume", False), bool):
-        raise ValueError(f"{where}: `landing_volume` must be true or false")
-    return data
-
-
-def _steps(folder: Path) -> tuple[str, ...]:
-    steps: dict[str, str] = {}
-    for path in sorted(folder.iterdir()):
-        name = path.name
-        if (
-            path.is_dir()
-            or name.startswith(".")
-            or name in ("settings.yml", "README.md", "contract.json")
-        ):
-            continue
-        if name.endswith(".py"):
-            raise ValueError(
-                f"{folder.name}/{name}: source-format notebooks are not supported; "
-                f"save it as Jupyter (.ipynb). {STEP_RULE}"
-            )
-        match = STEP.match(name)
-        if not match:
-            raise ValueError(f"{folder.name}/{name}: not a step or a known file; {STEP_RULE}")
-        if match[1] in steps:
-            raise ValueError(
-                f"{folder.name}/{name}: step number {match[1]}_ is already used by "
-                f"{steps[match[1]]}; {STEP_RULE}"
-            )
-        steps[match[1]] = name
-    if not steps:
-        raise ValueError(f"{folder.name}: no steps; {STEP_RULE}")
-    result = tuple(steps[number] for number in sorted(steps))
-    keys = [_task_key(step) for step in result]
-    if len(set(keys)) != len(keys):
-        raise ValueError(f"{folder.name}: two steps would make the same task name {sorted(keys)}")
-    return result
-
-
-def _task_key(step: str) -> str:
-    return step.split("_", 1)[1].rsplit(".", 1)[0]
+def _violations(violations: list[Violation]) -> str:
+    return "\n".join(
+        f"{v.path}{'' if v.line is None else f':{v.line}'}: {v.message} ({v.fix})"
+        for v in violations
+    )
 
 
 def load(repo_root: Path) -> list[Job]:
-    """Every `jobs/*/settings.yml`, validated, sorted by name. Raises `ValueError` on any error."""
+    """Every `jobs/*/settings.yml`, sorted by name. Raises `ValueError` naming each violation of
+    the rules in `lakehouse.validate`, or a job name that is taken."""
+    files = read_job_files(repo_root / JOBS_DIR)
+    if violations := validate(files):
+        raise ValueError(_violations(violations))
     jobs = []
-    root = repo_root / JOBS_DIR
-    folders = [p for p in root.iterdir() if p.is_dir()] if root.is_dir() else []
-    for folder in sorted(folders, key=lambda path: path.name):
-        if folder.name.startswith(("_", ".")) or folder.name == "__pycache__":
-            continue
-        if not NAME.match(folder.name):
-            raise ValueError(f"jobs/{folder.name}: a job folder is a lower-case identifier")
-        if folder.name == orchestrator.PIPELINE:
-            raise ValueError(f"jobs/{folder.name}: the job name {folder.name!r} is already taken")
-        data = _settings(folder)
+    for name in sorted({path.split("/")[1] for path in files}):
+        if name == orchestrator.PIPELINE:
+            raise ValueError(f"jobs/{name}: the job name {name!r} is already taken")
+        texts = {path.split("/")[2]: text for path, text in files.items() if f"/{name}/" in path}
+        data = yaml.safe_load(texts["settings.yml"])
         jobs.append(
             Job(
-                name=folder.name,
+                name=name,
                 description=data["description"].strip(),
                 schedule=data.get("schedule"),
                 run_after=tuple(data.get("run_after", [])),
                 landing_volume=data.get("landing_volume", False),
-                steps=_steps(folder),
+                steps=step_names(texts),
             )
         )
     return jobs
@@ -242,11 +174,9 @@ def _trigger(job: Job) -> str:
 
 def _task(job: Job, index: int) -> str:
     step = job.steps[index]
-    text = f"        - task_key: {_task_key(step)}\n"
+    text = f"        - task_key: {task_key(step)}\n"
     if index:
-        text += (
-            f"          depends_on:\n            - task_key: {_task_key(job.steps[index - 1])}\n"
-        )
+        text += f"          depends_on:\n            - task_key: {task_key(job.steps[index - 1])}\n"
     template = NOTEBOOK_TASK if step.endswith(".ipynb") else SQL_TASK
     text += "          timeout_seconds: 900\n          max_retries: 1\n"
     return text + template.format(name=job.name, file=step)

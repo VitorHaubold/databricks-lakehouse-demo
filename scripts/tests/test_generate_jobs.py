@@ -114,6 +114,7 @@ def test_a_folder_without_steps_or_settings_fails(tmp_path):
     make_job(tmp_path, "x", steps=[])
     with pytest.raises(ValueError, match=r"x.*no steps"):
         generate_jobs.load(tmp_path)
+    (tmp_path / "jobs" / "x" / "01_a.sql").write_text("SELECT 1")  # an empty folder is no job
     (tmp_path / "jobs" / "x" / "settings.yml").unlink()
     with pytest.raises(ValueError, match=r"x/settings\.yml"):
         generate_jobs.load(tmp_path)

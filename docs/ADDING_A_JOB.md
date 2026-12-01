@@ -23,7 +23,7 @@ jobs/
 
 | Where | What it is |
 |---|---|
-| `jobs/<name>/NN_<what>.ipynb` or `.sql` | A step. Two digits, lower case, for example `01_land.ipynb`. Each step is one task of the job, so a failed step is retried on its own |
+| `jobs/<name>/NN_<what>.ipynb` or `.sql` | A step (rules `step.name`, `step.number`, `step.task`, `step.ipynb`). Two digits, lower case, for example `01_land.ipynb`. Each step is one task of the job, so a failed step is retried on its own |
 | `jobs/<name>/settings.yml` | The job's settings (next section) |
 | `jobs/_generate.ipynb` | Writes the job definition for you |
 | `resources/jobs/` | The generated job definitions. Never edit these by hand |
@@ -39,7 +39,7 @@ A job may have one step or ten. It may go from a download to a gold table, or do
 | `run_after` | no | A list of `schema.table` names, without the catalog. Not together with `schedule` |
 | `landing_volume` | no | `true` creates a volume `landing.<job>` for downloaded files. Default `false` |
 
-Any other key is an error. A job with neither `schedule` nor `run_after` runs only when you start it by hand.
+Any other key is an error (rules `settings.keys`, `settings.description`, `settings.trigger`, `settings.schedule`, `settings.run_after`, `settings.landing_volume`). A job with neither `schedule` nor `run_after` runs only when you start it by hand.
 
 A job that runs every Monday at 06:00 and keeps files:
 
@@ -72,12 +72,12 @@ A notebook is a script that reads top to bottom, like the worked example in sect
 - No `class`, no decorator and no helper function. If two cells need the same code, write it twice. The only functions allowed are the two that Spark calls for you: `merge_batch(batch, batch_id)` for `foreachBatch` and `simulate_series(pdf)` for `applyInPandas`. Define one in the cell that uses it.
 - Use a loop when the same step runs for a list (`for location in LOCATIONS:`, `for attempt in range(3):`) and keep the body inline.
 - Raise `RuntimeError(f"...")` with a message that says what to check. Never put a secret in it.
-- CI fails a notebook that breaks these rules (`tests/test_job_notebook_style.py`). `jobs/_generate.ipynb` is platform code and is excluded.
+- CI fails a notebook that breaks these rules (rule `notebook.linear`, checked by `lakehouse.validate`; run `uv run stockout-validate jobs` on a laptop). `jobs/_generate.ipynb` is platform code and is excluded.
 
 ### Notebooks
 
 - Save every notebook as Jupyter (`.ipynb`). This is the default format for new notebooks in the workspace, so you normally do nothing. If a notebook was created in source format (a `.py` file), the generator rejects it with "save it as Jupyter (.ipynb)". Create a new notebook in your Git folder and paste the cells into it. You can change your own default under your profile, **Settings**, **Developer**.
-- Read the catalog and the environment from widgets, with a dev default. Never hard-code a catalog:
+- Read the catalog and the environment from widgets, with a dev default. Never hard-code a catalog (rule `catalog.hard_coded`):
 
   ```python
   dbutils.widgets.text("catalog", "dev_supply_chain")
@@ -86,7 +86,7 @@ A notebook is a script that reads top to bottom, like the worked example in sect
   env = dbutils.widgets.get("env")
   ```
 
-- Create each table you write in the step that writes it, with `CREATE TABLE IF NOT EXISTS`, every column and a comment. Set the table name from the catalog in a variable (any name works), or write it inline:
+- Create each table you write in the step that writes it, with `CREATE TABLE IF NOT EXISTS`, every column and a comment (rule `table.create_catalog`). Set the table name from the catalog in a variable (any name works), or write it inline:
 
   ```python
   silver = f"{catalog}.silver.fuel_prices_weekly"
@@ -193,7 +193,7 @@ You are done in dev when the job run ends `SUCCESS` and a second run changes not
 
 ## 6. The three rules
 
-1. **One owner per table.** Exactly one job holds a table's `CREATE`. Other jobs may write to it, never redefine it. If two jobs create the same table, the generator and CI fail and name both.
+1. **One owner per table** (rule `ownership.one_owner`). Exactly one job holds a table's `CREATE`. Other jobs may write to it, never redefine it. If two jobs create the same table, the generator and CI fail and name both.
 2. **One ingestion per source.** One job downloads a source. Every other job reads that job's silver tables.
 3. **Shared writers don't collide.** Several jobs may write one table only if they never run at the same time, or each writes its own slice (a partition or a key range). Say so in a comment next to the table's `CREATE`.
 

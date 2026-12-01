@@ -562,6 +562,9 @@ wheels = [
 name = "stockout-radar"
 version = "0.1.0"
 source = { editable = "." }
+dependencies = [
+    { name = "pyyaml" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -574,13 +577,13 @@ dev = [
     { name = "pyarrow" },
     { name = "pyspark" },
     { name = "pytest" },
-    { name = "pyyaml" },
     { name = "requests" },
     { name = "ruff" },
     { name = "vulture" },
 ]
 
 [package.metadata]
+requires-dist = [{ name = "pyyaml", specifier = ">=6.0.4" }]
 
 [package.metadata.requires-dev]
 dev = [
@@ -593,7 +596,6 @@ dev = [
     { name = "pyarrow", specifier = ">=26.0.1" },
     { name = "pyspark", specifier = "==4.2.0" },
     { name = "pytest", specifier = ">=9.2.0" },
-    { name = "pyyaml", specifier = ">=6.0.4" },
     { name = "requests", specifier = ">=2.31" },
     { name = "ruff", specifier = ">=0.17.6" },
     { name = "vulture", specifier = ">=2.16" },
