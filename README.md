@@ -24,7 +24,7 @@ flowchart LR
   KEY[(secret scope<br/>supply_chain_env)] -. Kaggle token .-> K
   subgraph CAT["Unity Catalog · dev_ / staging_ / prod_supply_chain"]
     L[landing<br/>one volume per source]
-    B[bronze<br/>Auto Loader, append-only]
+    B[bronze<br/>append-only, each file loaded once]
     S[silver<br/>dedupe + MERGE + rules]
     SIM[silver sim_* tables<br/>simulated inventory, labeled]
     C[conformed<br/>dim_date, dim_store, dim_item]
@@ -54,13 +54,13 @@ One orchestrator job runs one job per source and per mart, in order: `m5`, `open
 
 | Area | How it works here |
 |---|---|
-| Environments | Three catalogs, `dev_supply_chain`, `staging_supply_chain` and `prod_supply_chain`, each with the same schemas (`landing`, `bronze`, `silver`, `conformed`, `stockout_risk`, `ops`) |
+| Environments | Three catalogs, `dev_supply_chain`, `staging_supply_chain` and `prod_supply_chain`, each with the same schemas (`landing`, `bronze`, `silver`, `conformed`, `gold`, `stockout_risk`, `ops`) |
 | Identities | `sp_stockout_radar_staging` and `sp_stockout_radar_prod` run the jobs. `sp_stockout_radar_app` only reads prod. The groups `supply_chain_engineers` and `supply_chain_analysts` |
 | Access | Engineers: all privileges on dev, read on staging and prod. Each environment's service principal: what the pipeline needs, per schema. Analysts: read on prod's conformed dimensions and marts. The app: read on `stockout_risk` and `ops` only ([infra/databricks/platform](infra/databricks/platform), [infra/databricks/project](infra/databricks/project)) |
 | Secrets | One scope per environment (`supply_chain_dev`, `supply_chain_staging`, `supply_chain_prod`). Engineers write dev. Each service principal reads its own environment's scope. Only admins write staging and prod. Source API keys never touch a laptop `.env` |
 | Promotion | A PR runs the checks. A merge deploys staging and runs the whole pipeline there, green only on `SUCCESS`. A `v*` tag on a commit that passed staging deploys prod. Nobody edits staging or prod by hand |
 | Guardrails | A Terraform plan guard ([scripts/plan_guard.py](scripts/plan_guard.py)) refuses deletes, replacements and off-pattern names. CODEOWNERS is enforced by a test. Also: schema drift and consumer contract checks, reconciliation, quarantine, gitleaks in pre-commit and CI |
-| AI agents | Rules for humans and agents live in [AGENTS.md](AGENTS.md) and [.claude/settings.json](.claude/settings.json). The repo's permission rules deny agents Terraform applies, secret creation, `git push`, and deploying staging or prod |
+| AI agents | Rules for humans and agents live in [AGENTS.md](AGENTS.md) and [.claude/settings.json](.claude/settings.json). The repo's permission rules deny agents Terraform applies and state changes, secret creation, force pushes and pushes to `main`, and deploying staging or prod |
 
 The full model, and how each rule is enforced, is in [docs/GOVERNANCE.md](docs/GOVERNANCE.md).
 
@@ -71,18 +71,18 @@ The full model, and how each rule is enforced, is in [docs/GOVERNANCE.md](docs/G
 | Legacy wide CSV → Delta medallion, with reconciliation | [jobs/m5/](jobs/m5/) (the notebooks `02_bronze`, `03_silver_reference`, `04_silver_sales` and [05_reconcile](jobs/m5/05_reconcile.ipynb)). The schema restructure: new schemas built side by side, row counts compared, then the old ones dropped (DECISIONS #60, #65 in [docs/DECISIONS.md](docs/DECISIONS.md)) |
 | Job design and its cost | The measured job-split trade-off, DECISIONS #62 in [docs/DECISIONS.md](docs/DECISIONS.md); the Free Edition limits in [docs/LIMITATIONS_LOG.md](docs/LIMITATIONS_LOG.md) |
 | CI/CD across dev, staging and prod | [.github/workflows/](.github/workflows/) (`ci.yml`, `deploy.yml`, `release.yml`), [docs/GOVERNANCE.md](docs/GOVERNANCE.md), [scripts/plan_guard.py](scripts/plan_guard.py) |
-| Terraform across environments | [infra/aws/bootstrap](infra/aws/bootstrap), [infra/aws/main](infra/aws/main), [infra/databricks/platform](infra/databricks/platform), and [infra/databricks/project](infra/databricks/project), whose schemas, volumes and grants are derived from the source and mart folders |
+| Terraform across environments | [infra/aws/bootstrap](infra/aws/bootstrap), [infra/aws/main](infra/aws/main), [infra/databricks/platform](infra/databricks/platform), and [infra/databricks/project](infra/databricks/project), whose schemas, volumes and grants are derived from the `jobs/` folders |
 | Unity Catalog and access control | [infra/databricks/platform](infra/databricks/platform) (catalogs, groups, service principals, secret scopes), [infra/databricks/project](infra/databricks/project) (schema grants) |
 | Data quality and monitoring | [lakehouse/quality](lakehouse/quality), [lakehouse/runtime](lakehouse/runtime), the `ops` schema, and the `dq_checks` task in [lakehouse/tasks](lakehouse/tasks) |
 | Adding or changing a job in the workspace UI | [docs/ADDING_A_JOB.md](docs/ADDING_A_JOB.md) |
 | Data modeling | [jobs/conformed_dimensions/](jobs/conformed_dimensions/) (shared dimensions), [jobs/stockout_risk/](jobs/stockout_risk/) (star schema, `vw_*` views, the consumer contract in [contract.json](jobs/stockout_risk/contract.json)) |
-| Where it's going | The approved design for simpler jobs, where engineers write only PySpark and SQL: [spec](docs/superpowers/specs/2026-11-30-simple-jobs-design.md) and [plan](docs/superpowers/plans/2026-11-30-simple-jobs.md) |
+| How v1 got here, and what's next | The simple-jobs design, where engineers write only PySpark and SQL ([spec](docs/superpowers/specs/2026-11-30-simple-jobs-design.md), [plan](docs/superpowers/plans/2026-11-30-simple-jobs.md)), and the [Roadmap](#roadmap) |
 
 ## Measured
 
 Measured in this repo; details in the [first-run section](#6-first-run-in-dev) and in [docs/DECISIONS.md](docs/DECISIONS.md):
 - **Reconciliation:** bronze to silver matched 1,053,000 = 1,053,000 backfill rows and 7,619,424 = 7,619,424 units, in dev and in staging (0 quarantined in staging).
-- **A fresh build** of every schema from the landing files: `SUCCESS` in 610 s in dev and 596 s in staging, against about 350 to 375 s before the pipeline was split into one job per source and mart (the trade-off is in DECISIONS #62).
+- **A fresh build** of every schema from the landing files, measured when the pipeline was split into one job per source and mart (before the v1 conversions): `SUCCESS` in 610 s in dev and 596 s in staging, against about 350 to 375 s as a single job (the trade-off is in DECISIONS #62).
 - **Risk output:** 1,500 series per as-of date in `fact_stockout_risk` (10 stores × 150 items).
 
 ## Constraints and trade-offs
@@ -142,7 +142,7 @@ M5 has no inventory data, so inventory is simulated. The pipeline replays histor
 
 | Folder | What it holds |
 |---|---|
-| `lakehouse/` | The shared platform: the quality checks, the silver table DDL, `config`, `runtime` and the `tasks` command line the jobs call |
+| `lakehouse/` | The shared platform the notebooks import: `config`, `quality` (the `check` helper and the ops tables), `runtime` (`log_run`) and `tasks` (table discovery and the `dq_checks` task) |
 | `jobs/<name>/` | One job: numbered notebook and SQL steps and a `settings.yml`; the job files in `resources/jobs/` are generated from it (`make jobs`, or Run all in `jobs/_generate`). See [docs/ADDING_A_JOB.md](docs/ADDING_A_JOB.md) |
 | `resources/`, `databricks.yml` | The bundle: targets, and the orchestrator job `stockout_radar_pipeline` (generated by `make jobs` from the `jobs/` folders) that runs the jobs in order, then `dq_checks` |
 | `infra/`, `frontend/`, `scripts/`, `tests/`, `docs/` | Terraform, the app, laptop scripts, cross-module tests, documentation |
@@ -339,10 +339,10 @@ What the runs measured in this repo (dev from a laptop with `make run`; staging 
 | Measurement | Dev | Staging |
 |---|---|---|
 | Job run, a fresh build of the new schemas from the landing files (serverless, Free Edition) | `SUCCESS` in 610 s; the single job before the split took about 350 to 375 s | `SUCCESS` in 596 s; every data table has the same row count as the legacy staging schemas |
-| Task runs and rule results under the orchestrator's run id | 9 task runs, 15 rule results | 9 task runs, 15 rule results |
+| Task runs and rule results under the orchestrator's run id (staging: the v1.0.0 commit) | 9 task runs, 15 rule results (before the v1 conversions) | 11 task runs, 12 rule results, 0 rows failed |
 | Bronze to silver reconciliation (backfill sales rows) | 1,053,000 = 1,053,000 rows and 7,619,424 = 7,619,424 units | 1,053,000 = 1,053,000 rows and 7,619,424 = 7,619,424 units, 0 quarantined |
 | Series per as-of date in `fact_stockout_risk` (10 stores x 150 items) | 1,500 | 1,500 |
-| `make check` | a few seconds, 124 tests | n/a |
+| `make check` | a few seconds, 123 tests | n/a |
 
 In dev, compared with the old `stockout_radar_<layer>` schemas (since dropped), the new ones hold the same row count in every bronze, silver, dimension and daily fact table, and the risk view has the same 1,500 rows with the same `risk_level` and `top_reason` (floating-point noise of at most 1.1e-13 units in `forecast_units_7d`). Tables that keep history (ops tables, per-as-of-day snapshots, bronze weather files) have fewer rows because the new schemas hold one run.
 
@@ -400,12 +400,12 @@ Do this after sections 1 to 7. Commands run from the repository root with `gh` l
    ```bash
    make sp-secrets TARGETS=github
    ```
-4. Push. This starts `ci.yml`, and `deploy.yml` deploys staging and runs the job there; that first run downloads the M5 files into the staging landing volume with the token from `supply_chain_staging` (section 5, step 9):
+4. Push. This starts `ci.yml`, and `deploy.yml` applies the staging project Terraform, deploys staging and runs the job there; that first run downloads the M5 files into the staging landing volume with the token from `supply_chain_staging` (section 5, step 9):
    ```bash
    git push -u origin main
    ```
    Open a pull request from a test branch to watch the checks run.
-5. Release to prod once staging has passed for the commit on `main`: tag it. `release.yml` checks that staging passed for that exact commit, then deploys the bundle to prod, without running the job:
+5. Release to prod once staging has passed for the commit on `main`: tag it. `release.yml` checks that staging passed for that exact commit, then applies the prod project Terraform and deploys the bundle to prod, without running the job:
    ```bash
    git tag v0.1.0 origin/main && git push origin v0.1.0
    ```
@@ -424,13 +424,13 @@ Secrets and variables the workflows read:
 
 | Trigger | Workflow | What happens |
 |---|---|---|
-| Pull request and push to `main` | `ci.yml` | Jobs `python` (`make check`), `spark` (local Spark tests), `gitleaks`, `terraform` (fmt and validate, all stacks), `tf-plan` (staging project plan and plan guard, same-repo runs only), `bundle` (validate for staging, same-repo runs only), `frontend` (lint, typecheck, tests) |
-| Push to `main`, or a manual run | `deploy.yml` | Deploy the bundle to **staging**, run the job; the run must end `SUCCESS` |
-| Push of a `v*` tag, or a manual run with an older tag (rollback) | `release.yml` | Check the tagged commit is on `main` and passed staging, then deploy the bundle to **prod** (no job run). On GitHub Free, required reviewers on the `prod` environment need a public repository; add one when you make the repository public |
+| Pull request and push to `main` | `ci.yml` | Jobs `python` (`make check`), `spark` (local Spark tests), `gitleaks`, `terraform` (fmt and validate, all stacks), `frontend` (lint, typecheck, tests); all five are required to merge |
+| Push to `main`, or a manual run | `deploy.yml` | Plan the **staging** project Terraform, run the plan guard, apply it, deploy the bundle and run the job, all as the staging service principal; the run must end `SUCCESS` |
+| Push of a `v*` tag, or a manual run with an older tag (rollback) | `release.yml` | Check the tagged commit is on `main` and passed staging, then plan, guard and apply the **prod** project Terraform and deploy the bundle, as the prod service principal (no job run). On GitHub Free, required reviewers on the `prod` environment need a public repository; add one when you make the repository public |
 
-On GitHub, a CI run measured about 8 minutes in total: the `spark` job took about 8 minutes (467 s), the longest job, and `python` about 1 minute.
+On GitHub, a CI run takes about 10 minutes: the `spark` job is the longest (10 min 23 s on the v1.0.0 docs PR); `python`, `terraform` and `frontend` take under a minute each.
 
-Terraform `apply` is always run by a person, never by CI.
+CI applies only the project stack (schemas, volumes, grants) of staging and prod, as that environment's service principal, after the plan guard passes. The bootstrap, AWS and platform stacks, and every dev stack, are applied by a person.
 
 ## Environment variables
 
@@ -489,7 +489,6 @@ A Free Edition workspace costs nothing while idle. Delete the GitHub repository 
 ## Next steps
 
 - **Run the app on AWS ECS Fargate.** Add a multi-stage Dockerfile (Next.js `standalone` output, non-root user, `/api/health`), publish the image to a registry, and add a Terraform stack for the ECS service, task definition and load balancer. Secrets come from SSM Parameter Store through the task definition. Not deployed by default because it costs about US$25 a month.
-- **MCP server over gold**, so an AI assistant can answer stockout questions with read-only tools.
 - **Lakebase or Delta Sharing** as a serving layer for other applications.
 - **Weather as a forecast input** and a measured backtest.
 

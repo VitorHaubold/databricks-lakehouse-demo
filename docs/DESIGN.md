@@ -66,10 +66,11 @@ The project demonstrates:
 ```
 Open-Meteo API ──(job open_meteo, step 01_ingest)──────────► <env>_supply_chain.landing.open_meteo (volume, JSON)
 Kaggle M5 files ──(job m5, step 01_ingest; make replay)─► <env>_supply_chain.landing.m5 (volume, CSV)
-        │ Auto Loader, availableNow, checkpoints in ops.checkpoints
+        │ batch read of new files only (anti-join on _source_file)
         ▼
 bronze         (append-only, as landed + _ingest_ts, _source_file, _rescued_data)
         │ PySpark: typing, unpivot, dedupe, MERGE, quality rules → quarantine; inventory simulation; reconciliation
+        │ (sales and weather read bronze incrementally: availableNow, checkpoints in ops.checkpoints)
         ▼
 silver         (one row per business key)
         │ SQL tasks on the SQL warehouse
