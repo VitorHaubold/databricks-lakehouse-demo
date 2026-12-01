@@ -5,11 +5,11 @@ from pipeline_parts import (
     land_m5,
     land_weather,
     run_m5,
+    run_mart,
     run_weather,
 )
 
 from lakehouse.quality import ensure_ops_tables
-from lakehouse.tasks import main
 
 pytestmark = pytest.mark.spark
 
@@ -24,16 +24,16 @@ SILVER = (
     "sim_purchase_orders",
 )
 OPS = ("quarantine", "dq_results", "reconciliation", "pipeline_runs")
-# DAG order of the pipeline. The notebook steps run through `run_notebook`, the mart's Python task
-# through the command line. The weather job runs after the m5 silver steps, as in the pipeline; its
-# ingest step is skipped because the generator landed the weather JSON.
+# DAG order of the pipeline, every step through `run_notebook`. The weather job runs after the m5
+# silver steps, as in the pipeline; its ingest step is skipped because the generator landed the
+# weather JSON.
 STEPS = (
     ("m5", "02_bronze"),
     ("m5", "03_silver_reference"),
     ("m5", "04_silver_sales"),
     ("open_meteo", "02_bronze"),
     ("open_meteo", "03_silver"),
-    ("task", "simulate_inventory"),
+    ("stockout_risk", "01_simulate_inventory"),
     ("m5", "05_reconcile"),
 )
 BAD_ROWS = 3
@@ -62,7 +62,7 @@ def _run_all(spark, names, run_id, root, tmp_path):
         elif job == "open_meteo":
             run_weather(spark, names, step, volumes, run_id)
         else:
-            main(["--task", step, "--env", "dev", "--catalog", "spark_catalog", "--run-id", run_id])
+            run_mart(spark, names, step, run_id)
 
 
 def _snapshot(spark, names):

@@ -20,7 +20,7 @@ GOLD = (
     "fact_stockout_risk",
     "vw_stockout_risk_latest",
 )
-FORECAST_AND_RISK = ["07_fact_demand_forecast.sql", "08_fact_stockout_risk.sql"]
+FORECAST_AND_RISK = ["05_fact_demand_forecast.sql", "06_fact_stockout_risk.sql"]
 AS_OF = date(2016, 4, 24)
 AS_OF_KEY = 20160424
 DAYS = 70
@@ -262,7 +262,7 @@ def test_view_shows_latest_only(spark, names, run_gold_sql, insert_silver):
         "02_dim_store.sql",
         "03_dim_item.sql",
         *FORECAST_AND_RISK,
-        "09_vw_stockout_risk_latest.sql",
+        "07_vw_stockout_risk_latest.sql",
     ]
 
     run_gold_sql(views)  # '' means the latest sales date, AS_OF

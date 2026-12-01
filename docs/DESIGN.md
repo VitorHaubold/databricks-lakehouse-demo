@@ -206,7 +206,7 @@ Gold (Kimball; facts clustered by `store_id, item_id`). The three dimensions liv
 
 Ops: `ingest_watermarks`, `quarantine` (run_id, source_table, rule_name, record_json, quarantined_ts), `dq_results`, `reconciliation`, `pipeline_runs`, volume `checkpoints`.
 
-Every table has a comment and column comments in its DDL. Tags (`layer`, `source`, `simulated`) are set in a `sql/99_tags.sql` next to each owner (`jobs/*/` for the jobs, `datamarts/stockout_risk/sql/`).
+Every table has a comment and column comments in its DDL. Tags (`layer`, `source`, `simulated`) are set in a tags step (a SQL file) of the job that owns the table (`jobs/*/`).
 
 ### Forecast and risk
 
@@ -217,18 +217,18 @@ Every table has a comment and column comments in its DDL. Tags (`layer`, `source
 ## 8. Pipeline (Databricks Asset Bundle)
 
 - `databricks.yml` targets: `dev` (mode development, default), `staging` and `prod` (mode production, `run_as` the environment's service principal). Variables bind `catalog`, `warehouse_id` and `env`; `warehouse_id` is found by a lookup of the warehouse name, and `notification_email` (`TF_VAR_alert_email` locally, the `ALERT_EMAIL` secret in CI) receives the failure email.
-- Five jobs, each defined next to its owner (`job.yml`; the bundle includes them by glob):
+- Five jobs, one per folder of `jobs/` plus the orchestrator (generated into `resources/jobs/`; the bundle includes them by glob):
 
 | Job | Defined in | Tasks |
 |---|---|---|
 | `m5` | `jobs/m5/` | `01_ingest` → `02_bronze` → `03_silver_reference` → `04_silver_sales` → `05_reconcile` → `06_docs` |
 | `open_meteo` | `jobs/open_meteo/` | `01_ingest` → `02_bronze` → `03_silver` → `04_docs` |
 | `conformed_dimensions` | `jobs/conformed_dimensions/` | `01_dim_date` → `02_dim_store` → `03_dim_item` → `04_tags` |
-| `mart_stockout_risk` | `datamarts/stockout_risk/job.yml` | `simulate_inventory`, fact SQL tasks (sales, weather, inventory → forecast → risk → view), the notebook task `gold_fact_stockout_risk_store`, `stockout_risk_tags` |
+| `stockout_risk` | `jobs/stockout_risk/` | `01_simulate_inventory` → `02_fact_sales_daily` → `03_fact_weather_daily` → `04_fact_inventory_daily` → `05_fact_demand_forecast` → `06_fact_stockout_risk` → `07_vw_stockout_risk_latest` → `08_fact_stockout_risk_store` → `09_gold_checks` → `10_tags` |
 | `stockout_radar_pipeline` | `resources/stockout_radar_pipeline.job.yml` | The orchestrator: the four jobs above in that order as `run_job_task`s, then `dq_checks` (`run_if: ALL_DONE`) |
 
-- The orchestrator passes its own `run_id` and `as_of_date` to every child job, so `ops.pipeline_runs`, `dq_results` and `reconciliation` record the whole run under one run id and `dq_checks` sees all of it. Run alone, a child job uses its own run id. At most 4 tasks run at once (the mart job's 3 parallel tasks plus the orchestrator's running task), under the Free Edition limit of 5.
-- One job per source and mart lets a later change run only the jobs it affects ([DECISIONS #62](DECISIONS.md)). The bundle uploads only the `.sql` files and notebooks under `jobs/` and `datamarts/`; the Python goes in the wheel.
+- The orchestrator passes its own `run_id` and `as_of_date` to every child job, so `ops.pipeline_runs`, `dq_results` and `reconciliation` record the whole run under one run id and `dq_checks` sees all of it. Run alone, a child job uses its own run id. Every job runs its steps one after another, so at most 2 tasks run at once (the step and the orchestrator's running task), under the Free Edition limit of 5.
+- One job per source and mart lets a later change run only the jobs it affects ([DECISIONS #62](DECISIONS.md)). The bundle uploads only the `.sql` files and notebooks under `jobs/`; the Python goes in the wheel.
 - Job parameters: `as_of_date` (default: latest loaded sales date) and `run_id`.
 - `max_concurrent_runs: 1` on every job, retries on ingestion and bronze, timeouts on every task, failure email notification and the (paused) schedule on the orchestrator.
 - Permissions in the bundle: `sp_stockout_radar_app` CAN_MANAGE_RUN on the prod orchestrator `stockout_radar_pipeline` (the child jobs run as the same service principal as the orchestrator); `supply_chain_engineers` CAN_MANAGE in dev and CAN_VIEW elsewhere.
@@ -240,7 +240,7 @@ Triggers (all start the orchestrator): the app (Jobs API `run-now` as `sp_stocko
 
 - Rules declared as data per table (not-null keys, `units_sold >= 0`, known store and item, `sell_price > 0`, weather ranges). Failing rows go to `ops.quarantine`; counts to `dq_results`.
 - Reconciliation: legacy rows × day columns = silver rows from the backfill; total units match. Results to `reconciliation`; a mismatch fails the run.
-- `pipeline_runs` gets one row per task (rows in/out, status, timings). `dq_checks` also asserts gold row counts (rows at the latest as-of = series in silver), compares every declared table's columns and types with the environment (schema drift) and the objects the app reads with `datamarts/stockout_risk/contract.json` (consumer contract), and fails the run on a failed rule, a wrong count, stale gold, drift or a broken contract ([DECISIONS #66](DECISIONS.md)).
+- `pipeline_runs` gets one row per task (rows in/out, status, timings). the mart's step `09_gold_checks` asserts that the gold risk snapshot is fresh and holds one row per series in silver, and `dq_checks` compares every declared table's columns and types with the environment (schema drift) and the objects the app reads with `jobs/stockout_risk/contract.json` (consumer contract); the run fails on a failed rule, a wrong count, stale gold, drift or a broken contract ([DECISIONS #66](DECISIONS.md), [#82](DECISIONS.md)).
 - The app's status view also reads `system.lakeflow` job run history when available.
 
 ## 10. The app (`frontend/`)
@@ -260,7 +260,7 @@ Triggers (all start the orchestrator): the app (Jobs API `run-now` as `sp_stocko
 ## 11. CI/CD
 
 - `ci.yml` (PR and push): ruff, pytest (unit + local Spark on synthetic data), gitleaks full history, `terraform fmt -check` and `validate` for all stacks, `terraform plan` for `infra/databricks/project` (staging) through OIDC state access + plan guard, `databricks bundle validate`, frontend lint/typecheck/tests. Least `permissions`, actions pinned by SHA, concurrency groups, no secrets for fork PRs.
-- `deploy.yml` (push to `main`): deploy to staging as `sp_stockout_radar_staging`, run the job and require a `SUCCESS` result (`dq_checks` asserts the gold row counts). It never deploys prod.
+- `deploy.yml` (push to `main`): deploy to staging as `sp_stockout_radar_staging`, run the job and require a `SUCCESS` result (`gold_checks` asserts the gold row counts, `dq_checks` the rules, drift and contract). It never deploys prod.
 - `release.yml` (push of a `v*` tag): check that the tagged commit is on `main` and passed `deploy.yml`, then deploy it to prod as `sp_stockout_radar_prod` through the `prod` GitHub environment (required reviewer once the repo is public; GitHub Free needs a public repo for it). A manual run with an older tag rolls back.
 - Terraform `apply` is never run by CI.
 

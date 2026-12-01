@@ -69,7 +69,7 @@ Schedules and triggers run only in prod. In dev and staging they are paused. Sta
 A notebook is a script that reads top to bottom, like the worked example in section 8. It is not an application.
 
 - One cell per logical step or per table: read, transform, `check(...)`, write, `log_run(...)`. Start each cell with a short `#` comment that says what it does.
-- No `class`, no decorator and no helper function. If two cells need the same code, write it twice. The only function allowed is `merge_batch(batch, batch_id)`, because `foreachBatch` needs one; define it in the cell that starts the stream.
+- No `class`, no decorator and no helper function. If two cells need the same code, write it twice. The only functions allowed are the two that Spark calls for you: `merge_batch(batch, batch_id)` for `foreachBatch` and `simulate_series(pdf)` for `applyInPandas`. Define one in the cell that uses it.
 - Use a loop when the same step runs for a list (`for location in LOCATIONS:`, `for attempt in range(3):`) and keep the body inline.
 - Raise `RuntimeError(f"...")` with a message that says what to check. Never put a secret in it.
 - CI fails a notebook that breaks these rules (`tests/test_job_notebook_style.py`). `jobs/_generate.ipynb` is platform code and is excluded.
@@ -413,8 +413,8 @@ WHEN NOT MATCHED THEN INSERT *;
 7. **Merge.** CI creates the volume `landing.fuel_prices` in staging, deploys, and runs the pipeline including `fuel_prices`. It must end `SUCCESS`.
 8. **Tag and approve.** The release tag goes on the commit, and Vitor approves the prod deploy. From then on the job runs every Monday at 06:00 UTC in prod, and `gold.fuel_prices_monthly` fills.
 
-## 9. Existing jobs, until converted
+## 9. Existing jobs
 
-Converted so far: `jobs/open_meteo/`, `jobs/m5/` and `jobs/conformed_dimensions/`. Read them as examples: `m5` has a download with a secret, a bronze load of four tables, incremental silver and a reconciliation step; `conformed_dimensions` is plain SQL steps with `run_after` on the silver tables it reads.
+Read them as examples: `jobs/m5/` has a download with a secret, a bronze load of four tables, incremental silver and a reconciliation step; `jobs/open_meteo/` has an API client and an incremental silver stream; `jobs/conformed_dimensions/` is plain SQL steps with `run_after` on the silver tables it reads; `jobs/stockout_risk/` is a datamart: a simulation notebook, SQL facts and a view that read the silver tables, a notebook summary, a `09_gold_checks` step that fails the job on stale gold, a `contract.json` for the app and an `analysis/` folder of example queries.
 
-`datamarts/stockout_risk` still uses the old style: a Python package, a `job.yml` and an orchestrator. It moves into `jobs/` next, and v1.0.0 removes the old structure. Do not add new work there. To change it today, read its own `AGENTS.md` and `docs/MODULE_TEMPLATE.md`.
+Two things beyond a plain job: a job folder may hold a `contract.json` (a table or view to the columns and types a consumer reads; the pipeline's last task, `dq_checks`, fails when one is missing or retyped), and every SQL step receives the job parameter `as_of_date` next to `catalog` (a notebook reads it as a widget).

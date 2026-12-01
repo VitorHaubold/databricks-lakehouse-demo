@@ -1,11 +1,11 @@
-"""The stockout-risk mart notebook, run locally with a stub `dbutils` (`tests/notebooks.py`)."""
+"""The mart step `08_fact_stockout_risk_store`, run locally with a stub `dbutils`."""
 
 import pytest
 from notebooks import run_notebook
 
 pytestmark = pytest.mark.spark
 
-NOTEBOOK = "datamarts/stockout_risk/notebooks/gold_fact_stockout_risk_store.ipynb"
+NOTEBOOK = "jobs/stockout_risk/08_fact_stockout_risk_store.ipynb"
 RISK_COLUMNS = (
     "as_of_date_key INT, store_id STRING, item_id STRING, on_hand_units INT, "
     "inbound_units_7d INT, forecast_units_7d DOUBLE, risk_level STRING, top_reason STRING"

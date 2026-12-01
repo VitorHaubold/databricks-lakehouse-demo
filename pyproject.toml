@@ -5,10 +5,7 @@ description = "Databricks lakehouse that shows which stores risk running out of 
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12,<3.13"
-dependencies = [
-    "numpy>=1.26",
-    "pandas>=2.1",
-]
+dependencies = []
 
 [project.scripts]
 stockout-radar-task = "lakehouse.tasks:main"
@@ -17,10 +14,10 @@ stockout-radar-task = "lakehouse.tasks:main"
 requires = ["uv_build>=0.8,<1"]
 build-backend = "uv_build"
 
-# One wheel, four top-level packages, found at the repository root.
+# One wheel, two top-level packages, found at the repository root.
 [tool.uv.build-backend]
 module-root = ""
-module-name = ["lakehouse", "datamarts", "jobs"]
+module-name = ["lakehouse", "jobs"]
 
 [dependency-groups]
 dev = [
@@ -28,6 +25,8 @@ dev = [
     "delta-spark==4.4.1",
     "deptry>=0.25.1",
     "import-linter>=2.17",
+    "numpy>=1.26",
+    "pandas>=2.1",
     "pyarrow>=26.0.1",
     "pyspark==4.2.0",
     "pytest>=9.2.0",
@@ -61,17 +60,17 @@ max-statements = 50
 "jobs/**/*.ipynb" = ["F821"]
 
 [tool.pytest.ini_options]
-testpaths = ["lakehouse", "datamarts", "scripts/tests", "tests"]
+testpaths = ["lakehouse", "scripts/tests", "tests"]
 addopts = "-q --import-mode=importlib"
 pythonpath = ["scripts", "tests"]
 markers = ["spark: local PySpark + Delta tests"]
 
 [tool.vulture]
 min_confidence = 80
-paths = ["lakehouse", "datamarts", "scripts"]
+paths = ["lakehouse", "scripts"]
 
 [tool.importlinter]
-root_packages = ["lakehouse", "datamarts"]
+root_packages = ["lakehouse"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
@@ -81,64 +80,25 @@ source_modules = ["lakehouse.config"]
 forbidden_modules = ["requests", "pandas", "pyspark", "numpy"]
 
 [[tool.importlinter.contracts]]
-name = "simulation is pure pandas"
-type = "forbidden"
-source_modules = ["datamarts.stockout_risk.simulation"]
-forbidden_modules = ["lakehouse", "pyspark", "requests"]
-
-[[tool.importlinter.contracts]]
 name = "quality depends only on config"
 type = "forbidden"
 source_modules = ["lakehouse.quality"]
-forbidden_modules = [
-    "lakehouse.silver",
-    "lakehouse.runtime",
-    "pandas",
-    "requests",
-]
-
-[[tool.importlinter.contracts]]
-name = "silver depends only on config"
-type = "forbidden"
-source_modules = ["lakehouse.silver"]
-forbidden_modules = ["lakehouse.quality", "lakehouse.runtime", "pandas", "requests"]
+forbidden_modules = ["lakehouse.runtime", "pandas", "requests"]
 
 [[tool.importlinter.contracts]]
 name = "runtime depends only on config"
 type = "forbidden"
 source_modules = ["lakehouse.runtime"]
-forbidden_modules = [
-    "lakehouse.quality",
-    "lakehouse.silver",
-    "pandas",
-    "requests",
-]
-
-[[tool.importlinter.contracts]]
-name = "the platform imports no mart, except tasks"
-type = "forbidden"
-source_modules = [
-    "lakehouse.config",
-    "lakehouse.quality",
-    "lakehouse.silver",
-    "lakehouse.runtime",
-]
-forbidden_modules = ["datamarts"]
+forbidden_modules = ["lakehouse.quality", "pandas", "requests"]
 
 [[tool.importlinter.contracts]]
 name = "nobody imports tasks"
 type = "forbidden"
-source_modules = [
-    "datamarts",
-    "lakehouse.config",
-    "lakehouse.quality",
-    "lakehouse.silver",
-    "lakehouse.runtime",
-]
+source_modules = ["lakehouse.config", "lakehouse.quality", "lakehouse.runtime"]
 forbidden_modules = ["lakehouse.tasks"]
 
 [tool.deptry]
-known_first_party = ["lakehouse", "datamarts"]
+known_first_party = ["lakehouse"]
 # Test code may import dev tools; DEP004 would flag them otherwise.
 extend_exclude = [".*/tests/.*"]
 per_rule_ignores = { DEP004 = ["pyspark", "delta_spark", "databricks"] }

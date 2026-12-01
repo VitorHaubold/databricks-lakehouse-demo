@@ -11,7 +11,7 @@ How to run, inspect and fix the pipeline. Load `.env` into the shell first (`set
 | Prod | Release by tag (below): `release.yml` deploys the bundle to prod without running the job. Start the job with the app (below) or from the Jobs page |
 | The app | **Run pipeline** on the status page starts the prod job as `sp_stockout_radar_app` |
 
-`make deploy` and `make run` work for `ENV=dev` only. `make run` starts the orchestrator `stockout_radar_pipeline`, which runs `m5`, `open_meteo`, `conformed_dimensions` and `mart_stockout_risk` in that order, then `dq_checks`. A green run means `dq_checks` passed (quality rules, gold row counts, fresh gold).
+`make deploy` and `make run` work for `ENV=dev` only. `make run` starts the orchestrator `stockout_radar_pipeline`, which runs `m5`, `open_meteo`, `conformed_dimensions` and `stockout_risk` in that order, then `dq_checks`. A green run means every job passed, including the mart's `gold_checks` step (fresh gold, gold row counts), and `dq_checks` passed (quality rules, drift, contract).
 
 ## Release to prod and roll back
 
@@ -60,10 +60,10 @@ The `ingest` step downloads nothing when the backfill files and the four `_feed`
 databricks bundle run -t dev --var notification_email="$TF_VAR_alert_email" \
   --only silver_sales,reconcile m5
 databricks bundle run -t dev --var notification_email="$TF_VAR_alert_email" \
-  --only gold_fact_stockout_risk --params as_of_date=2016-04-17 mart_stockout_risk
+  --only fact_stockout_risk --params as_of_date=2016-04-17 stockout_risk
 ```
 
-Run the job that owns the task: `m5`, `open_meteo`, `conformed_dimensions` or `mart_stockout_risk`. `--only` takes task keys from that job's definition: a step of a `jobs/<name>/` folder is the task named after its file without the number (`03_silver_reference.ipynb` is `silver_reference`, `01_dim_date.sql` is `dim_date`); `datamarts/*/job.yml` holds the mart's; `dq_checks` is a task of the orchestrator `stockout_radar_pipeline` in `resources/stockout_radar_pipeline.job.yml`. A child job run alone records under its own run id. `as_of_date` (`YYYY-MM-DD`) defaults to the latest loaded sales date; the orchestrator also has `run_id`, which it passes to its children.
+Run the job that owns the task: `m5`, `open_meteo`, `conformed_dimensions` or `stockout_risk`. `--only` takes task keys from that job's definition: a step of a `jobs/<name>/` folder is the task named after its file without the number (`03_silver_reference.ipynb` is `silver_reference`, `01_dim_date.sql` is `dim_date`); `dq_checks` is a task of the orchestrator `stockout_radar_pipeline` in `resources/stockout_radar_pipeline.job.yml`. A child job run alone records under its own run id. `as_of_date` (`YYYY-MM-DD`) defaults to the latest loaded sales date; the orchestrator also has `run_id`, which it passes to its children.
 
 ## Debug a failed task
 
@@ -79,7 +79,7 @@ Run the job that owns the task: `m5`, `open_meteo`, `conformed_dimensions` or `m
    ```
 3. Fix the cause, deploy (`make deploy ENV=dev`), and re-run only the failed task and what depends on it.
 
-`dq_checks` runs last, even after an earlier failure (`run_if: ALL_DONE`). Its error lists every problem: `rule failed`, `stale gold` or `row count`.
+`dq_checks` runs last, even after an earlier failure (`run_if: ALL_DONE`). Its error lists every problem: `rule failed`, `schema drift` or `contract`. A stale gold snapshot or a wrong risk row count fails the `gold_checks` step of the job `stockout_risk` instead (`stale gold`, `row count`).
 
 ## Quarantine triage
 
@@ -117,7 +117,7 @@ A rows mismatch means cells were lost between bronze and silver (check `silver_s
 
 ## Re-simulate after a simulation code change
 
-`simulate_inventory` skips the write when both `sim_` tables have rows and are not older than the latest silver sales. A change to the simulation code alone does not trigger it. Empty the two tables, then re-run the task:
+The step `simulate_inventory` of the job `stockout_risk` skips the write when both `sim_` tables have rows and are not older than the latest silver sales. A change to the simulation code alone does not trigger it. Empty the two tables, then re-run the task:
 
 ```sql
 TRUNCATE TABLE dev_supply_chain.silver.sim_inventory_daily;
@@ -126,10 +126,10 @@ TRUNCATE TABLE dev_supply_chain.silver.sim_purchase_orders;
 
 ```bash
 databricks bundle run -t dev --var notification_email="$TF_VAR_alert_email" \
-  --only simulate_inventory mart_stockout_risk
+  --only simulate_inventory stockout_risk
 ```
 
-Re-run the gold tasks that read it afterwards (`gold_fact_inventory_daily`, `gold_fact_stockout_risk` and what follows, all in `mart_stockout_risk`).
+Re-run the gold tasks that read it afterwards (`fact_inventory_daily`, `fact_stockout_risk` and what follows, all in `stockout_risk`).
 
 ## Change a table's columns
 
@@ -157,7 +157,7 @@ DROP TABLE dev_supply_chain.<schema>.<table>;      -- <schema> is stockout_risk,
 2. Delete its checkpoint folder, `/Volumes/<catalog>/ops/checkpoints/silver_<table>_from_<bronze table>`, so the stream reads bronze from the start.
 3. Re-run the silver task (it creates the table from the new spec) and the tasks after it.
 
-A consumer contract failure (`contract stockout_risk.vw_stockout_risk_latest: column p_stockout missing`) means a view or ops table the app reads lost or retyped a column it relies on. Restore the column; if the change is wanted, update `datamarts/stockout_risk/contract.json` and the app's queries in the same pull request.
+A consumer contract failure (`contract stockout_risk.vw_stockout_risk_latest: column p_stockout missing`) means a view or ops table the app reads lost or retyped a column it relies on. Restore the column; if the change is wanted, update `jobs/stockout_risk/contract.json` and the app's queries in the same pull request.
 
 ## Terraform drift demo
 

@@ -1,17 +1,8 @@
 locals {
   repo_root = "${path.module}/../../.."
 
-  # A datamart is a folder with a job.yml, so its schema comes from that folder and the job's
-  # `description` (the plan fails on a job without one). Folders starting with "_" are drafts. A job
-  # file defines exactly one job under resources.jobs.
-  mart_jobs = {
-    for f in fileset(local.repo_root, "datamarts/*/job.yml") :
-    basename(dirname(f)) => values(yamldecode(file("${local.repo_root}/${f}")).resources.jobs)[0]
-    if !startswith(basename(dirname(f)), "_")
-  }
-
   # Kimball bus on a medallion lakehouse (DECISIONS #60): shared integration layers per source
-  # system, one schema of conformed dimensions, and one gold schema per datamart.
+  # system and one schema of conformed dimensions.
   base_schemas = {
     landing   = { layer = "landing", comment = "Raw files as received, one volume per source system" }
     bronze    = { layer = "bronze", comment = "Append-only copies of the landed files" }
@@ -20,8 +11,11 @@ locals {
     gold      = { layer = "gold", comment = "Gold tables of every job: facts and aggregates for consumers" }
     ops       = { layer = "ops", comment = "Pipeline bookkeeping: watermarks, quarantine, quality results, reconciliation, runs" }
   }
+
+  # One gold schema per datamart (the jobs of a mart write into it). A new mart is a deliberate
+  # change here and in `BASE_SCHEMAS` of scripts/plan_guard.py (DECISIONS #82).
   mart_schemas = {
-    for name, job in local.mart_jobs : name => { layer = "gold", comment = try(job.description, "") }
+    stockout_risk = { layer = "gold", comment = "Stockout risk datamart: facts and the views consumers read" }
   }
   schemas = merge(local.base_schemas, local.mart_schemas)
 }
@@ -34,12 +28,5 @@ resource "databricks_schema" "this" {
   comment      = each.value.comment
   properties = {
     layer = each.value.layer
-  }
-
-  lifecycle {
-    precondition {
-      condition     = each.value.comment != ""
-      error_message = "datamarts/${each.key}/job.yml needs a `description:` on its job: it becomes the comment of the schema ${each.key}."
-    }
   }
 }

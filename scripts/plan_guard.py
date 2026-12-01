@@ -2,9 +2,9 @@
 
 Fails when the plan deletes or replaces anything (unless allowed by address), touches a resource
 type that has no rule below, names something outside the project's patterns, or creates an AWS
-resource without the project tags. Schema and landing volume names must match the repo's
-`datamarts/*` folders (each with a job.yml) or a `jobs/*` folder with `landing_volume: true`. Run it
-through the `make tf-*` apply targets and in CI.
+resource without the project tags. Schema names must be the project's schemas (`BASE_SCHEMAS`, the
+list in `infra/databricks/project/schemas.tf`) and a landing volume must match a `jobs/*` folder
+with `landing_volume: true`. Run it through the `make tf-*` apply targets and in CI.
 """
 
 import argparse
@@ -19,7 +19,9 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 REQUIRED_TAGS = {"Project": "stockout-radar", "ManagedBy": "terraform"}
-BASE_SCHEMAS = frozenset({"landing", "bronze", "silver", "conformed", "ops", "gold"})
+BASE_SCHEMAS = frozenset(
+    {"landing", "bronze", "silver", "conformed", "ops", "gold", "stockout_risk"}
+)
 
 
 @dataclass(frozen=True)
@@ -51,7 +53,7 @@ NAME_RULES: dict[str, Rule] = {
     "aws_sns_topic_subscription": Rule("topic_arn", _TOPIC_ARN, search=True),
     "aws_budgets_budget": Rule("name", "^stockout-radar-"),
     "databricks_catalog": Rule("name", "^(dev|staging|prod)_supply_chain$"),
-    "databricks_schema": Rule(None, None),  # the name is checked against the folders
+    "databricks_schema": Rule(None, None),  # the name is checked against BASE_SCHEMAS
     "databricks_volume": Rule("schema_name", "^(landing|ops)$"),
     "databricks_secret_scope": Rule("name", _SCOPE),
     "databricks_secret_acl": Rule("scope", _SCOPE),
@@ -98,15 +100,6 @@ def _name_violation(rule: Rule, rtype: str, change: dict) -> str | None:
     return None
 
 
-def _folders(repo_root: Path, parent: str) -> set[str]:
-    """Names of the folders under `parent` that hold a job.yml and do not start with `_`."""
-    return {
-        job.parent.name
-        for job in (repo_root / parent).glob("*/job.yml")
-        if not job.parent.name.startswith("_")
-    }
-
-
 def _landing_job_volumes(repo_root: Path) -> set[str]:
     """Names of the jobs/* folders whose settings.yml has `landing_volume: true`."""
     names = set()
@@ -118,12 +111,10 @@ def _landing_job_volumes(repo_root: Path) -> set[str]:
 
 
 def _folder_violation(rtype: str, change: dict, repo_root: Path) -> str | None:
-    """Schemas and landing volumes must match the repo's folders (the Terraform derives them)."""
+    """Schemas must be the project's, and landing volumes must match the repo's job folders."""
     side = change.get("after") or change.get("before") or {}
-    if rtype == "databricks_schema":
-        allowed = BASE_SCHEMAS | _folders(repo_root, "datamarts")
-        if side.get("name") not in allowed:
-            return f"name {side.get('name')!r} is not a base schema or a datamarts/<name>/job.yml"
+    if rtype == "databricks_schema" and side.get("name") not in BASE_SCHEMAS:
+        return f"name {side.get('name')!r} is not one of the project's schemas"
     if rtype == "databricks_volume":
         schema, name = side.get("schema_name"), side.get("name")
         if schema == "landing" and name not in _landing_job_volumes(repo_root):

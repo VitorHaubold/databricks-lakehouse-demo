@@ -45,9 +45,8 @@ flowchart LR
   end
 ```
 
-One orchestrator job runs one job per source and per mart, in order: `m5`, `open_meteo`, `conformed_dimensions`, `mart_stockout_risk`. It ends with `dq_checks`, which runs even when an earlier job failed:
-- quality rules;
-- reconciliation against the source;
+One orchestrator job runs one job per source and per mart, in order: `m5`, `open_meteo`, `conformed_dimensions`, `stockout_risk`. The jobs check their own work (reconciliation against the source, and the mart's `gold_checks` step for stale gold and the risk row count). It ends with `dq_checks`, which runs even when an earlier job failed:
+- quality rules of the run;
 - a schema drift check: every table in the environment matches the `CREATE` in code;
 - a consumer contract check: the columns the app reads still exist with their types.
 
@@ -74,9 +73,9 @@ The full model, and how each rule is enforced, is in [docs/GOVERNANCE.md](docs/G
 | CI/CD across dev, staging and prod | [.github/workflows/](.github/workflows/) (`ci.yml`, `deploy.yml`, `release.yml`), [docs/GOVERNANCE.md](docs/GOVERNANCE.md), [scripts/plan_guard.py](scripts/plan_guard.py) |
 | Terraform across environments | [infra/aws/bootstrap](infra/aws/bootstrap), [infra/aws/main](infra/aws/main), [infra/databricks/platform](infra/databricks/platform), and [infra/databricks/project](infra/databricks/project), whose schemas, volumes and grants are derived from the source and mart folders |
 | Unity Catalog and access control | [infra/databricks/platform](infra/databricks/platform) (catalogs, groups, service principals, secret scopes), [infra/databricks/project](infra/databricks/project) (schema grants) |
-| Data quality and monitoring | [lakehouse/quality](lakehouse/quality), [lakehouse/runtime](lakehouse/runtime), the `ops` schema, and the `dq_checks` task in [datamarts/stockout_risk/](datamarts/stockout_risk/) |
+| Data quality and monitoring | [lakehouse/quality](lakehouse/quality), [lakehouse/runtime](lakehouse/runtime), the `ops` schema, and the `dq_checks` task in [lakehouse/tasks](lakehouse/tasks) |
 | Adding or changing a job in the workspace UI | [docs/ADDING_A_JOB.md](docs/ADDING_A_JOB.md) |
-| Data modeling | [jobs/conformed_dimensions/](jobs/conformed_dimensions/) (shared dimensions), [datamarts/stockout_risk/](datamarts/stockout_risk/) (star schema, `vw_*` views, the consumer contract in [contract.json](datamarts/stockout_risk/contract.json)) |
+| Data modeling | [jobs/conformed_dimensions/](jobs/conformed_dimensions/) (shared dimensions), [jobs/stockout_risk/](jobs/stockout_risk/) (star schema, `vw_*` views, the consumer contract in [contract.json](jobs/stockout_risk/contract.json)) |
 | Where it's going | The approved design for simpler jobs, where engineers write only PySpark and SQL: [spec](docs/superpowers/specs/2026-11-30-simple-jobs-design.md) and [plan](docs/superpowers/plans/2026-11-30-simple-jobs.md) |
 
 ## Measured
@@ -120,8 +119,8 @@ flowchart LR
 The current releases are v0.x. **v1.0.0 is tagged only when the simplification is complete**:
 1. **The platform pieces:** the generator, table discovery in `jobs/`, the shared `gold` schema, CI applying Terraform, and service principal secrets isolated.
 2. **Fuel prices** runs as the first new-style job, from dev to prod.
-3. **Every existing job is converted** into `jobs/`, one pull request each, each proven equal in staging by row counts and the drift check: Open-Meteo, M5 and the conformed dimensions (done), the stockout-risk mart.
-4. **The old structure is deleted:** `datamarts/`, and the custom bronze and silver engines in `lakehouse/`. What remains of `lakehouse/` is the drift and contract checks and the generator.
+3. **Every existing job is converted** into `jobs/`, one pull request each, each proven equal in staging by row counts and the drift check: Open-Meteo, M5, the conformed dimensions and the stockout-risk mart (all done).
+4. **The old structure is deleted:** `datamarts/` and the custom bronze and silver engines are gone (done). What remains of `lakehouse/` is `check`, the ops tables, `log_run` and `dq_checks` with the drift and contract checks.
 
 After v1, in order:
 1. **Governance:** a second datamart on the same conformed dimensions, and one additive schema change taken through all three environments.
@@ -145,11 +144,10 @@ M5 has no inventory data, so inventory is simulated. The pipeline replays histor
 |---|---|
 | `lakehouse/` | The shared platform: the quality checks, the silver table DDL, `config`, `runtime` and the `tasks` command line the jobs call |
 | `jobs/<name>/` | One job: numbered notebook and SQL steps and a `settings.yml`; the job files in `resources/jobs/` are generated from it (`make jobs`, or Run all in `jobs/_generate`). See [docs/ADDING_A_JOB.md](docs/ADDING_A_JOB.md) |
-| `datamarts/<mart>/` | One datamart: its Python, `sql/` facts and views, notebooks, job `mart_stockout_risk`, tests (`stockout_risk`) |
-| `resources/`, `databricks.yml` | The bundle: targets, and the orchestrator job `stockout_radar_pipeline` (generated by `make jobs` from the `jobs/` folders and the mart folders) that runs the jobs in order, then the marts |
+| `resources/`, `databricks.yml` | The bundle: targets, and the orchestrator job `stockout_radar_pipeline` (generated by `make jobs` from the `jobs/` folders) that runs the jobs in order, then `dq_checks` |
 | `infra/`, `frontend/`, `scripts/`, `tests/`, `docs/` | Terraform, the app, laptop scripts, cross-module tests, documentation |
 
-Python is built as one wheel with two package folders, `lakehouse` and `datamarts`, plus the job folders (`docs/DECISIONS.md`, #61, #78, #80).
+Python is built as one wheel with the `lakehouse` package plus the job folders (`docs/DECISIONS.md`, #61, #78, #80, #82).
 
 The repository was renamed from `stockout-radar`. Catalogs, jobs, service principals, AWS resources and the Python distribution keep the original project name (`stockout_radar`, `sp_stockout_radar_*`, `stockout-radar-*`), because renaming them would recreate them (`docs/DECISIONS.md`, #73).
 
@@ -334,7 +332,7 @@ The first `make run` downloads the M5 competition zip from Kaggle in the step `j
 
 `databricks bundle run` can keep waiting after the job has ended. Watch the run in the workspace (**Jobs & Pipelines**, the job `[dev <your user>] stockout_radar_pipeline`), or check it from another shell with `databricks jobs get-run <run-id> -p stockout-radar` (the run ID is in the URL that `make run` prints). Stop the waiting command once the run shows a final state.
 
-The job `stockout_radar_pipeline` is an orchestrator. It runs four jobs in order, each defined next to its owner: `m5`, `open_meteo`, `conformed_dimensions` and `mart_stockout_risk`. It ends with the `dq_checks` task, which runs even if an earlier job failed. The orchestrator passes its run id and `as_of_date` to every child job, so the whole run records under one run id. A child job can also be run alone (`databricks bundle run -t dev m5`).
+The job `stockout_radar_pipeline` is an orchestrator. It runs four jobs in order, each in its `jobs/` folder: `m5`, `open_meteo`, `conformed_dimensions` and `stockout_risk`. It ends with the `dq_checks` task, which runs even if an earlier job failed. The orchestrator passes its run id and `as_of_date` to every child job, so the whole run records under one run id. A child job can also be run alone (`databricks bundle run -t dev m5`).
 
 What the runs measured in this repo (dev from a laptop with `make run`; staging from `deploy.yml` in CI):
 
@@ -348,7 +346,7 @@ What the runs measured in this repo (dev from a laptop with `make run`; staging 
 
 In dev, compared with the old `stockout_radar_<layer>` schemas (since dropped), the new ones hold the same row count in every bronze, silver, dimension and daily fact table, and the risk view has the same 1,500 rows with the same `risk_level` and `top_reason` (floating-point noise of at most 1.1e-13 units in `forecast_units_7d`). Tables that keep history (ops tables, per-as-of-day snapshots, bronze weather files) have fewer rows because the new schemas hold one run.
 
-A green run means `dq_checks` passed: no quality rule failed, the datamart's row counts are right, every table has the columns the code declares and the views the app reads still have the columns it relies on.
+A green run means `dq_checks` passed: no quality rule failed, every table has the columns the code declares and the views the app reads still have the columns it relies on.
 
 ### 7. Run the app
 

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 // The producer owns this file; `dq_checks` asserts it in every environment.
-import contract from "../../../../datamarts/stockout_risk/contract.json";
+import contract from "../../../../jobs/stockout_risk/contract.json";
 
 const CONTRACT: Record<string, Record<string, string>> = contract;
 
@@ -71,7 +71,7 @@ beforeEach(() => {
 });
 
 describe("consumer contract", () => {
-  it("every column a query uses is listed in datamarts/stockout_risk/contract.json", async () => {
+  it("every column a query uses is listed in jobs/stockout_risk/contract.json", async () => {
     await runQueries();
 
     expect(executed.length).toBeGreaterThanOrEqual(5);

@@ -1,7 +1,7 @@
 # lakehouse.quality
 
 ## Purpose
-The generic rule engine: splits a DataFrame into valid and quarantined rows by declared rules, records the results in the `ops` tables, and judges a finished run. The concrete rules per table belong to the source that owns the table. It knows nothing about how silver is written or how gold is built.
+The generic rule engine: splits a DataFrame into valid and quarantined rows by declared rules, records the results in the `ops` tables, and checks table schemas against what the jobs declare. The concrete rules per table belong to the source that owns the table. It knows nothing about how silver is written or how gold is built.
 
 ## Public entry
 `__init__.py` exports:
@@ -12,11 +12,10 @@ The generic rule engine: splits a DataFrame into valid and quarantined rows by d
 - `check(spark, catalog, table, df, rules, run_id) -> DataFrame`: the one call for a job notebook. `table` is `schema.table`, `rules` maps a rule name to a SQL boolean; it creates the ops tables, runs `split` (under the bare table name, as the jobs do), calls `record` and returns the valid rows. Raises `ValueError` when `rules` is empty.
 - `ReconResult(check_name, legacy_value, lakehouse_value)`: frozen dataclass with property `matches`.
 - `record_reconciliation(spark, names, results, run_id) -> None`: appends to `ops.reconciliation`.
-- `evaluate_run(results, latest_sales_date, latest_risk_as_of, risk_rows_latest, series_count) -> list[str]`: failure messages (`rule failed`, `stale gold`, `row count`); empty when all is fine.
 - `ensure_ops_tables(spark, names) -> None`: creates the three ops tables with comments.
 - `Declared`: `dict[str, dict[str, str]]`, the columns (name to Spark type) of each table, keyed `schema.table`.
 - `parse_create_tables(sql) -> Declared`: the columns of every `CREATE TABLE IF NOT EXISTS name (...)` in the text; a bare name takes its schema from the `USE IDENTIFIER(:catalog || '.schema')` line. It reads the column lines this repo writes (`name TYPE [NOT NULL] [COMMENT '...']`, then `USING DELTA`, `CLUSTER BY`, `COMMENT`), including comments with commas, parentheses and quotes.
-- `declared_from_specs(schema, specs) -> Declared`: the same for silver-style specs (table name to `(comment, column definitions)`); `declared_from_package(package) -> Declared`: the tables created by the `sql/*.sql` files and `notebooks/*.ipynb` (their `target = f"{catalog}.<schema>.<table>"` line) of a package, read as package data; either folder may be missing; a notebook names each table it creates in any `<var> = f"{catalog}.<schema>.<table>"` line, and a CREATE through a variable not set that way raises `ValueError`; `declared_from_job_folder(package, folder) -> Declared`: the same for the `*.sql` and `*.ipynb` steps at the root of a `jobs/<name>/` folder; `ops_declared() -> Declared`: the three ops tables.
+- `declared_from_job_folder(package, folder) -> Declared`: the tables created by the `*.sql` and `*.ipynb` steps at the root of a `jobs/<name>/` folder; a notebook names each table it creates in any `<var> = f"{catalog}.<schema>.<table>"` line (or inline as `{catalog}.<schema>.<table>`), and a CREATE through a variable not set that way raises `ValueError`; `ops_declared() -> Declared`: the three ops tables.
 - `normalize_type(text) -> str`: a SQL type in Spark's `simpleString` form (`INTEGER` is `int`, `DECIMAL` is `decimal(10,0)`).
 - `schema_messages(label, expected, actual, strict=False) -> list[str]`: one message per difference, `<label> <schema>.<table>: column X missing`, `... : X is int, declared string` (`expected` when not strict), `... : unexpected column Y` (strict only) or `... : table missing`.
 - `check_schemas(spark, names, declared, contract) -> list[str]`: reads each table's columns with `spark.table(...).schema` and returns the `schema drift` messages (strict, for `declared`) and the `contract` messages (a contract lists only the columns a consumer relies on, so extra columns are fine). Undeclared tables are ignored.

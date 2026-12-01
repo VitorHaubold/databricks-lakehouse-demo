@@ -1,4 +1,4 @@
-"""Every mart has its own CODEOWNERS line (GOVERNANCE.md)."""
+"""The CODEOWNERS lines (GOVERNANCE.md): one for every job, and explicit ones for the platform."""
 
 import re
 from pathlib import Path
@@ -24,25 +24,6 @@ def _last_match(path: str, rules: list[tuple[str, list[str]]]) -> str | None:
         if pattern == "*" or path.startswith(pattern.lstrip("/")):
             match = pattern
     return match
-
-
-def _domain_folders() -> list[str]:
-    return [
-        f"{p.relative_to(ROOT)}/"
-        for p in sorted((ROOT / "datamarts").iterdir())
-        if p.is_dir() and not p.name.startswith(("_", "."))
-    ]
-
-
-def test_every_domain_folder_has_its_own_line():
-    rules = _rules()
-    missing = [f for f in _domain_folders() if _last_match(f + "x", rules) != f"/{f}"]
-    default_owner = " ".join(next(owners for pattern, owners in rules if pattern == "*"))
-    lines = "\n".join(f"/{folder}  {default_owner}" for folder in missing)
-    assert missing == [], (
-        "A mart folder needs a CODEOWNERS line of its own, naming who reviews it "
-        "(replace the owner if it is not the default). Add to .github/CODEOWNERS:\n" + lines
-    )
 
 
 def test_jobs_folder_has_one_line_and_needs_none_per_job():
