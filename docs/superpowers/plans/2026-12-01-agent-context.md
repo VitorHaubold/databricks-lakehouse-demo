@@ -69,6 +69,17 @@ Run by the coordinator (not a subagent). Record each result in `prep/probes-agen
 
   Report to Vitor in two lines.
 
+### Probe results (Task 0 ran on 2026-12-01)
+
+| Probe | Result | Effect on the plan |
+|---|---|---|
+| P1 App serves MCP | Pass | Task 9 stays. The MCP SDK is 2.x: `from mcp.server.mcpserver import MCPServer, Context`; `run(transport="streamable-http", host="0.0.0.0", port=...)`; tools read `ctx.headers`. Tasks 3 and 9 use this API (not `FastMCP`) |
+| P2 CLI token calls it | Pass | The bridge forwards `Authorization: Bearer <CLI token>`; the proxy adds `x-forwarded-email` |
+| P3 Act as the user | Partial: the `sql` user scope is accepted, but the forwarded token gets 403 for a bearer caller | Task 9: the App queries as its own service principal (read on staging, granted in the project stack). The call log takes the user from `x-forwarded-email`. Retry user authorization after a one-time browser consent |
+| P4 Quota | `system.billing.usage` is readable | Task 9 Step 3 also checks for an `APPS` usage line the day after |
+| P5 Wheel from a release URL | Pass | Task 6 uses the URL dependency; the fallback isn't needed |
+| P6 Lineage | Readable | Task 2: `READS` edges come from `system.access.table_lineage` (latest per table) when the task has access, and from step parsing otherwise |
+
 ### Task 1: `lakehouse.validate`: the rules as code
 
 **Files:**
@@ -152,7 +163,7 @@ Run by the coordinator (not a subagent). Record each result in `prep/probes-agen
 **Interfaces:**
 - Produces:
   - `main(argv: list[str] | None = None) -> int` with `--transport stdio|http` (default `stdio`), `--profile` and `--warehouse-id`, which default to `DATABRICKS_CONFIG_PROFILE` and `DATABRICKS_WAREHOUSE_ID`, else the workspace's only warehouse;
-  - `build_server(query: Callable[[str], list[dict]] | None, jobs_dir: Path | None) -> FastMCP`, where `query` is `None` when there is no login;
+  - `build_server(query: Callable[[str], list[dict]] | None, jobs_dir: Path | None) -> MCPServer`, where `query` is `None` when there is no login;
   - the tools named in the spec, section 3.3, with these signatures:
     - `start_here() -> str`;
     - `get_rules(topic: str) -> str`;
@@ -175,7 +186,7 @@ Run by the coordinator (not a subagent). Record each result in `prep/probes-agen
   - `test_without_login_data_tools_say_how_to_log_in` (Review Focus 3);
   - `test_older_than_min_version_refuses_to_start`;
   - `test_every_tool_answer_is_under_2000_characters`.
-- [ ] **Step 2: Implement** with FastMCP. Each tool's answer is plain text or JSON with no SQL echo. Every table name becomes a Unity Catalog name `"{env}_supply_chain.{schema}.{table}"`, validated against `^[a-z_]+\.[a-z_]+$` before any SQL is built.
+- [ ] **Step 2: Implement** with `MCPServer` (MCP SDK 2.x). Each tool's answer is plain text or JSON with no SQL echo. Every table name becomes a Unity Catalog name `"{env}_supply_chain.{schema}.{table}"`, validated against `^[a-z_]+\.[a-z_]+$` before any SQL is built.
 - [ ] **Step 3: Config files** in the platform repo (for now), each running `uv run --extra context stockout-context`.
 - [ ] **Step 4: Run** `uv run pytest lakehouse/context -q` and `make check`. Then the real check: start Claude Code in the repo, approve the server, ask "who owns silver.items and what reads it?", and confirm the answer comes from `who_owns`/`lineage` calls.
 - [ ] **Step 5: Commit** `feat(lakehouse): add the context MCP server for coding agents`, with the README section and the DECISIONS row. Open a pull request, merge when CI is green, and watch staging.
