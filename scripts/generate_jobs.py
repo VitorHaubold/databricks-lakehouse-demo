@@ -193,9 +193,16 @@ PARAMETERS = """\
           default: ""
         - name: run_id
           default: "{{job.run_id}}"
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "6"
+            dependencies:
+              - ../../dist/*.whl
 """
 
 NOTEBOOK_TASK = """\
+          environment_key: default
           notebook_task:
             notebook_path: ../../jobs/{name}/{file}
             base_parameters:
@@ -240,8 +247,8 @@ def _task(job: Job, index: int) -> str:
         text += (
             f"          depends_on:\n            - task_key: {_task_key(job.steps[index - 1])}\n"
         )
-    text += "          timeout_seconds: 900\n          max_retries: 1\n"
     template = NOTEBOOK_TASK if step.endswith(".ipynb") else SQL_TASK
+    text += "          timeout_seconds: 900\n          max_retries: 1\n"
     return text + template.format(name=job.name, file=step)
 
 
@@ -269,11 +276,9 @@ def write_all(repo_root: Path, declared_by: dict[str, str] | None = None) -> lis
     for stale in out.glob("*.job.yml"):
         if stale.name not in wanted:
             stale.unlink()
-    written = []
-    for job in jobs:
-        path = out / f"{job.name}.job.yml"
+    written = [out / f"{job.name}.job.yml" for job in jobs]
+    for job, path in zip(jobs, written, strict=True):
         path.write_text(render_job(job))
-        written.append(path)
     pipeline = repo_root / orchestrator.OUTPUT
     pipeline.write_text(orchestrator.render(repo_root, [job.name for job in ordered_jobs]))
     return [*written, pipeline]

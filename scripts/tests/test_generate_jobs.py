@@ -215,3 +215,17 @@ def test_the_orchestrator_runs_new_style_jobs_before_dq_checks(tmp_path):
     assert text.index("- task_key: x\n") < text.index("- task_key: dq_checks")
     assert "job_id: ${resources.jobs.x.id}" in text
     assert "- task_key: x\n          run_job_task" in text  # first in the chain: no depends_on
+
+
+def test_notebook_tasks_install_the_wheel(tmp_path):
+    make_job(tmp_path, "x", steps=["01_load.ipynb", "02_silver.sql"])
+    job = render(tmp_path, "x")
+    assert job["environments"] == [
+        {
+            "environment_key": "default",
+            "spec": {"environment_version": "6", "dependencies": ["../../dist/*.whl"]},
+        }
+    ]
+    notebook, sql = job["tasks"]
+    assert notebook["environment_key"] == "default"
+    assert "environment_key" not in sql
