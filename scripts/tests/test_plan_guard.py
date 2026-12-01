@@ -155,22 +155,19 @@ def test_current_schemas_and_volumes_pass():
     assert check_plan(plan(*changes)) == []
 
 
-def test_a_new_datamart_or_source_folder_is_allowed(tmp_path):
-    for folder in ("datamarts/replenishment", "sources/fred"):
-        (tmp_path / folder).mkdir(parents=True)
-        (tmp_path / folder / "job.yml").write_text("resources:\n")
-    changes = [
-        rc("databricks_schema", ["create"], after={"name": "replenishment"}),
-        volume("landing", "fred"),
-    ]
+def test_a_new_datamart_folder_is_allowed(tmp_path):
+    (tmp_path / "datamarts" / "replenishment").mkdir(parents=True)
+    (tmp_path / "datamarts" / "replenishment" / "job.yml").write_text("resources:\n")
+    changes = [rc("databricks_schema", ["create"], after={"name": "replenishment"})]
     assert check_plan(plan(*changes), repo_root=tmp_path) == []
-    assert len(check_plan(plan(*changes))) == 2  # not in the real repo
+    assert len(check_plan(plan(*changes))) == 1  # not in the real repo
 
 
 def test_a_schema_or_landing_volume_without_a_folder_fails(tmp_path):
     (tmp_path / "datamarts" / "_draft").mkdir(parents=True)
     (tmp_path / "datamarts" / "_draft" / "job.yml").write_text("resources:\n")
-    (tmp_path / "sources" / "no_job").mkdir(parents=True)
+    (tmp_path / "jobs" / "no_job").mkdir(parents=True)
+    (tmp_path / "jobs" / "no_job" / "settings.yml").write_text('description: "x"\n')
     bad = [
         rc("databricks_schema", ["create"], after={"name": "gold_extra"}),
         rc("databricks_schema", ["create"], after={"name": "stockout_radar_gold"}),

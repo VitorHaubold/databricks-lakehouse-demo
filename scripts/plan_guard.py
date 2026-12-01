@@ -3,9 +3,8 @@
 Fails when the plan deletes or replaces anything (unless allowed by address), touches a resource
 type that has no rule below, names something outside the project's patterns, or creates an AWS
 resource without the project tags. Schema and landing volume names must match the repo's
-`datamarts/*` and `sources/*` folders (each with a job.yml) or a `jobs/*` folder with
-`landing_volume: true`. Run it through the `make tf-*` apply
-targets and in CI.
+`datamarts/*` folders (each with a job.yml) or a `jobs/*` folder with `landing_volume: true`. Run it
+through the `make tf-*` apply targets and in CI.
 """
 
 import argparse
@@ -127,12 +126,9 @@ def _folder_violation(rtype: str, change: dict, repo_root: Path) -> str | None:
             return f"name {side.get('name')!r} is not a base schema or a datamarts/<name>/job.yml"
     if rtype == "databricks_volume":
         schema, name = side.get("schema_name"), side.get("name")
-        if schema == "landing" and name not in (
-            _folders(repo_root, "sources") | _landing_job_volumes(repo_root)
-        ):
+        if schema == "landing" and name not in _landing_job_volumes(repo_root):
             return (
-                f"landing volume {name!r} has no sources/<name>/job.yml "
-                "or jobs/<name>/settings.yml with landing_volume: true"
+                f"landing volume {name!r} has no jobs/<name>/settings.yml with landing_volume: true"
             )
         if schema == "ops" and name != "checkpoints":
             return f"ops volume {name!r} is not 'checkpoints'"

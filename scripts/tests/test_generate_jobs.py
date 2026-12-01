@@ -134,7 +134,7 @@ def test_ordered_follows_run_after_and_breaks_ties_by_name(tmp_path):
     make_job(tmp_path, "a", SETTINGS + "run_after: [silver.c, silver.old]\n")
     make_job(tmp_path, "b")
     make_job(tmp_path, "c")
-    declared_by = {"silver.c": "jobs.c", "silver.old": "sources.m5"}
+    declared_by = {"silver.c": "jobs.c", "silver.old": "the platform"}
     names = [job.name for job in generate_jobs.ordered(generate_jobs.load(tmp_path), declared_by)]
     assert names == ["b", "c", "a"]
 
@@ -142,7 +142,6 @@ def test_ordered_follows_run_after_and_breaks_ties_by_name(tmp_path):
 @pytest.mark.parametrize(
     ("folder", "key"),
     [
-        ("sources/m5", "source_m5"),
         ("conformed", "conformed_dimensions"),
         ("datamarts/z", "mart_z"),
     ],
@@ -231,9 +230,8 @@ def test_notebook_tasks_install_the_wheel(tmp_path):
     assert "environment_key" not in sql
 
 
-def test_new_jobs_run_after_old_sources_and_before_conformed(tmp_path):
+def test_jobs_run_before_conformed_and_the_marts(tmp_path):
     for folder, key in (
-        ("sources/a", "source_a"),
         ("conformed", "conformed_dimensions"),
         ("datamarts/m", "mart_m"),
     ):
@@ -245,7 +243,7 @@ def test_new_jobs_run_after_old_sources_and_before_conformed(tmp_path):
     text = orchestrator.render(tmp_path, ["w"])
     order = [
         text.index(f"- task_key: {key}\n")
-        for key in ("source_a", "w", "conformed_dimensions", "mart_m", "dq_checks")
+        for key in ("w", "conformed_dimensions", "mart_m", "dq_checks")
     ]
     assert order == sorted(order)
     assert (

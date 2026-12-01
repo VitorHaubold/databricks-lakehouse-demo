@@ -1,16 +1,11 @@
 locals {
   repo_root = "${path.module}/../../.."
 
-  # A source or datamart is a folder with a job.yml, so its volume or schema comes from that folder
-  # and the job's `description` (the plan fails on a job without one). Folders starting with "_" are
-  # drafts. A job file defines exactly one job under resources.jobs.
+  # A datamart is a folder with a job.yml, so its schema comes from that folder and the job's
+  # `description` (the plan fails on a job without one). Folders starting with "_" are drafts. A job
+  # file defines exactly one job under resources.jobs.
   mart_jobs = {
     for f in fileset(local.repo_root, "datamarts/*/job.yml") :
-    basename(dirname(f)) => values(yamldecode(file("${local.repo_root}/${f}")).resources.jobs)[0]
-    if !startswith(basename(dirname(f)), "_")
-  }
-  source_jobs = {
-    for f in fileset(local.repo_root, "sources/*/job.yml") :
     basename(dirname(f)) => values(yamldecode(file("${local.repo_root}/${f}")).resources.jobs)[0]
     if !startswith(basename(dirname(f)), "_")
   }

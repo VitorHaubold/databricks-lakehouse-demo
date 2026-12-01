@@ -1,16 +1,15 @@
 from datetime import date
 
 import pytest
-from pipeline_parts import RULES
 
 from lakehouse.quality import (
     ReconResult,
+    Rule,
     ensure_ops_tables,
     record,
     record_reconciliation,
     split,
 )
-from sources.m5 import reconcile_backfill
 
 pytestmark = pytest.mark.spark
 
@@ -19,6 +18,16 @@ SALES_COLUMNS = (
     "_is_known_store BOOLEAN, _is_known_item BOOLEAN"
 )
 DAY = date(2016, 4, 1)
+RULES = {
+    "sales_daily": (
+        Rule(
+            "keys_not_null",
+            "store_id IS NOT NULL AND item_id IS NOT NULL AND sales_date IS NOT NULL",
+        ),
+        Rule("units_sold_non_negative", "units_sold >= 0"),
+        Rule("known_store_and_item", "_is_known_store AND _is_known_item"),
+    )
+}
 
 
 def _sales(spark, rows):
@@ -87,42 +96,6 @@ def test_first_failing_rule_names_the_row_but_every_rule_counts_it(spark):
 def test_a_table_without_rules_is_an_error(spark):
     with pytest.raises(ValueError):
         split(_sales(spark, []), "nope", (), "run-1")
-
-
-def _wide(spark, rows):
-    return spark.createDataFrame(
-        rows, "id STRING, store_id STRING, d_1 STRING, d_2 STRING, d_3 STRING"
-    )
-
-
-def _silver(spark, rows):
-    return spark.createDataFrame(rows, "store_id STRING, units_sold INT, record_source STRING")
-
-
-def _by_name(results):
-    return {r.check_name: r for r in results}
-
-
-def test_reconcile_matches_and_detects_missing_cells(spark):
-    wide = _wide(spark, [("a", "CA_1", "1", "2", "3"), ("b", "CA_1", "4", "5", "6")])
-    rows = [("CA_1", n, "legacy_backfill") for n in (1, 2, 3, 4, 5, 6)]
-    checks = _by_name(reconcile_backfill(wide, _silver(spark, rows), 0))
-    assert checks["rows_x_day_columns"] == ReconResult("rows_x_day_columns", 6, 6)
-    assert checks["total_units"] == ReconResult("total_units", 21, 21)
-    assert all(c.matches for c in checks.values())
-
-    checks = _by_name(reconcile_backfill(wide, _silver(spark, rows[:-1]), 0))
-    assert not checks["rows_x_day_columns"].matches
-    assert checks["rows_x_day_columns"].lakehouse_value == 5
-
-
-def test_reconcile_counts_quarantined_cells(spark):
-    wide = _wide(spark, [("a", "CA_1", "1", "oops", "3"), ("b", "CA_1", "4", "5", "-2")])
-    rows = [("CA_1", n, "legacy_backfill") for n in (1, 3, 4, 5)]
-    rows.append(("CA_1", 99, "weekly_feed"))
-    checks = _by_name(reconcile_backfill(wide, _silver(spark, rows), 2))
-    assert checks["rows_x_day_columns"].matches
-    assert checks["total_units"] == ReconResult("total_units", 13, 13)
 
 
 def test_record_appends_to_ops_tables(spark, names):

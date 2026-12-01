@@ -12,7 +12,6 @@ artifacts:
 include:
   - resources/*.yml
   - resources/jobs/*.yml
-  - sources/*/job.yml
   - conformed/job.yml
   - datamarts/*/job.yml
 
@@ -20,7 +19,6 @@ include:
 # separately. The package folders also hold Python, tests, docs and job files, which stay local.
 sync:
   paths:
-    - sources
     - conformed
     - datamarts
     - jobs

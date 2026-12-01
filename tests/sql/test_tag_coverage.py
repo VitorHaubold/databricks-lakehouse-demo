@@ -8,10 +8,12 @@ Job notebooks name the table they write in a `target = f"{catalog}.<schema>.<tab
 import re
 from pathlib import Path
 
-from pipeline_parts import KEYS, SILVER_TABLES, SOURCES
+from pipeline_parts import SILVER_TABLES
+
+from lakehouse.tasks import DECLARED_BY
 
 REPO = Path(__file__).resolve().parents[2]
-OWNERS = ("sources/*", "conformed", "datamarts/*")
+OWNERS = ("conformed", "datamarts/*")
 NOTEBOOK_TARGET = re.compile(r'target = f"\{catalog\}\.stockout_radar_\w+\.(\w+)"')
 CREATED = re.compile(
     r"CREATE\s+(?:TABLE\s+IF\s+NOT\s+EXISTS|OR\s+REPLACE\s+VIEW)\s+(\w+)", re.IGNORECASE
@@ -33,9 +35,18 @@ def test_every_project_table_and_view_is_tagged():
     gold = {m[1] for f in _files("sql/0*.sql") for m in CREATED.finditer(f.read_text())}
     notebooks = _files("notebooks/*.ipynb")
     gold |= {m[1] for f in notebooks for m in NOTEBOOK_TARGET.finditer(f.read_text())}
-    expected = gold | set(SOURCES) | set(KEYS) | set(SILVER_TABLES)
+    expected = gold | set(SILVER_TABLES)
 
     assert expected - set(_tagged()) == set()
+
+
+def test_every_table_a_job_creates_is_tagged_in_its_sql_steps():
+    tagged = {m[1] for f in REPO.glob("jobs/*/*.sql") for m in TAGGED.finditer(f.read_text())}
+    created = {
+        table.split(".")[1] for table, owner in DECLARED_BY.items() if owner.startswith("jobs.")
+    }
+
+    assert created - tagged == set()
 
 
 def test_each_tagged_table_has_the_three_tags():

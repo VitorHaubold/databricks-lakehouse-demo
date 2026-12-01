@@ -12,7 +12,7 @@ from lakehouse.tasks.discovery import discover
 
 log = logging.getLogger(__name__)
 
-# Every source, mart and SQL folder found on disk, merged: nothing here names a package.
+# Every mart and SQL folder found on disk, merged: nothing here names a package.
 _FOUND = discover(
     base={**ops_declared(), **parse_create_tables(CREATE_RUNS.format(table="ops.pipeline_runs"))}
 )
@@ -20,7 +20,7 @@ _FOUND = discover(
 # The columns every table of the pipeline must have, and every task of the job.
 DECLARED: Declared = _FOUND.declared
 TASKS: dict[str, Callable[[TaskContext], int]] = _FOUND.tasks
-# The owner of every declared table: `sources.m5`, `conformed`, `jobs.<name>`, `the platform`.
+# The owner of every declared table: `datamarts.<name>`, `conformed`, `jobs.<name>`, `the platform`.
 DECLARED_BY: dict[str, str] = _FOUND.declared_by
 
 
