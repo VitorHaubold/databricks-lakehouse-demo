@@ -204,6 +204,41 @@ def test_weather_job_is_idempotent(spark, names, tmp_path):
     }
 
 
+def test_silver_processes_only_new_bronze_rows(spark, names, tmp_path):
+    _run_all(spark, names, tmp_path, "run-1")
+    days = ["2014-07-01", "2014-07-02", "2014-07-03"]
+    new_file = _landing(tmp_path, names) / "daily" / "houston" / "2014-07-01_2014-07-03.json"
+    new_file.write_text(
+        json.dumps(
+            {
+                "latitude": 29.76,
+                "longitude": -95.37,
+                "timezone": "America/Chicago",
+                "daily": {
+                    "time": days,
+                    "temperature_2m_max": [30.0] * 3,
+                    "temperature_2m_min": [20.0] * 3,
+                    "precipitation_sum": [0.0] * 3,
+                },
+            }
+        )
+    )
+    before = spark.table(names.table("silver", "weather_daily")).count()
+
+    run_weather(spark, names, "02_bronze", tmp_path, "run-2")
+    run_weather(spark, names, "03_silver", tmp_path, "run-2")
+
+    checked = (
+        spark.table(names.table("ops", "dq_results"))
+        .where("run_id = 'run-2' AND table_name = 'weather_daily'")
+        .collect()
+    )
+    assert {r.rows_checked for r in checked} == {3}
+    assert spark.table(names.table("silver", "weather_daily")).count() == before + 3
+    runs = spark.table(names.table("ops", "pipeline_runs")).where("run_id = 'run-2'").collect()
+    assert {r.task_name: r.rows_out for r in runs}["silver_weather_daily"] == 3
+
+
 def test_bad_payload_fails_and_keeps_earlier_files(spark, names, tmp_path, monkeypatch):
     def get(url, timeout=None):
         response = ok_get(url, timeout)

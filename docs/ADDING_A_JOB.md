@@ -136,6 +136,22 @@ log_run(spark, catalog, run_id, "silver", good.count(), started)
 
 `check` returns only the rows that pass every rule. Each bad row goes to `ops.quarantine` with the first rule it failed, and the counts of every rule go to `ops.dq_results`. A rule is a SQL condition that is true for a good row; NULL counts as bad. `log_run` adds one row to `ops.pipeline_runs`.
 
+### Incremental silver
+
+A silver step should check and merge only the bronze rows that are new since its last run. Read bronze as a stream that stops when it has caught up, and do the work in `foreachBatch`:
+
+```python
+def merge_batch(batch, batch_id):
+    good = check(batch.sparkSession, catalog, "silver.weather_daily", transform(batch), RULES, run_id)
+    ...  # latest row per key, then MERGE into the silver table
+
+(spark.readStream.table(bronze)
+    .writeStream.option("checkpointLocation", f"/Volumes/{catalog}/ops/checkpoints/<name>")
+    .trigger(availableNow=True).foreachBatch(merge_batch).start().awaitTermination())
+```
+
+Why: only new bronze rows are checked and merged, so a run with nothing new costs almost nothing. The checkpoint lives in `ops/checkpoints/<name>`; deleting that folder reprocesses all of bronze. See `jobs/open_meteo/03_silver.ipynb` for the full version.
+
 ## 4. Credentials
 
 Never put a key in code, in `.env`, in a job parameter or in a log line. A notebook reads it when it runs:
