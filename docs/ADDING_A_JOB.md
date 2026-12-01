@@ -64,6 +64,16 @@ Schedules and triggers run only in prod. In dev and staging they are paused. Sta
 
 ## 3. Writing steps
 
+### How a step should look
+
+A notebook is a script that reads top to bottom, like the worked example in section 8. It is not an application.
+
+- One cell per logical step or per table: read, transform, `check(...)`, write, `log_run(...)`. Start each cell with a short `#` comment that says what it does.
+- No `class`, no decorator and no helper function. If two cells need the same code, write it twice. The only function allowed is `merge_batch(batch, batch_id)`, because `foreachBatch` needs one; define it in the cell that starts the stream.
+- Use a loop when the same step runs for a list (`for location in LOCATIONS:`, `for attempt in range(3):`) and keep the body inline.
+- Raise `RuntimeError(f"...")` with a message that says what to check. Never put a secret in it.
+- CI fails a notebook that breaks these rules (`tests/test_job_notebook_style.py`). `jobs/_generate.ipynb` is platform code and is excluded.
+
 ### Notebooks
 
 - Save every notebook as Jupyter (`.ipynb`). This is the default format for new notebooks in the workspace, so you normally do nothing. If a notebook was created in source format (a `.py` file), the generator rejects it with "save it as Jupyter (.ipynb)". Create a new notebook in your Git folder and paste the cells into it. You can change your own default under your profile, **Settings**, **Developer**.
@@ -138,19 +148,22 @@ log_run(spark, catalog, run_id, "silver", good.count(), started)
 
 ### Incremental silver
 
-A silver step should check and merge only the bronze rows that are new since its last run. Read bronze as a stream that stops when it has caught up, and do the work in `foreachBatch`:
+A big silver table should check and merge only the bronze rows that are new since its last run. Read bronze as a stream that stops when it has caught up, and do the work in `foreachBatch`. The one function is defined in the cell that starts the stream:
 
 ```python
 def merge_batch(batch, batch_id):
-    good = check(batch.sparkSession, catalog, "silver.weather_daily", transform(batch), RULES, run_id)
+    session = batch.sparkSession
+    rows = batch.select(...)  # type the batch, as in any other step
+    good = check(session, catalog, "silver.weather_daily", rows, rules, run_id)
     ...  # latest row per key, then MERGE into the silver table
+
 
 (spark.readStream.table(bronze)
     .writeStream.option("checkpointLocation", f"/Volumes/{catalog}/ops/checkpoints/<name>")
     .trigger(availableNow=True).foreachBatch(merge_batch).start().awaitTermination())
 ```
 
-Why: only new bronze rows are checked and merged, so a run with nothing new costs almost nothing. The checkpoint lives in `ops/checkpoints/<name>`; deleting that folder reprocesses all of bronze. See `jobs/open_meteo/03_silver.ipynb` for the full version, and `jobs/m5/03_silver_reference.ipynb` for one stream per table in a loop.
+Why: only new bronze rows are checked and merged, so a run with nothing new costs almost nothing. The checkpoint lives in `ops/checkpoints/<name>`; deleting that folder reprocesses all of bronze. See `jobs/open_meteo/03_silver.ipynb` for the full version and `jobs/m5/04_silver_sales.ipynb` for two streams into one table. A small table needs no stream: read bronze, transform, `check`, and `MERGE` the rows that changed, as `jobs/m5/03_silver_reference.ipynb` does, one cell per table.
 
 ## 4. Credentials
 

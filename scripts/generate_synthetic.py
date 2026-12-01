@@ -1,9 +1,9 @@
 """Write a small M5-shaped dataset and Open-Meteo-shaped weather files, for tests and CI.
 
-Builds Kaggle-shaped raw frames for a few stores and items, cuts them with the `subset` of
-`jobs/m5/01_ingest.ipynb` (its pure-pandas cells, marked `# pure pandas`, run here so the two
-never drift) and writes the files where that notebook writes them, under `<out-dir>/m5/` (the
-weekly feed in `_feed`, the holdout in `_holdout`). Weather files go to
+Builds Kaggle-shaped raw frames for a few stores and items, cuts them with the pure-pandas cells
+of `jobs/m5/01_ingest.ipynb` (marked `# pure pandas`, run here so the two never drift) and writes
+the files where that notebook writes them, under `<out-dir>/m5/` (the weekly feed in `_feed`,
+the holdout in `_holdout`). Weather files go to
 `open_meteo/daily/<location_id>/<start>_<end>.json`. The output is byte-identical for the same
 arguments. `--bad-rows k` adds k invalid rows to the first feed week.
 """
@@ -26,18 +26,22 @@ INGEST_NOTEBOOK = Path(__file__).resolve().parents[1] / "jobs" / "m5" / "01_inge
 PANDAS_MARK = "# pure pandas"
 
 
-def _load_m5() -> SimpleNamespace:
-    """The names defined by the pure-pandas cells of the M5 ingest notebook (`subset`, ...)."""
+def _pandas_cells() -> list[str]:
+    """The code of the `# pure pandas` cells of the M5 ingest notebook, in order."""
     cells = json.loads(INGEST_NOTEBOOK.read_text())["cells"]
-    scope: dict[str, object] = {}
-    for cell in cells:
-        source = "".join(cell["source"])
-        if cell["cell_type"] == "code" and source.startswith(PANDAS_MARK):
-            exec(compile(source, f"{INGEST_NOTEBOOK.name}[{cell['id']}]", "exec"), scope)
-    return SimpleNamespace(**scope)
+    sources = ["".join(cell["source"]) for cell in cells if cell["cell_type"] == "code"]
+    return [source for source in sources if source.startswith(PANDAS_MARK)]
 
 
-m5 = _load_m5()
+def _run_cell(source: str, scope: dict[str, object]) -> None:
+    exec(compile(source, INGEST_NOTEBOOK.name, "exec"), scope)
+
+
+# The first cell holds the constants (days, `ID_COLUMNS`); the others cut the subset.
+PANDAS_CELLS = _pandas_cells()
+CONSTANTS: dict[str, object] = {}
+_run_cell(PANDAS_CELLS[0], CONSTANTS)
+m5 = SimpleNamespace(**CONSTANTS)
 
 FIRST_DATE = date(2011, 1, 29)  # d_1, a Saturday
 FIRST_WEEK = 11101  # wm_yr_wk of d_1
@@ -98,7 +102,7 @@ def _raw_sales(
             ids = {
                 "id": f"{item_id}_{store_id}_evaluation",
                 "item_id": item_id,
-                "dept_id": m5.DEPARTMENT,
+                "dept_id": "FOODS_3",
                 "cat_id": "FOODS",
                 "store_id": store_id,
                 "state_id": store_id.split("_")[0],
@@ -229,13 +233,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     sales = _raw_sales(stores, items, calendar, rng)
     prices = _raw_prices(stores, items, calendar, rng)
 
-    tables = m5.subset(sales, calendar, prices, top_n=args.items)
+    scope = {**CONSTANTS, "sales": sales, "calendar": calendar, "prices": prices}
+    scope["TOP_N"] = args.items
+    for source in PANDAS_CELLS[1:]:
+        _run_cell(source, scope)
+    tables = scope["tables"]
+    first_feed = "_feed/week=1/sales_feed_week_1.csv"
     if args.bad_rows:
-        tables["feed_week_1"] = _bad_rows(tables["feed_week_1"], args.bad_rows)
+        tables[first_feed] = _bad_rows(tables[first_feed], args.bad_rows)
     written = []
     for name, table in tables.items():
-        path = args.out_dir / "m5" / m5.landing_path(name)
-        m5.write_csv(table, path)
+        path = args.out_dir / "m5" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        table.to_csv(path, index=False, lineterminator="\n", float_format="%.2f")
         written.append((path, len(table), path.stat().st_size))
     written += _write_weather(args.out_dir, {s.split("_")[0] for s in stores}, args.seed)
     for path, rows, size in written:
