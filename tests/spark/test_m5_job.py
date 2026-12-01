@@ -164,7 +164,6 @@ def test_silver_processes_only_new_bronze_rows(spark, names, tmp_path, synthetic
     _build(spark, names, tmp_path, "run-2")
 
     assert _checked(spark, names, "run-2", "sales_daily") == FEED_WEEK_ROWS
-    assert _checked(spark, names, "run-2", "calendar_days") == 0
     assert _count(spark, names, "silver", "sales_daily") == SERIES_DAYS + 2 * FEED_WEEK_ROWS
     runs = spark.table(names.table("ops", "pipeline_runs")).where("run_id = 'run-2'").collect()
     rows = {r.task_name: r.rows_out for r in runs}

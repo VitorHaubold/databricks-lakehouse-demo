@@ -1,4 +1,4 @@
-"""Run a job notebook locally, cell by cell, with a stub `dbutils` (widgets and secrets).
+"""Run a job notebook locally, cell by cell, with a stub `dbutils` (widgets, secrets, exit).
 
 Used by the Spark tests of every source and mart that has notebooks:
 `run_notebook(spark, path, secrets={"kaggle_api_token": "fake"}, catalog=names.catalog)`.
@@ -29,10 +29,20 @@ class _Secrets:
         return self._values[key]
 
 
+class _NotebookExit(Exception):
+    """Raised by `dbutils.notebook.exit`: the notebook stops there and succeeds."""
+
+
+class _Notebook:
+    def exit(self, value: str) -> None:
+        raise _NotebookExit(value)
+
+
 class _Dbutils:
     def __init__(self, secrets: dict[str, str], widgets: dict[str, str]):
         self.widgets = _Widgets(widgets)
         self.secrets = _Secrets(secrets)
+        self.notebook = _Notebook()
 
 
 def run_notebook(
@@ -51,9 +61,12 @@ def run_notebook(
     path = REPO / path
     cells = [c for c in json.loads(path.read_text())["cells"] if c["cell_type"] == "code"]
     scope = {"spark": spark, "dbutils": _Dbutils(dict(secrets or {}), dict(widgets))}
-    for cell in cells[:code_cells]:
-        code = "".join(cell["source"])
-        if volumes_root is not None:
-            code = code.replace("/Volumes/", f"{volumes_root}/")
-        exec(compile(code, f"{path.name}[{cell['id']}]", "exec"), scope)
+    try:
+        for cell in cells[:code_cells]:
+            code = "".join(cell["source"])
+            if volumes_root is not None:
+                code = code.replace("/Volumes/", f"{volumes_root}/")
+            exec(compile(code, f"{path.name}[{cell['id']}]", "exec"), scope)
+    except _NotebookExit:
+        pass  # `dbutils.notebook.exit(...)`: the rest of the notebook is skipped
     return scope
