@@ -25,7 +25,11 @@
       "Bash(npm run check)",
       "Bash(npm run lint)",
       "Bash(npm run typecheck)",
-      "Bash(npm test *)"
+      "Bash(npm test *)",
+      "Bash(make deploy ENV=dev*)",
+      "Bash(make run ENV=dev*)",
+      "Bash(make upload ENV=dev*)",
+      "Bash(make replay WEEK=* ENV=dev*)"
     ],
     "deny": [
       "Read(./.env)",
@@ -43,7 +47,13 @@
       "Bash(make tf-project*)",
       "Bash(make sp-secrets*)",
       "Bash(make teardown*)",
-      "Bash(git push *)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f *)",
+      "Bash(git push * main)",
+      "Bash(git push * main:*)",
+      "Bash(git push * HEAD:main*)",
       "Bash(git commit --no-verify *)",
       "Bash(databricks bundle deploy -t staging*)",
       "Bash(databricks bundle deploy -t prod*)",
