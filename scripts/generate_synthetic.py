@@ -1,8 +1,9 @@
 """Write a small M5-shaped dataset and Open-Meteo-shaped weather files, for tests and CI.
 
-Builds Kaggle-shaped raw frames for a few stores and items, cuts them with `sources.m5.subset`,
-and writes the files where `ingest_m5` writes them, under `<out-dir>/m5/` (the weekly feed in
-`_feed`, the holdout in `_holdout`). Weather files go to
+Builds Kaggle-shaped raw frames for a few stores and items, cuts them with the `subset` of
+`jobs/m5/01_ingest.ipynb` (its pure-pandas cells, marked `# pure pandas`, run here so the two
+never drift) and writes the files where that notebook writes them, under `<out-dir>/m5/` (the
+weekly feed in `_feed`, the holdout in `_holdout`). Weather files go to
 `open_meteo/daily/<location_id>/<start>_<end>.json`. The output is byte-identical for the same
 arguments. `--bad-rows k` adds k invalid rows to the first feed week.
 """
@@ -13,13 +14,30 @@ import math
 from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
 
 from lakehouse.config import HISTORY_START, REPLAY_TODAY, WEATHER_LOCATIONS, WeatherLocation
-from sources import m5
+
+INGEST_NOTEBOOK = Path(__file__).resolve().parents[1] / "jobs" / "m5" / "01_ingest.ipynb"
+PANDAS_MARK = "# pure pandas"
+
+
+def _load_m5() -> SimpleNamespace:
+    """The names defined by the pure-pandas cells of the M5 ingest notebook (`subset`, ...)."""
+    cells = json.loads(INGEST_NOTEBOOK.read_text())["cells"]
+    scope: dict[str, object] = {}
+    for cell in cells:
+        source = "".join(cell["source"])
+        if cell["cell_type"] == "code" and source.startswith(PANDAS_MARK):
+            exec(compile(source, f"{INGEST_NOTEBOOK.name}[{cell['id']}]", "exec"), scope)
+    return SimpleNamespace(**scope)
+
+
+m5 = _load_m5()
 
 FIRST_DATE = date(2011, 1, 29)  # d_1, a Saturday
 FIRST_WEEK = 11101  # wm_yr_wk of d_1

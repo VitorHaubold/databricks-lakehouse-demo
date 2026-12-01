@@ -5,13 +5,13 @@ import textwrap
 
 import pytest
 
+import datamarts
 import jobs
-import sources
 from lakehouse.tasks import DECLARED, TASKS, discover, discover_packages
 
 
-def _make_source(root, name, tasks=(), sql=""):
-    """A source package on disk with the given task names and an optional `sql/` file."""
+def _make_mart(root, name, tasks=(), sql=""):
+    """A mart package on disk with the given task names and an optional `sql/` file."""
     package = root / name
     (package / "sql").mkdir(parents=True)
     body = "".join(f'    "{task}": lambda ctx: 0,\n' for task in tasks)
@@ -20,27 +20,23 @@ def _make_source(root, name, tasks=(), sql=""):
 
 
 @pytest.fixture
-def extra_sources(tmp_path, monkeypatch):
-    """Put a folder on the `sources` path, so packages created in it are found like real ones."""
-    monkeypatch.setattr(sources, "__path__", [*sources.__path__, str(tmp_path)])
+def extra_marts(tmp_path, monkeypatch):
+    """Put a folder on the `datamarts` path, so packages created in it are found like real ones."""
+    monkeypatch.setattr(datamarts, "__path__", [*datamarts.__path__, str(tmp_path)])
     importlib.invalidate_caches()
     yield tmp_path
-    for name in [n for n in sys.modules if n.startswith("sources.zz_")]:
+    for name in [n for n in sys.modules if n.startswith("datamarts.zz_")]:
         del sys.modules[name]
 
 
-def test_the_repo_sources_and_marts_are_found_in_order():
-    names = [package.__name__ for package in discover_packages()]
-
-    sources_found = [n for n in names if n.startswith("sources.")]
-    assert names == [*sorted(sources_found), "datamarts.stockout_risk"]
-    assert "sources.m5" in names
+def test_the_repo_marts_are_found():
+    assert [package.__name__ for package in discover_packages()] == ["datamarts.stockout_risk"]
 
 
-def test_a_new_source_is_picked_up_without_editing_a_shared_file(extra_sources):
-    _make_source(
-        extra_sources,
-        "zz_new_source",
+def test_a_new_mart_is_picked_up_without_editing_a_shared_file(extra_marts):
+    _make_mart(
+        extra_marts,
+        "zz_new_mart",
         tasks=["ingest_new"],
         sql="""
             USE IDENTIFIER(:catalog || '.silver');
@@ -52,12 +48,12 @@ def test_a_new_source_is_picked_up_without_editing_a_shared_file(extra_sources):
 
     assert "ingest_new" in found.tasks
     assert found.declared["silver.new_thing"] == {"id": "string", "amount": "decimal(10,2)"}
-    assert "silver.sales_daily" in found.declared  # the real packages are still there
+    assert "silver.sales_daily" in found.declared  # the real jobs and packages are still there
 
 
-def test_a_folder_with_only_sql_is_declared_without_python(extra_sources):
-    _make_source(
-        extra_sources,
+def test_a_folder_with_only_sql_is_declared_without_python(extra_marts):
+    _make_mart(
+        extra_marts,
         "zz_sql_only",
         sql="CREATE TABLE IF NOT EXISTS zz_mart.facts (id INT);",
     )
@@ -71,8 +67,8 @@ def _notebook(path, *cells):
     path.write_text(json.dumps({"cells": code}))
 
 
-def test_a_notebook_only_source_declares_its_tables_and_skips_landing_notebooks(extra_sources):
-    package = extra_sources / "zz_notebooks"
+def test_a_notebook_only_mart_declares_its_tables_and_skips_landing_notebooks(extra_marts):
+    package = extra_marts / "zz_notebooks"
     package.mkdir()
     (package / "__init__.py").write_text("")
     _notebook(package / "notebooks" / "ingest.ipynb", "print('writes files only')")
@@ -85,8 +81,8 @@ def test_a_notebook_only_source_declares_its_tables_and_skips_landing_notebooks(
     assert discover().declared["bronze.zz_prices"] == {"week": "date", "price": "double"}
 
 
-def test_a_notebook_that_creates_a_table_without_a_target_line_fails(extra_sources):
-    package = extra_sources / "zz_no_target"
+def test_a_notebook_that_creates_a_table_without_a_target_line_fails(extra_marts):
+    package = extra_marts / "zz_no_target"
     package.mkdir()
     (package / "__init__.py").write_text("")
     _notebook(
@@ -97,29 +93,26 @@ def test_a_notebook_that_creates_a_table_without_a_target_line_fails(extra_sourc
         discover()
 
 
-def test_a_duplicate_task_name_names_both_packages(extra_sources):
-    _make_source(extra_sources, "zz_first", tasks=["same_task"])
-    _make_source(extra_sources, "zz_second", tasks=["same_task"])
+def test_a_duplicate_task_name_names_both_packages(extra_marts):
+    _make_mart(extra_marts, "zz_first", tasks=["same_task"])
+    _make_mart(extra_marts, "zz_second", tasks=["same_task"])
 
-    with pytest.raises(ValueError, match=r"same_task.*sources\.zz_first.*sources\.zz_second"):
+    with pytest.raises(ValueError, match=r"same_task.*datamarts\.zz_first.*datamarts\.zz_second"):
         discover()
 
 
-def test_a_duplicate_table_names_both_packages(extra_sources):
+def test_a_duplicate_table_names_both_packages(extra_marts):
     for name in ("zz_first", "zz_second"):
-        _make_source(extra_sources, name, sql="CREATE TABLE IF NOT EXISTS silver.twice (id INT);")
+        _make_mart(extra_marts, name, sql="CREATE TABLE IF NOT EXISTS silver.twice (id INT);")
 
-    with pytest.raises(ValueError, match=r"silver\.twice.*sources\.zz_first.*sources\.zz_second"):
+    with pytest.raises(
+        ValueError, match=r"silver\.twice.*datamarts\.zz_first.*datamarts\.zz_second"
+    ):
         discover()
 
 
 def test_every_pipeline_task_comes_from_a_package():
-    assert {
-        "ingest_m5",
-        "silver_sales_daily",
-        "simulate_inventory",
-        "dq_checks",
-    } <= set(TASKS)
+    assert {"simulate_inventory", "dq_checks"} <= set(TASKS)
     assert "conformed.dim_store" in DECLARED
 
 
@@ -144,13 +137,13 @@ def test_a_job_folder_is_discovered_and_owns_its_tables(extra_jobs):
 
     assert found.declared["silver.zz"] == {"id": "int"}
     assert found.declared_by["silver.zz"] == "jobs.zz_job"
-    assert found.declared_by["silver.sales_daily"] == "sources.m5"
+    assert found.declared_by["silver.sales_daily"] == "jobs.m5"
     assert "silver.hidden" not in found.declared
 
 
-def test_a_table_declared_by_a_job_and_a_package_fails(extra_jobs, extra_sources):
-    _make_source(extra_sources, "zz_src", sql="CREATE TABLE IF NOT EXISTS silver.twice (id INT);")
+def test_a_table_declared_by_a_job_and_a_package_fails(extra_jobs, extra_marts):
+    _make_mart(extra_marts, "zz_src", sql="CREATE TABLE IF NOT EXISTS silver.twice (id INT);")
     _make_job(extra_jobs, "zz_job", "CREATE TABLE IF NOT EXISTS silver.twice (id INT);")
 
-    with pytest.raises(ValueError, match=r"silver\.twice.*sources\.zz_src.*jobs\.zz_job"):
+    with pytest.raises(ValueError, match=r"silver\.twice.*datamarts\.zz_src.*jobs\.zz_job"):
         discover()

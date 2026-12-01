@@ -69,8 +69,6 @@ def pipeline_tables(spark, names, run_gold_sql, insert_silver, tmp_path, monkeyp
     ensure_ops_tables(spark, names)
     run_gold_sql(GOLD_FILES)
     _run_notebook(spark, names.catalog)
-    main(["--task", "bronze_m5", "--env", "dev", "--catalog", names.catalog, "--run-id", "setup",
-          "--landing-root", str(tmp_path / "landing"), "--no-autoloader"])  # fmt: skip
     insert_silver(
         "sales_daily",
         "store_id STRING, item_id STRING, sales_date DATE, units_sold INT",

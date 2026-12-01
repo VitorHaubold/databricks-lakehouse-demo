@@ -6,7 +6,7 @@ The conformed dimensions shared by every datamart: `dim_date`, `dim_store` and `
 ## Layout
 - `sql/NN_<table>.sql`: one file per dimension, numbered in run order (`01_dim_date`, `02_dim_store`, `03_dim_item`).
 - `sql/99_tags.sql`: the Unity Catalog tags of the three dimensions (Databricks only, task `conformed_tags`).
-- `job.yml`: the job `conformed_dimensions`. Paths in it are relative to the file. The orchestrator `stockout_radar_pipeline` runs it after both sources.
+- `job.yml`: the job `conformed_dimensions`. Paths in it are relative to the file. The orchestrator `stockout_radar_pipeline` runs it after the jobs (`m5`, `open_meteo`).
 
 ## Conventions
 - The first statement of every file is `USE IDENTIFIER(:catalog || '.conformed');`. Other schemas are referenced by two-part names (`silver.stores`).

@@ -88,7 +88,7 @@ Schedules and triggers run only in prod. In dev and staging they are paused. Sta
   """)
   ```
 
-  Write the column list out in full: a column list built in Python (`", ".join(...)`) cannot be read by the check that compares your code with the tables. A table made only with `saveAsTable`, `writeTo` or `CREATE TABLE ... AS SELECT` has no `CREATE` the check can read, so it is not allowed either.
+  Write the column list out in full: a column list built in Python (`", ".join(...)`) cannot be read by the check that compares your code with the tables. A table made only with `saveAsTable`, `writeTo` or `CREATE TABLE ... AS SELECT` has no `CREATE` the check can read, so it is not allowed either. One exception exists, agreed with Vitor: `bronze.m5_sales_wide` has 702 day columns, so `jobs/m5/02_bronze.ipynb` writes it with `saveAsTable` and leaves it undeclared (with a comment saying why); the drift check skips it. Ask before you do the same.
 - Upsert with `MERGE`, so a re-run gives the same table.
 - Adding a column later: add it to the `CREATE` in the same pull request, and turn on schema evolution for that one write with `.option("mergeSchema", "true")`. Never turn it on for the whole session. Dropping or renaming a column is not automatic: ask Vitor.
 
@@ -150,7 +150,7 @@ def merge_batch(batch, batch_id):
     .trigger(availableNow=True).foreachBatch(merge_batch).start().awaitTermination())
 ```
 
-Why: only new bronze rows are checked and merged, so a run with nothing new costs almost nothing. The checkpoint lives in `ops/checkpoints/<name>`; deleting that folder reprocesses all of bronze. See `jobs/open_meteo/03_silver.ipynb` for the full version.
+Why: only new bronze rows are checked and merged, so a run with nothing new costs almost nothing. The checkpoint lives in `ops/checkpoints/<name>`; deleting that folder reprocesses all of bronze. See `jobs/open_meteo/03_silver.ipynb` for the full version, and `jobs/m5/03_silver_reference.ipynb` for one stream per table in a loop.
 
 ## 4. Credentials
 
@@ -160,7 +160,7 @@ Never put a key in code, in `.env`, in a job parameter or in a log line. A noteb
 key = dbutils.secrets.get(scope=f"supply_chain_{env}", key="<job>_<name>")
 ```
 
-Name the key after your job, for example `fred_api_key`. This is how `sources/m5/ingest.py` reads its Kaggle token. The key goes into the scope from a scratch notebook in your user folder (dev) or from a workspace admin (staging and prod). The steps are in the [RUNBOOK](RUNBOOK.md), "Set or rotate a source API key".
+Name the key after your job, for example `fred_api_key`. This is how `jobs/m5/01_ingest.ipynb` reads its Kaggle token (only when it needs to download). The key goes into the scope from a scratch notebook in your user folder (dev) or from a workspace admin (staging and prod). The steps are in the [RUNBOOK](RUNBOOK.md), "Set or rotate a source API key".
 
 Never commit notebook output. The Git folder's default is to not commit it.
 
@@ -402,4 +402,6 @@ WHEN NOT MATCHED THEN INSERT *;
 
 ## 9. Existing jobs, until converted
 
-`sources/`, `conformed/` and `datamarts/` still use the old style: a Python package, a `job.yml` and an orchestrator. Each moves into `jobs/` one at a time, and v1.0.0 removes the old structure. Do not add new work there. To change one of them today, read its own `AGENTS.md` and `docs/MODULE_TEMPLATE.md`.
+Converted so far: `jobs/open_meteo/` and `jobs/m5/`. Read them as examples: `m5` has a download with a secret, a bronze load of four tables, incremental silver and a reconciliation step.
+
+`conformed/` and `datamarts/` still use the old style: a Python package, a `job.yml` and an orchestrator. Each moves into `jobs/` one at a time, and v1.0.0 removes the old structure. Do not add new work there. To change one of them today, read its own `AGENTS.md` and `docs/MODULE_TEMPLATE.md`.

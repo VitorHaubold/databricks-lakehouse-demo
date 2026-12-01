@@ -36,7 +36,7 @@ The facts, the view and the example queries run on a serverless SQL warehouse in
 `lakehouse.config`, `lakehouse.quality`, `lakehouse.silver`, `lakehouse.runtime`; `simulation.py` depends on nothing in this repo.
 
 ## Must not
-- In `simulation.py`: import Spark, `lakehouse`, `sources`, `requests` or any other module of this repo; do any I/O, read the clock or environment variables; use unseeded randomness. Every draw comes from `default_rng(crc32("store|item"))`, called in a fixed order, so adding days never changes earlier results.
+- In `simulation.py`: import Spark, `lakehouse`, `requests` or any other module of this repo; do any I/O, read the clock or environment variables; use unseeded randomness. Every draw comes from `default_rng(crc32("store|item"))`, called in a fixed order, so adding days never changes earlier results.
 - Import any source or `lakehouse.tasks`.
 - Write bronze tables, conformed dimensions or the other source's silver tables from SQL.
 - Hard-code a catalog name, add a SQL parameter other than `:catalog` and `:as_of_date`, or use a table or column without a `COMMENT`.

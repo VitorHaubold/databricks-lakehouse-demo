@@ -155,9 +155,9 @@ def _lookup_declared_by(jobs: list[Job]) -> dict[str, str]:
 def ordered(jobs: list[Job], declared_by: dict[str, str]) -> list[Job]:
     """Topological order on `run_after`, ties by name.
 
-    A table of another job (`jobs.<name>`) orders the two; a table of an old-style source orders
-    nothing, because sources run first. A table of `conformed` or a mart is an error: they run
-    after the jobs. Raises `ValueError` naming an unknown table, such an owner or a cycle.
+    A table of another job (`jobs.<name>`) orders the two; a table of the platform (the `ops`
+    tables) orders nothing. A table of `conformed` or a mart is an error: they run after the jobs.
+    Raises `ValueError` naming an unknown table, such an owner or a cycle.
     """
     after: dict[str, set[str]] = {job.name: set() for job in jobs}
     for job in jobs:

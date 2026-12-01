@@ -9,7 +9,7 @@ from types import ModuleType
 from lakehouse.quality import Declared, declared_from_job_folder, declared_from_package
 from lakehouse.runtime import TaskContext
 
-PARENTS = ("sources", "datamarts")
+PARENTS = ("datamarts",)
 SQL_FOLDERS = ("conformed",)
 
 Task = Callable[[TaskContext], int]
@@ -24,7 +24,7 @@ class Discovered:
 
 
 def discover_packages(parents: Iterable[str] = PARENTS) -> list[ModuleType]:
-    """Every package under `sources` and `datamarts`, imported, in sorted order per parent.
+    """Every package under `datamarts`, imported, in sorted order per parent.
 
     Names starting with `_` are skipped. Import errors are raised, never hidden.
     """
@@ -63,7 +63,7 @@ def discover(
     sql_folders: Iterable[str] = SQL_FOLDERS,
     base: Declared | None = None,
 ) -> Discovered:
-    """Merge what every source, mart and SQL folder declares; a duplicate fails loudly.
+    """Merge what every mart and SQL folder declares; a duplicate fails loudly.
 
     A package may export `TASKS` (name -> function of a `TaskContext`), `CHECK_TASKS` (the same,
     for functions that also take `declared=` and `contract=`), `DECLARED` and `CONTRACT`; each is

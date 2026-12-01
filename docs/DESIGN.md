@@ -65,7 +65,7 @@ The project demonstrates:
 
 ```
 Open-Meteo API ──(job open_meteo, step 01_ingest)──────────► <env>_supply_chain.landing.open_meteo (volume, JSON)
-Kaggle M5 files ──(job task ingest_m5; make replay)─► <env>_supply_chain.landing.m5 (volume, CSV)
+Kaggle M5 files ──(job m5, step 01_ingest; make replay)─► <env>_supply_chain.landing.m5 (volume, CSV)
         │ Auto Loader, availableNow, checkpoints in ops.checkpoints
         ▼
 bronze         (append-only, as landed + _ingest_ts, _source_file, _rescued_data)
@@ -134,14 +134,14 @@ Stretch: a row filter on `fact_stockout_risk` so `supply_chain_analysts` see onl
 
 ## 7. Data
 
-### M5 subset (`sources/m5/subset.py`, run by the job task `ingest_m5`)
+### M5 subset (the `subset` function of `jobs/m5/01_ingest.ipynb`)
 
 - Department `FOODS_3`, all 10 stores, the top 150 items by units: 1,500 series.
 - 730 days: `d_1184` (2014-04-26) to `d_1913` (2016-04-24, the replay "today").
 - **Legacy backfill:** one wide CSV with day columns `d_1184 … d_1885` (702 columns) plus ID columns.
 - **Weekly feed:** 4 long CSVs (`store_id, item_id, date, units`) for `d_1886 … d_1913`, 7 days each.
 - Holdout `d_1914 … d_1941` saved separately for the optional backtest. Calendar and weekly prices for the subset. Target under 60 MB.
-- `ingest_m5` downloads the competition zip with the Kaggle token from the environment's secret scope, keeps it in `landing.m5/raw/`, and writes the backfill, calendar and prices where bronze reads them. The weekly files wait in `_feed/` until `make replay` copies one week into `sales_feed/`; the holdout goes to `_holdout/`. When every file exists, a re-run downloads nothing.
+- The `01_ingest` step downloads the competition zip with the Kaggle token from the environment's secret scope, keeps it in `landing.m5/raw/`, and writes the backfill, calendar and prices where bronze reads them. The weekly files wait in `_feed/` until `make replay` copies one week into `sales_feed/`; the holdout goes to `_holdout/`. When every file exists, a re-run downloads nothing.
 - `scripts/generate_synthetic.py` writes the same shapes for a few stores and items (tests and CI).
 
 ### Weather (Open-Meteo archive API, no key)
@@ -206,7 +206,7 @@ Gold (Kimball; facts clustered by `store_id, item_id`). The three dimensions liv
 
 Ops: `ingest_watermarks`, `quarantine` (run_id, source_table, rule_name, record_json, quarantined_ts), `dq_results`, `reconciliation`, `pipeline_runs`, volume `checkpoints`.
 
-Every table has a comment and column comments in its DDL. Tags (`layer`, `source`, `simulated`) are set in a `sql/99_tags.sql` next to each owner (`sources/*/sql/`, `conformed/sql/`, `datamarts/stockout_risk/sql/`).
+Every table has a comment and column comments in its DDL. Tags (`layer`, `source`, `simulated`) are set in a `sql/99_tags.sql` next to each owner (`jobs/*/` for the jobs, `conformed/sql/`, `datamarts/stockout_risk/sql/`).
 
 ### Forecast and risk
 
@@ -221,7 +221,7 @@ Every table has a comment and column comments in its DDL. Tags (`layer`, `source
 
 | Job | Defined in | Tasks |
 |---|---|---|
-| `source_m5` | `sources/m5/job.yml` | `ingest_m5` → `bronze_m5` → `silver_reference` → `silver_sales_daily` → `reconcile`; `m5_comments`, `m5_tags` |
+| `m5` | `jobs/m5/` | `01_ingest` → `02_bronze` → `03_silver_reference` → `04_silver_sales` → `05_reconcile` → `06_docs` |
 | `open_meteo` | `jobs/open_meteo/` | `01_ingest` → `02_bronze` → `03_silver` → `04_docs` |
 | `conformed_dimensions` | `conformed/job.yml` | `gold_dim_date` → `gold_dim_store` → `gold_dim_item`; `conformed_tags` |
 | `mart_stockout_risk` | `datamarts/stockout_risk/job.yml` | `simulate_inventory`, fact SQL tasks (sales, weather, inventory → forecast → risk → view), the notebook task `gold_fact_stockout_risk_store`, `stockout_risk_tags` |

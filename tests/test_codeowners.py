@@ -1,4 +1,4 @@
-"""Every source, mart and the conformed layer has its own CODEOWNERS line (GOVERNANCE.md)."""
+"""Every mart and the conformed layer has its own CODEOWNERS line (GOVERNANCE.md)."""
 
 import re
 from pathlib import Path
@@ -28,12 +28,11 @@ def _last_match(path: str, rules: list[tuple[str, list[str]]]) -> str | None:
 
 def _domain_folders() -> list[str]:
     folders = ["conformed/"]
-    for parent in ("sources", "datamarts"):
-        folders += [
-            f"{p.relative_to(ROOT)}/"
-            for p in sorted((ROOT / parent).iterdir())
-            if p.is_dir() and not p.name.startswith(("_", "."))
-        ]
+    folders += [
+        f"{p.relative_to(ROOT)}/"
+        for p in sorted((ROOT / "datamarts").iterdir())
+        if p.is_dir() and not p.name.startswith(("_", "."))
+    ]
     return folders
 
 
@@ -43,7 +42,7 @@ def test_every_domain_folder_has_its_own_line():
     default_owner = " ".join(next(owners for pattern, owners in rules if pattern == "*"))
     lines = "\n".join(f"/{folder}  {default_owner}" for folder in missing)
     assert missing == [], (
-        "A source or mart folder needs a CODEOWNERS line of its own, naming who reviews it "
+        "A mart folder needs a CODEOWNERS line of its own, naming who reviews it "
         "(replace the owner if it is not the default). Add to .github/CODEOWNERS:\n" + lines
     )
 

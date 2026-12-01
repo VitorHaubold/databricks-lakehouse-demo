@@ -18,8 +18,8 @@ What runs today, in each of the three environments:
 ```mermaid
 flowchart LR
   subgraph SRC[Sources]
-    K[M5 on Kaggle<br/>task ingest_m5]
-    OM[Open-Meteo API<br/>task ingest_weather]
+    K[M5 on Kaggle<br/>job m5, step ingest]
+    OM[Open-Meteo API<br/>job open_meteo, step ingest]
   end
   KEY[(secret scope<br/>supply_chain_env)] -. Kaggle token .-> K
   subgraph CAT["Unity Catalog · dev_ / staging_ / prod_supply_chain"]
@@ -45,7 +45,7 @@ flowchart LR
   end
 ```
 
-One orchestrator job runs one job per source and per mart, in order: `source_m5`, `open_meteo`, `conformed_dimensions`, `mart_stockout_risk`. It ends with `dq_checks`, which runs even when an earlier job failed:
+One orchestrator job runs one job per source and per mart, in order: `m5`, `open_meteo`, `conformed_dimensions`, `mart_stockout_risk`. It ends with `dq_checks`, which runs even when an earlier job failed:
 - quality rules;
 - reconciliation against the source;
 - a schema drift check: every table in the environment matches the `CREATE` in code;
@@ -69,7 +69,7 @@ The full model, and how each rule is enforced, is in [docs/GOVERNANCE.md](docs/G
 
 | Topic | Paths |
 |---|---|
-| Legacy wide CSV → Delta medallion, with reconciliation | [sources/m5/](sources/m5/) (bronze sources, silver transforms, [reconcile.py](sources/m5/reconcile.py)), the engines in [lakehouse/bronze](lakehouse/bronze) and [lakehouse/silver](lakehouse/silver). The schema restructure: new schemas built side by side, row counts compared, then the old ones dropped (DECISIONS #60, #65 in [docs/DECISIONS.md](docs/DECISIONS.md)) |
+| Legacy wide CSV → Delta medallion, with reconciliation | [jobs/m5/](jobs/m5/) (the notebooks `02_bronze`, `03_silver_reference`, `04_silver_sales` and [05_reconcile](jobs/m5/05_reconcile.ipynb)). The schema restructure: new schemas built side by side, row counts compared, then the old ones dropped (DECISIONS #60, #65 in [docs/DECISIONS.md](docs/DECISIONS.md)) |
 | Job design and its cost | The measured job-split trade-off, DECISIONS #62 in [docs/DECISIONS.md](docs/DECISIONS.md); the Free Edition limits in [docs/LIMITATIONS_LOG.md](docs/LIMITATIONS_LOG.md) |
 | CI/CD across dev, staging and prod | [.github/workflows/](.github/workflows/) (`ci.yml`, `deploy.yml`, `release.yml`), [docs/GOVERNANCE.md](docs/GOVERNANCE.md), [scripts/plan_guard.py](scripts/plan_guard.py) |
 | Terraform across environments | [infra/aws/bootstrap](infra/aws/bootstrap), [infra/aws/main](infra/aws/main), [infra/databricks/platform](infra/databricks/platform), and [infra/databricks/project](infra/databricks/project), whose schemas, volumes and grants are derived from the source and mart folders |
@@ -120,8 +120,8 @@ flowchart LR
 The current releases are v0.x. **v1.0.0 is tagged only when the simplification is complete**:
 1. **The platform pieces:** the generator, table discovery in `jobs/`, the shared `gold` schema, CI applying Terraform, and service principal secrets isolated.
 2. **Fuel prices** runs as the first new-style job, from dev to prod.
-3. **Every existing job is converted** into `jobs/`, one pull request each, each proven equal in staging by row counts and the drift check: Open-Meteo, M5, the conformed dimensions, the stockout-risk mart.
-4. **The old structure is deleted:** `sources/`, `conformed/`, `datamarts/`, and the custom bronze and silver engines in `lakehouse/`. What remains of `lakehouse/` is the drift and contract checks and the generator.
+3. **Every existing job is converted** into `jobs/`, one pull request each, each proven equal in staging by row counts and the drift check: Open-Meteo and M5 (done), the conformed dimensions, the stockout-risk mart.
+4. **The old structure is deleted:** `conformed/`, `datamarts/`, and the custom bronze and silver engines in `lakehouse/`. What remains of `lakehouse/` is the drift and contract checks and the generator.
 
 After v1, in order:
 1. **Governance:** a second datamart on the same conformed dimensions, and one additive schema change taken through all three environments.
@@ -145,13 +145,12 @@ M5 has no inventory data, so inventory is simulated. The pipeline replays histor
 |---|---|
 | `lakehouse/` | The shared platform: the bronze, silver and quality engines, `config`, `runtime` and the `tasks` command line the jobs call |
 | `jobs/<name>/` | One job: numbered notebook and SQL steps and a `settings.yml`; the job files in `resources/jobs/` are generated from it (`make jobs`, or Run all in `jobs/_generate`). See [docs/ADDING_A_JOB.md](docs/ADDING_A_JOB.md) |
-| `sources/<system>/` | One source system, from landing to silver: code, `sql/` comments and tags, its job `job.yml`, tests (`m5`) |
 | `conformed/` | The dimensions every datamart shares (`dim_date`, `dim_store`, `dim_item`), as SQL, with the job `conformed_dimensions` |
 | `datamarts/<mart>/` | One datamart: its Python, `sql/` facts and views, notebooks, job `mart_stockout_risk`, tests (`stockout_risk`) |
-| `resources/`, `databricks.yml` | The bundle: targets, and the orchestrator job `stockout_radar_pipeline` (generated by `make orchestrator` from the source and mart folders) that runs the per-source and per-mart jobs in order |
+| `resources/`, `databricks.yml` | The bundle: targets, and the orchestrator job `stockout_radar_pipeline` (generated by `make jobs` from the `jobs/` folders and the mart folders) that runs the jobs in order, then the conformed dimensions and the marts |
 | `infra/`, `frontend/`, `scripts/`, `tests/`, `docs/` | Terraform, the app, laptop scripts, cross-module tests, documentation |
 
-Python is built as one wheel with three top-level packages: `lakehouse`, `sources` and `datamarts` (`docs/DECISIONS.md`, #61).
+Python is built as one wheel with two package folders, `lakehouse` and `datamarts`, plus the job and conformed folders (`docs/DECISIONS.md`, #61, #78).
 
 The repository was renamed from `stockout-radar`. Catalogs, jobs, service principals, AWS resources and the Python distribution keep the original project name (`stockout_radar`, `sp_stockout_radar_*`, `stockout-radar-*`), because renaming them would recreate them (`docs/DECISIONS.md`, #73).
 
@@ -228,7 +227,7 @@ Targets that need a value fail with `<NAME> is empty. Load .env first`.
 
 ### 3. Get a Kaggle token
 
-The pipeline downloads the M5 data itself: its first task, `ingest_m5`, calls Kaggle with your token and writes the files into the landing volume. Nothing is downloaded to your laptop.
+The pipeline downloads the M5 data itself: its first step, `jobs/m5/01_ingest`, calls Kaggle with your token and writes the files into the landing volume. Nothing is downloaded to your laptop.
 
 1. Create a Kaggle API token (kaggle.com, **Settings**, **API**, **Create new token**). Keep it for section 5, step 9, where it goes into Databricks. It never goes into `.env`.
 2. Accept the [M5 competition rules](https://www.kaggle.com/competitions/m5-forecasting-accuracy/rules) with the same Kaggle account (**Join Competition**, **I Understand and Accept**). Until you do, the download fails with HTTP 403.
@@ -330,13 +329,13 @@ make replay WEEK=1 ENV=dev   # release the next weekly sales file (weeks 1 to 4)
 make run ENV=dev             # run again to ingest it
 ```
 
-The first `make run` downloads the M5 competition zip from Kaggle in the task `ingest_m5` and writes the subset into the dev landing volume: the backfill, calendar and prices where bronze reads them, and the four weekly files staged in `landing/m5/_feed/`. A second run finds every file in place and downloads nothing. `make replay WEEK=1` copies the staged week into `landing/m5/sales_feed/` inside the volume (no data on your laptop), and the next run loads it.
+The first `make run` downloads the M5 competition zip from Kaggle in the step `jobs/m5/01_ingest` and writes the subset into the dev landing volume: the backfill, calendar and prices where bronze reads them, and the four weekly files staged in `landing/m5/_feed/`. A second run finds every file in place and downloads nothing. `make replay WEEK=1` copies the staged week into `landing/m5/sales_feed/` inside the volume (no data on your laptop), and the next run loads it.
 
 `make deploy` and `make run` work for `ENV=dev` only; staging and prod are deployed by CI (section 8). `make replay` works for any environment, once that environment's first run has staged the weeks.
 
 `databricks bundle run` can keep waiting after the job has ended. Watch the run in the workspace (**Jobs & Pipelines**, the job `[dev <your user>] stockout_radar_pipeline`), or check it from another shell with `databricks jobs get-run <run-id> -p stockout-radar` (the run ID is in the URL that `make run` prints). Stop the waiting command once the run shows a final state.
 
-The job `stockout_radar_pipeline` is an orchestrator. It runs four jobs in order, each defined next to its owner: `source_m5`, `open_meteo`, `conformed_dimensions` and `mart_stockout_risk`. It ends with the `dq_checks` task, which runs even if an earlier job failed. The orchestrator passes its run id and `as_of_date` to every child job, so the whole run records under one run id. A child job can also be run alone (`databricks bundle run -t dev source_m5`).
+The job `stockout_radar_pipeline` is an orchestrator. It runs four jobs in order, each defined next to its owner: `m5`, `open_meteo`, `conformed_dimensions` and `mart_stockout_risk`. It ends with the `dq_checks` task, which runs even if an earlier job failed. The orchestrator passes its run id and `as_of_date` to every child job, so the whole run records under one run id. A child job can also be run alone (`databricks bundle run -t dev m5`).
 
 What the runs measured in this repo (dev from a laptop with `make run`; staging from `deploy.yml` in CI):
 

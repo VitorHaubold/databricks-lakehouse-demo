@@ -11,7 +11,7 @@ How to run, inspect and fix the pipeline. Load `.env` into the shell first (`set
 | Prod | Release by tag (below): `release.yml` deploys the bundle to prod without running the job. Start the job with the app (below) or from the Jobs page |
 | The app | **Run pipeline** on the status page starts the prod job as `sp_stockout_radar_app` |
 
-`make deploy` and `make run` work for `ENV=dev` only. `make run` starts the orchestrator `stockout_radar_pipeline`, which runs `source_m5`, `open_meteo`, `conformed_dimensions` and `mart_stockout_risk` in that order, then `dq_checks`. A green run means `dq_checks` passed (quality rules, gold row counts, fresh gold).
+`make deploy` and `make run` work for `ENV=dev` only. `make run` starts the orchestrator `stockout_radar_pipeline`, which runs `m5`, `open_meteo`, `conformed_dimensions` and `mart_stockout_risk` in that order, then `dq_checks`. A green run means `dq_checks` passed (quality rules, gold row counts, fresh gold).
 
 ## Release to prod and roll back
 
@@ -48,22 +48,22 @@ make replay WEEK=1 ENV=dev     # WEEK is 1 to 4
 make run ENV=dev
 ```
 
-`ingest_m5` stages the four weekly files in `landing/m5/_feed/week=N/`, where no stream reads them. `make replay` copies one week inside the volume into `landing/m5/sales_feed/week=N/`, so it needs an environment that has already run once.
+The `ingest` step of the job `m5` (`jobs/m5/01_ingest`) stages the four weekly files in `landing/m5/_feed/week=N/`, where no stream reads them. `make replay` copies one week inside the volume into `landing/m5/sales_feed/week=N/`, so it needs an environment that has already run once.
 
 ## Re-download the M5 files
 
-`ingest_m5` downloads nothing when the backfill files and the four `_feed` weeks exist. To fetch again (a changed subset rule, a corrupt file), delete what to rebuild in the volume (`landing/m5/raw/m5-forecasting-accuracy.zip` too, for a fresh download; without it the task rebuilds the files from the zip it already has), then run `source_m5`. Bronze already loaded the files it saw: a changed backfill needs the "Change a table's columns" steps below (a breaking change rebuilds silver from bronze), so check first that bronze really must change.
+The `ingest` step downloads nothing when the backfill files and the four `_feed` weeks exist. To fetch again (a changed subset rule, a corrupt file), delete what to rebuild in the volume (`landing/m5/raw/m5-forecasting-accuracy.zip` too, for a fresh download; without it the step rebuilds the files from the zip it already has), then run `m5`. Bronze already loaded the files it saw: a changed backfill needs the "Change a table's columns" steps below (a breaking change rebuilds silver from bronze), so check first that bronze really must change.
 
 ## Re-run single tasks
 
 ```bash
 databricks bundle run -t dev --var notification_email="$TF_VAR_alert_email" \
-  --only silver_sales_daily,reconcile source_m5
+  --only silver_sales,reconcile m5
 databricks bundle run -t dev --var notification_email="$TF_VAR_alert_email" \
   --only gold_fact_stockout_risk --params as_of_date=2016-04-17 mart_stockout_risk
 ```
 
-Run the job that owns the task: `source_m5`, `open_meteo`, `conformed_dimensions` or `mart_stockout_risk`. `--only` takes task keys from that job's `job.yml` (`sources/*/job.yml`, `jobs/*/`, `conformed/job.yml`, `datamarts/*/job.yml`); `dq_checks` is a task of the orchestrator `stockout_radar_pipeline` in `resources/stockout_radar_pipeline.job.yml`. A child job run alone records under its own run id. `as_of_date` (`YYYY-MM-DD`) defaults to the latest loaded sales date; the orchestrator also has `run_id`, which it passes to its children.
+Run the job that owns the task: `m5`, `open_meteo`, `conformed_dimensions` or `mart_stockout_risk`. `--only` takes task keys from that job's definition: a step of a `jobs/<name>/` folder is the task named after its file without the number (`03_silver_reference.ipynb` is `silver_reference`); `conformed/job.yml` and `datamarts/*/job.yml` hold the others; `dq_checks` is a task of the orchestrator `stockout_radar_pipeline` in `resources/stockout_radar_pipeline.job.yml`. A child job run alone records under its own run id. `as_of_date` (`YYYY-MM-DD`) defaults to the latest loaded sales date; the orchestrator also has `run_id`, which it passes to its children.
 
 ## Debug a failed task
 
@@ -97,11 +97,11 @@ SELECT * FROM dev_supply_chain.ops.dq_results
 WHERE run_id = '<run-id>' AND NOT passed;
 ```
 
-Fix the problem at the source (the landing file or the rule's expression in `rules.py` of the source that owns the table, such as `sources/m5/rules.py`), then re-run. Quarantine is append-only: old rows stay as evidence.
+Fix the problem at the source (the landing file or the rule's expression in the notebook of the job that owns the table, such as `RULES` in `jobs/m5/04_silver_sales.ipynb`), then re-run. Quarantine is append-only: old rows stay as evidence.
 
 ## Reconciliation mismatch
 
-`reconcile` compares the legacy wide table (bronze) with the rows loaded into silver and writes both sides to `ops.reconciliation` before it fails the run.
+The `reconcile` step of the job `m5` (`jobs/m5/05_reconcile`) compares the legacy wide table (bronze) with the rows loaded into silver and writes both sides to `ops.reconciliation` before it fails the run.
 
 ```sql
 SELECT * FROM dev_supply_chain.ops.reconciliation
@@ -113,7 +113,7 @@ WHERE NOT matches ORDER BY checked_ts DESC;
 | `rows_x_day_columns` | wide rows times day columns | silver backfill rows plus quarantined backfill cells |
 | `total_units` | sum of the valid day cells | sum of `units_sold` in silver backfill rows |
 
-A rows mismatch means cells were lost between bronze and silver (check `silver_sales_daily` in `pipeline_runs`, and the quarantine rows with `record_source` `legacy_backfill`). A units mismatch with equal rows means values changed on the way (typing, the unpivot or the dedupe). Compare one `item_id` and `store_id` in both tables.
+A rows mismatch means cells were lost between bronze and silver (check `silver_sales_daily` in `pipeline_runs` (the task name of `04_silver_sales`), and the quarantine rows with `record_source` `legacy_backfill`). A units mismatch with equal rows means values changed on the way (typing, the unpivot or the dedupe). Compare one `item_id` and `store_id` in both tables.
 
 ## Re-simulate after a simulation code change
 
