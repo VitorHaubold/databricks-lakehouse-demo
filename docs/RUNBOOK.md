@@ -11,7 +11,7 @@ How to run, inspect and fix the pipeline. Load `.env` into the shell first (`set
 | Prod | Release by tag (below): `release.yml` deploys the bundle to prod without running the job. Start the job with the app (below) or from the Jobs page |
 | The app | **Run pipeline** on the status page starts the prod job as `sp_stockout_radar_app` |
 
-`make deploy` and `make run` work for `ENV=dev` only. `make run` starts the orchestrator `stockout_radar_pipeline`, which runs `source_m5`, `source_open_meteo`, `conformed_dimensions` and `mart_stockout_risk` in that order, then `dq_checks`. A green run means `dq_checks` passed (quality rules, gold row counts, fresh gold).
+`make deploy` and `make run` work for `ENV=dev` only. `make run` starts the orchestrator `stockout_radar_pipeline`, which runs `source_m5`, `open_meteo`, `conformed_dimensions` and `mart_stockout_risk` in that order, then `dq_checks`. A green run means `dq_checks` passed (quality rules, gold row counts, fresh gold).
 
 ## Release to prod and roll back
 
@@ -63,7 +63,7 @@ databricks bundle run -t dev --var notification_email="$TF_VAR_alert_email" \
   --only gold_fact_stockout_risk --params as_of_date=2016-04-17 mart_stockout_risk
 ```
 
-Run the job that owns the task: `source_m5`, `source_open_meteo`, `conformed_dimensions` or `mart_stockout_risk`. `--only` takes task keys from that job's `job.yml` (`sources/*/job.yml`, `conformed/job.yml`, `datamarts/*/job.yml`); `dq_checks` is a task of the orchestrator `stockout_radar_pipeline` in `resources/stockout_radar_pipeline.job.yml`. A child job run alone records under its own run id. `as_of_date` (`YYYY-MM-DD`) defaults to the latest loaded sales date; the orchestrator also has `run_id`, which it passes to its children.
+Run the job that owns the task: `source_m5`, `open_meteo`, `conformed_dimensions` or `mart_stockout_risk`. `--only` takes task keys from that job's `job.yml` (`sources/*/job.yml`, `jobs/*/`, `conformed/job.yml`, `datamarts/*/job.yml`); `dq_checks` is a task of the orchestrator `stockout_radar_pipeline` in `resources/stockout_radar_pipeline.job.yml`. A child job run alone records under its own run id. `as_of_date` (`YYYY-MM-DD`) defaults to the latest loaded sales date; the orchestrator also has `run_id`, which it passes to its children.
 
 ## Debug a failed task
 

@@ -35,12 +35,25 @@ class _Dbutils:
         self.secrets = _Secrets(secrets)
 
 
-def run_notebook(spark, path: str | Path, secrets: dict[str, str] | None = None, **widgets: str):
-    """Execute the code cells of `path` (relative to the repo root) in one shared scope."""
+def run_notebook(
+    spark,
+    path: str | Path,
+    secrets: dict[str, str] | None = None,
+    volumes_root: Path | None = None,
+    code_cells: int | None = None,
+    **widgets: str,
+):
+    """Execute the code cells of `path` (relative to the repo root) in one shared scope.
+
+    `volumes_root` maps the volume paths of the notebook (`/Volumes/<catalog>/...`) to a local
+    folder (`<volumes_root>/<catalog>/...`). `code_cells` runs only the first N code cells.
+    """
     path = REPO / path
-    cells = json.loads(path.read_text())["cells"]
+    cells = [c for c in json.loads(path.read_text())["cells"] if c["cell_type"] == "code"]
     scope = {"spark": spark, "dbutils": _Dbutils(dict(secrets or {}), dict(widgets))}
-    for cell in cells:
-        if cell["cell_type"] == "code":
-            exec(compile("".join(cell["source"]), f"{path.name}[{cell['id']}]", "exec"), scope)
+    for cell in cells[:code_cells]:
+        code = "".join(cell["source"])
+        if volumes_root is not None:
+            code = code.replace("/Volumes/", f"{volumes_root}/")
+        exec(compile(code, f"{path.name}[{cell['id']}]", "exec"), scope)
     return scope

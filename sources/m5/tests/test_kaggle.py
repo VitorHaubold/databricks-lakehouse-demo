@@ -29,7 +29,7 @@ class FakeGet:
         self.responses = list(responses)
         self.calls = []
 
-    def __call__(self, url, headers=None, stream=False, allow_redirects=True, timeout=None):
+    def __call__(self, url, headers=None, stream=False, allow_redirects=True, **_kwargs):
         self.calls.append(
             {"url": url, "headers": headers or {}, "allow_redirects": allow_redirects}
         )

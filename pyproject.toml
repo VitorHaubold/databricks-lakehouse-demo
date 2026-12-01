@@ -58,6 +58,7 @@ max-statements = 50
 "**/tests/**" = ["PLR2004"]
 # Databricks provides `spark` and `dbutils` to notebooks.
 "**/notebooks/*.ipynb" = ["F821"]
+"jobs/**/*.ipynb" = ["F821"]
 
 [tool.pytest.ini_options]
 testpaths = ["lakehouse", "sources", "datamarts", "scripts/tests", "tests"]
@@ -84,21 +85,6 @@ name = "simulation is pure pandas"
 type = "forbidden"
 source_modules = ["datamarts.stockout_risk.simulation"]
 forbidden_modules = ["lakehouse", "sources", "pyspark", "requests"]
-
-[[tool.importlinter.contracts]]
-name = "the open_meteo client and windows depend only on config"
-type = "forbidden"
-source_modules = ["sources.open_meteo.client", "sources.open_meteo.windows"]
-forbidden_modules = [
-    "lakehouse.bronze",
-    "lakehouse.quality",
-    "lakehouse.silver",
-    "lakehouse.runtime",
-    "lakehouse.tasks",
-    "datamarts",
-    "pyspark",
-    "pandas",
-]
 
 [[tool.importlinter.contracts]]
 name = "bronze depends only on config"

@@ -34,7 +34,7 @@ def test_the_repo_sources_and_marts_are_found_in_order():
 
     sources_found = [n for n in names if n.startswith("sources.")]
     assert names == [*sorted(sources_found), "datamarts.stockout_risk"]
-    assert {"sources.m5", "sources.open_meteo"} <= set(names)
+    assert "sources.m5" in names
 
 
 def test_a_new_source_is_picked_up_without_editing_a_shared_file(extra_sources):
@@ -117,7 +117,6 @@ def test_every_pipeline_task_comes_from_a_package():
     assert {
         "ingest_m5",
         "silver_sales_daily",
-        "silver_weather_daily",
         "simulate_inventory",
         "dq_checks",
     } <= set(TASKS)

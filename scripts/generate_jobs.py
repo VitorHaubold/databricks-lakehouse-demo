@@ -155,17 +155,18 @@ def _lookup_declared_by(jobs: list[Job]) -> dict[str, str]:
 def ordered(jobs: list[Job], declared_by: dict[str, str]) -> list[Job]:
     """Topological order on `run_after`, ties by name.
 
-    A table owned by another new-style job (`jobs.<name>`) orders the two jobs; a table owned by
-    an old-style package is a valid dependency but orders nothing. Raises `ValueError` naming an
-    unknown table or a cycle.
+    A table of another job (`jobs.<name>`) orders the two; a table of an old-style source orders
+    nothing, because sources run first. A table of `conformed` or a mart is an error: they run
+    after the jobs. Raises `ValueError` naming an unknown table, such an owner or a cycle.
     """
-    after: dict[str, set[str]] = {}
+    after: dict[str, set[str]] = {job.name: set() for job in jobs}
     for job in jobs:
-        after[job.name] = set()
         for table in job.run_after:
             if table not in declared_by:
                 raise ValueError(f"jobs/{job.name}: run_after {table!r} is not declared by any job")
             owner = declared_by[table]
+            if owner == "conformed" or owner.startswith("datamarts."):
+                raise ValueError(f"jobs/{job.name}: {table!r} is {owner}'s; convert {owner} first")
             if owner.startswith("jobs."):
                 after[job.name].add(owner.removeprefix("jobs."))
     by_name = {job.name: job for job in jobs}
