@@ -215,3 +215,47 @@ def test_the_orchestrator_runs_new_style_jobs_before_dq_checks(tmp_path):
     assert text.index("- task_key: x\n") < text.index("- task_key: dq_checks")
     assert "job_id: ${resources.jobs.x.id}" in text
     assert "- task_key: x\n          run_job_task" in text  # first in the chain: no depends_on
+
+
+def test_notebook_tasks_install_the_wheel(tmp_path):
+    make_job(tmp_path, "x", steps=["01_load.ipynb", "02_silver.sql"])
+    job = render(tmp_path, "x")
+    assert job["environments"] == [
+        {
+            "environment_key": "default",
+            "spec": {"environment_version": "6", "dependencies": ["../../dist/*.whl"]},
+        }
+    ]
+    notebook, sql = job["tasks"]
+    assert notebook["environment_key"] == "default"
+    assert "environment_key" not in sql
+
+
+def test_new_jobs_run_after_old_sources_and_before_conformed(tmp_path):
+    for folder, key in (
+        ("sources/a", "source_a"),
+        ("conformed", "conformed_dimensions"),
+        ("datamarts/m", "mart_m"),
+    ):
+        (tmp_path / folder).mkdir(parents=True)
+        (tmp_path / folder / "job.yml").write_text(
+            f"resources:\n  jobs:\n    {key}:\n      name: {key}\n"
+        )
+    make_job(tmp_path, "w")
+    text = orchestrator.render(tmp_path, ["w"])
+    order = [
+        text.index(f"- task_key: {key}\n")
+        for key in ("source_a", "w", "conformed_dimensions", "mart_m", "dq_checks")
+    ]
+    assert order == sorted(order)
+    assert (
+        "- task_key: conformed_dimensions\n          depends_on:\n            - task_key: w\n"
+        in text
+    )
+
+
+@pytest.mark.parametrize("owner", ["conformed", "datamarts.stockout_risk"])
+def test_run_after_an_unconverted_mart_table_fails(tmp_path, owner):
+    make_job(tmp_path, "x", SETTINGS + "run_after: [silver.t]\n")
+    with pytest.raises(ValueError, match=rf"convert {owner} first"):
+        generate_jobs.ordered(generate_jobs.load(tmp_path), {"silver.t": owner})

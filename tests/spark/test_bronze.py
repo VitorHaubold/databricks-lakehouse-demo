@@ -36,7 +36,7 @@ def _csv_data_rows(folder: Path) -> int:
 
 
 def test_bronze_counts_equal_file_rows(spark, names, tmp_path, synthetic_root):
-    for name in (*M5_SOURCES, "open_meteo_daily"):
+    for name in M5_SOURCES:
         source = SOURCES[name]
         read = _load(spark, names, tmp_path, name, synthetic_root)
         folder = synthetic_root / source.volume / source.subdir
@@ -87,17 +87,6 @@ def test_missing_landing_folder_creates_empty_table(spark, names, tmp_path, synt
     shutil.copytree(feed / "week=1", landing / "m5" / "sales_feed" / "week=1")
     week_1 = _load(spark, names, tmp_path, "m5_sales_feed", landing)
     assert week_1 == _csv_data_rows(feed / "week=1")
-
-
-def test_weather_location_from_path(spark, names, tmp_path, synthetic_root):
-    _load(spark, names, tmp_path, "open_meteo_daily", synthetic_root)
-    rows = spark.table(names.table("bronze", "open_meteo_daily")).collect()
-    folders = {path.name for path in (synthetic_root / "open_meteo" / "daily").iterdir()}
-    assert folders
-    assert {row["location_id"] for row in rows} == folders
-    for row in rows:
-        assert f"/daily/{row['location_id']}/" in row["_source_file"]
-        assert len(row["daily"]["time"]) == len(row["daily"]["temperature_2m_max"])
 
 
 def test_all_values_land_as_strings(spark, names, tmp_path, synthetic_root):

@@ -115,6 +115,27 @@ To read a table from another schema, use `IDENTIFIER(:catalog || '.silver.fuel_p
 
 All jobs share these schemas, so each table has exactly one owner (see the rules below). Other names follow [NAMING.md](NAMING.md).
 
+
+### Quality rules
+
+Check rows before you write them, and log what the step did. Both helpers come with the wheel the job installs:
+
+```python
+from datetime import UTC, datetime
+from lakehouse.quality import check
+from lakehouse.runtime import log_run
+
+started = datetime.now(UTC)
+good = check(spark, catalog, "silver.fuel_prices_weekly", df, {
+    "price_positive": "price > 0",
+    "week_not_null": "week_start_date IS NOT NULL",
+}, run_id)
+# ... MERGE `good` into the table ...
+log_run(spark, catalog, run_id, "silver", good.count(), started)
+```
+
+`check` returns only the rows that pass every rule. Each bad row goes to `ops.quarantine` with the first rule it failed, and the counts of every rule go to `ops.dq_results`. A rule is a SQL condition that is true for a good row; NULL counts as bad. `log_run` adds one row to `ops.pipeline_runs`.
+
 ## 4. Credentials
 
 Never put a key in code, in `.env`, in a job parameter or in a log line. A notebook reads it when it runs:

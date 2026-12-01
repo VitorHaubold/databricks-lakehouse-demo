@@ -41,7 +41,7 @@ def normalize_type(text: str) -> str:
 
 
 def _split_top_level(body: str) -> list[str]:
-    """Split on commas outside quotes and parentheses."""
+    """Split on commas outside quotes, parentheses and angle brackets (`STRUCT<a: INT, b: INT>`)."""
     parts, depth, start, quote, i = [], 0, 0, False, 0
     while i < len(body):
         char = body[i]
@@ -52,9 +52,9 @@ def _split_top_level(body: str) -> list[str]:
                 quote = False
         elif char == "'":
             quote = True
-        elif char == "(":
+        elif char in "(<":
             depth += 1
-        elif char == ")":
+        elif char in ")>":
             depth -= 1
         elif char == "," and depth == 0:
             parts.append(body[start:i])

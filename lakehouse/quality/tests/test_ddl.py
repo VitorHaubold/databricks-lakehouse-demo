@@ -59,3 +59,21 @@ def test_databricks_ipynb_metadata_is_read(tmp_path):
     )
 
     assert declared_from_job_folder("jobs.x", str(tmp_path)) == {"bronze.b": {"d": "date"}}
+
+
+def test_a_struct_column_is_one_column(tmp_path):
+    _notebook(
+        tmp_path,
+        "01_load.ipynb",
+        'target = f"{catalog}.bronze.b"\n'
+        'spark.sql(f"""CREATE TABLE IF NOT EXISTS {target} (\n'
+        "  id INT,\n"
+        "  daily STRUCT<\n    time: ARRAY<STRING>,\n    temp: ARRAY<DOUBLE>\n  > COMMENT 'a, b',\n"
+        '  loc STRING\n)""")',
+    )
+
+    assert declared_from_job_folder("jobs.x", str(tmp_path))["bronze.b"] == {
+        "id": "int",
+        "daily": "struct<time:array<string>,temp:array<double>>",
+        "loc": "string",
+    }

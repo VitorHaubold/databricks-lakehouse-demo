@@ -20,7 +20,6 @@
 
 # Sources: one line per source system. Team: the engineers who own that integration.
 /sources/m5/            @VitorHaubold
-/sources/open_meteo/    @VitorHaubold
 
 # Jobs: every folder under jobs/ (the _generate notebook and each job). Team: the data engineers.
 /jobs/                  @VitorHaubold

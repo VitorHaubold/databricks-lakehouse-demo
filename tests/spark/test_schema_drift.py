@@ -6,12 +6,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from pipeline_parts import ensure_all_silver_tables
+import requests
+from pipeline_parts import ensure_all_silver_tables, run_weather
 
 from lakehouse.quality import ensure_ops_tables
-from lakehouse.runtime import TaskContext
 from lakehouse.tasks import DECLARED, main
-from sources.open_meteo import ingest_weather
 
 pytestmark = pytest.mark.spark
 
@@ -50,10 +49,6 @@ class _Response:
         return self._payload
 
 
-def _weather(url, timeout=None):
-    return _Response(url)
-
-
 def _run_notebook(spark, catalog):
     """The notebook's cells, with the `catalog` widget set (as in test_notebooks.py)."""
 
@@ -65,7 +60,7 @@ def _run_notebook(spark, catalog):
 
 
 @pytest.fixture
-def pipeline_tables(spark, names, run_gold_sql, insert_silver, tmp_path):
+def pipeline_tables(spark, names, run_gold_sql, insert_silver, tmp_path, monkeypatch):
     """Every declared table, built the way the pipeline builds it, with two series of sales."""
     spark.sql(f"DROP VIEW IF EXISTS {names.table(*VIEW.split('.'))}")
     for key in DECLARED:
@@ -74,16 +69,16 @@ def pipeline_tables(spark, names, run_gold_sql, insert_silver, tmp_path):
     ensure_ops_tables(spark, names)
     run_gold_sql(GOLD_FILES)
     _run_notebook(spark, names.catalog)
-    for task in ("bronze_m5", "bronze_weather"):  # no landing files: the tables are created empty
-        main(["--task", task, "--env", "dev", "--catalog", names.catalog, "--run-id", "setup",
-              "--landing-root", str(tmp_path / "landing"), "--no-autoloader"])  # fmt: skip
+    main(["--task", "bronze_m5", "--env", "dev", "--catalog", names.catalog, "--run-id", "setup",
+          "--landing-root", str(tmp_path / "landing"), "--no-autoloader"])  # fmt: skip
     insert_silver(
         "sales_daily",
         "store_id STRING, item_id STRING, sales_date DATE, units_sold INT",
         [("CA_1", "A", SALES_DAY, 1), ("CA_1", "B", SALES_DAY, 2)],
     )
-    ctx = TaskContext(spark, names, "dev", "setup", None, landing_root=str(tmp_path / "landing"))
-    ingest_weather(ctx, get=_weather)
+    monkeypatch.setattr(requests, "get", lambda url, timeout=None: _Response(url))
+    for step in ("01_ingest", "02_bronze", "03_silver"):  # the weather job: all three tables
+        run_weather(spark, names, step, tmp_path / "volumes", "setup")
     spark.sql(
         f"INSERT INTO {names.table('stockout_risk', 'fact_stockout_risk')} "
         "(as_of_date_key, store_id, item_id) VALUES "

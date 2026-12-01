@@ -1,4 +1,3 @@
-import json
 from datetime import date, datetime
 
 import pytest
@@ -15,7 +14,6 @@ from sources.m5 import (
     sales_from_wide,
     stores,
 )
-from sources.open_meteo import weather_daily
 
 pytestmark = pytest.mark.spark
 
@@ -23,7 +21,6 @@ SILVER = (
     "sales_daily",
     "item_prices_weekly",
     "calendar_days",
-    "weather_daily",
     "items",
     "stores",
     "sim_inventory_daily",
@@ -178,25 +175,6 @@ def test_bad_rows_quarantined(spark, names, tmp_path, synthetic_bad_root):
     assert sales.count() == feed_rows - 5
     assert sales.where("units_sold < 0 OR store_id = 'ZZ_9' OR item_id IS NULL").count() == 0
     assert sales.where("record_source <> 'weekly_feed'").count() == 0
-
-
-def test_weather_explodes_one_row_per_day(spark, names, tmp_path, synthetic_root):
-    _bronze(spark, names, tmp_path, synthetic_root, "open_meteo_daily")
-    files = list((synthetic_root / "open_meteo" / "daily").rglob("*.json"))
-    days = sum(len(json.loads(f.read_text())["daily"]["time"]) for f in files)
-
-    read = _silver(spark, names, tmp_path, "open_meteo_daily", "weather_daily", weather_daily)
-
-    weather = _table(spark, names, "weather_daily")
-    assert read == days
-    assert weather.count() == days
-    assert weather.select("location_id", "weather_date").distinct().count() == days
-    pairs = weather.select("location_id", "state_id").distinct().collect()
-    assert {(r["location_id"], r["state_id"]) for r in pairs} == {
-        ("los_angeles", "CA"),
-        ("houston", "TX"),
-    }
-    assert weather.where("temp_max_c IS NULL OR precipitation_mm IS NULL").count() == 0
 
 
 def test_missing_bronze_table_reads_zero_rows(spark, names, tmp_path):

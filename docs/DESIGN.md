@@ -64,7 +64,7 @@ The project demonstrates:
 ## 3. Architecture
 
 ```
-Open-Meteo API ──(job task ingest_weather)──────────► <env>_supply_chain.landing.open_meteo (volume, JSON)
+Open-Meteo API ──(job open_meteo, step 01_ingest)──────────► <env>_supply_chain.landing.open_meteo (volume, JSON)
 Kaggle M5 files ──(job task ingest_m5; make replay)─► <env>_supply_chain.landing.m5 (volume, CSV)
         │ Auto Loader, availableNow, checkpoints in ops.checkpoints
         ▼
@@ -222,7 +222,7 @@ Every table has a comment and column comments in its DDL. Tags (`layer`, `source
 | Job | Defined in | Tasks |
 |---|---|---|
 | `source_m5` | `sources/m5/job.yml` | `ingest_m5` → `bronze_m5` → `silver_reference` → `silver_sales_daily` → `reconcile`; `m5_comments`, `m5_tags` |
-| `source_open_meteo` | `sources/open_meteo/job.yml` | `ingest_weather` → `bronze_weather` → `silver_weather_daily`; `open_meteo_comments`, `open_meteo_tags` |
+| `open_meteo` | `jobs/open_meteo/` | `01_ingest` → `02_bronze` → `03_silver` → `04_docs` |
 | `conformed_dimensions` | `conformed/job.yml` | `gold_dim_date` → `gold_dim_store` → `gold_dim_item`; `conformed_tags` |
 | `mart_stockout_risk` | `datamarts/stockout_risk/job.yml` | `simulate_inventory`, fact SQL tasks (sales, weather, inventory → forecast → risk → view), the notebook task `gold_fact_stockout_risk_store`, `stockout_risk_tags` |
 | `stockout_radar_pipeline` | `resources/stockout_radar_pipeline.job.yml` | The orchestrator: the four jobs above in that order as `run_job_task`s, then `dq_checks` (`run_if: ALL_DONE`) |

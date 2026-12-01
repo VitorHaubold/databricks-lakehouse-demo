@@ -67,7 +67,7 @@ Terraform creates the scopes and who may use them, never a value, so no key reac
 
 Defined in [databricks.yml](../databricks.yml), [resources/stockout_radar_pipeline.job.yml](../resources/stockout_radar_pipeline.job.yml) and the `job.yml` next to each source, `conformed` and datamart.
 
-There are five jobs: `source_m5`, `source_open_meteo`, `conformed_dimensions`, `mart_stockout_risk` and the orchestrator `stockout_radar_pipeline`, which runs the other four in order and then `dq_checks`. Every job of an environment runs as that environment's identity, so a child job has the same rights as the orchestrator that starts it. The app may run the orchestrator only: it has `CAN_MANAGE_RUN` on `stockout_radar_pipeline`.
+There are five jobs: `source_m5`, `open_meteo`, `conformed_dimensions`, `mart_stockout_risk` and the orchestrator `stockout_radar_pipeline`, which runs the other four in order and then `dq_checks`. Every job of an environment runs as that environment's identity, so a child job has the same rights as the orchestrator that starts it. The app may run the orchestrator only: it has `CAN_MANAGE_RUN` on `stockout_radar_pipeline`.
 
 | | dev | staging | prod |
 |---|---|---|---|

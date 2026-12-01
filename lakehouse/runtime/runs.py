@@ -3,6 +3,9 @@ import os
 from collections.abc import Callable
 from datetime import UTC, datetime
 
+from pyspark.sql import SparkSession
+
+from lakehouse.config import Names
 from lakehouse.runtime.context import TaskContext
 
 log = logging.getLogger(__name__)
@@ -26,6 +29,35 @@ COMMENT 'One row per task execution: counts, status and timings'
 """
 
 
+def _write_run(spark: SparkSession, catalog: str, row: tuple) -> None:
+    """Append one `ops.pipeline_runs` row (columns as in `RUN_COLUMNS`) and publish `rows_out`
+    (the row's fifth value) as a job task value."""
+    table = Names(catalog).table("ops", "pipeline_runs")
+    spark.sql(CREATE_RUNS.format(table=table))
+    spark.createDataFrame([row], RUN_COLUMNS).write.format("delta").mode("append").saveAsTable(
+        table
+    )
+    if os.environ.get("DATABRICKS_RUNTIME_VERSION"):
+        # Only exists on Databricks, so it is imported here.
+        from databricks.sdk.runtime import dbutils  # noqa: PLC0415
+
+        dbutils.jobs.taskValues.set("rows_out", row[4])
+
+
+def log_run(
+    spark: SparkSession, catalog: str, run_id: str, task: str, rows_out: int, started_ts: datetime
+) -> None:
+    """Log a successful job-notebook step in `ops.pipeline_runs`.
+
+    Call it at the end of a step: `log_run(spark, catalog, run_id, "silver", rows, started)`,
+    with `started = datetime.now(UTC)` taken at the top. The environment is the catalog's prefix
+    (`dev_supply_chain` is `dev`). A step that fails never reaches this line; the job run shows it.
+    """
+    env = catalog.split("_", 1)[0]
+    row = (run_id, task, env, rows_out, rows_out, "success", started_ts, datetime.now(UTC))
+    _write_run(spark, catalog, row)
+
+
 def record_run(
     ctx: TaskContext,
     task_name: str,
@@ -35,26 +67,8 @@ def record_run(
     started_ts: datetime,
 ) -> None:
     """Append one row to `ops.pipeline_runs` and publish `rows_out` as a job task value."""
-    table = ctx.names.table("ops", "pipeline_runs")
-    ctx.spark.sql(CREATE_RUNS.format(table=table))
-    row = (
-        ctx.run_id,
-        task_name,
-        ctx.env,
-        rows_in,
-        rows_out,
-        status,
-        started_ts,
-        datetime.now(UTC),
-    )
-    ctx.spark.createDataFrame([row], RUN_COLUMNS).write.format("delta").mode("append").saveAsTable(
-        table
-    )
-    if os.environ.get("DATABRICKS_RUNTIME_VERSION"):
-        # Only exists on Databricks, so it is imported here.
-        from databricks.sdk.runtime import dbutils  # noqa: PLC0415
-
-        dbutils.jobs.taskValues.set("rows_out", rows_out)
+    row = (ctx.run_id, task_name, ctx.env, rows_in, rows_out, status, started_ts, datetime.now(UTC))
+    _write_run(ctx.spark, ctx.names.catalog, row)
 
 
 def was_recorded(error: BaseException) -> bool:

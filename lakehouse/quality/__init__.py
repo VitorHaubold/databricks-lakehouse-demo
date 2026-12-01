@@ -1,3 +1,4 @@
+from lakehouse.quality.check import check
 from lakehouse.quality.ddl import (
     Declared,
     declared_from_job_folder,
@@ -22,6 +23,7 @@ __all__ = [
     "ReconResult",
     "Rule",
     "RuleResult",
+    "check",
     "check_schemas",
     "declared_from_job_folder",
     "declared_from_package",
