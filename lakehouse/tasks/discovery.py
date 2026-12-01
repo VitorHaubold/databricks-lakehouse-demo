@@ -10,7 +10,6 @@ from lakehouse.quality import Declared, declared_from_job_folder, declared_from_
 from lakehouse.runtime import TaskContext
 
 PARENTS = ("datamarts",)
-SQL_FOLDERS = ("conformed",)
 
 Task = Callable[[TaskContext], int]
 
@@ -60,10 +59,9 @@ def discover_job_folders() -> list[tuple[str, str]]:
 
 def discover(
     parents: Iterable[str] = PARENTS,
-    sql_folders: Iterable[str] = SQL_FOLDERS,
     base: Declared | None = None,
 ) -> Discovered:
-    """Merge what every mart and SQL folder declares; a duplicate fails loudly.
+    """Merge what every mart declares; a duplicate fails loudly.
 
     A package may export `TASKS` (name -> function of a `TaskContext`), `CHECK_TASKS` (the same,
     for functions that also take `declared=` and `contract=`), `DECLARED` and `CONTRACT`; each is
@@ -76,7 +74,6 @@ def discover(
     owners = {"table": dict.fromkeys(result.declared, "the platform"), "task": {}, "contract": {}}
     checks: dict[str, Callable[..., int]] = {}
     packages = [(module.__name__, module) for module in discover_packages(parents)]
-    packages += [(name, None) for name in sql_folders]
     for name, module in packages:
         own = declared_from_package(name)
         own.update(getattr(module, "DECLARED", {}))

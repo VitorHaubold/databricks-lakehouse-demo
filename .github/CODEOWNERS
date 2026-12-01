@@ -21,9 +21,6 @@
 # Jobs: every folder under jobs/ (the _generate notebook and each job). Team: the data engineers.
 /jobs/                  @VitorHaubold
 
-# Conformed dimensions, shared by every datamart: changes need the agreement of every mart. Team: data modeling.
-/conformed/             @VitorHaubold
-
 # Datamarts: one line per mart. Team: the mart's domain engineers.
 /datamarts/stockout_risk/  @VitorHaubold
 

@@ -113,7 +113,7 @@ def test_a_duplicate_table_names_both_packages(extra_marts):
 
 def test_every_pipeline_task_comes_from_a_package():
     assert {"simulate_inventory", "dq_checks"} <= set(TASKS)
-    assert "conformed.dim_store" in DECLARED
+    assert "conformed.dim_store" in DECLARED  # declared by the job `conformed_dimensions`
 
 
 def _make_job(root, name, sql):

@@ -63,7 +63,7 @@ databricks bundle run -t dev --var notification_email="$TF_VAR_alert_email" \
   --only gold_fact_stockout_risk --params as_of_date=2016-04-17 mart_stockout_risk
 ```
 
-Run the job that owns the task: `m5`, `open_meteo`, `conformed_dimensions` or `mart_stockout_risk`. `--only` takes task keys from that job's definition: a step of a `jobs/<name>/` folder is the task named after its file without the number (`03_silver_reference.ipynb` is `silver_reference`); `conformed/job.yml` and `datamarts/*/job.yml` hold the others; `dq_checks` is a task of the orchestrator `stockout_radar_pipeline` in `resources/stockout_radar_pipeline.job.yml`. A child job run alone records under its own run id. `as_of_date` (`YYYY-MM-DD`) defaults to the latest loaded sales date; the orchestrator also has `run_id`, which it passes to its children.
+Run the job that owns the task: `m5`, `open_meteo`, `conformed_dimensions` or `mart_stockout_risk`. `--only` takes task keys from that job's definition: a step of a `jobs/<name>/` folder is the task named after its file without the number (`03_silver_reference.ipynb` is `silver_reference`, `01_dim_date.sql` is `dim_date`); `datamarts/*/job.yml` holds the mart's; `dq_checks` is a task of the orchestrator `stockout_radar_pipeline` in `resources/stockout_radar_pipeline.job.yml`. A child job run alone records under its own run id. `as_of_date` (`YYYY-MM-DD`) defaults to the latest loaded sales date; the orchestrator also has `run_id`, which it passes to its children.
 
 ## Debug a failed task
 

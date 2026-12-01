@@ -65,7 +65,7 @@ Terraform creates the scopes and who may use them, never a value, so no key reac
 
 ## Jobs and the code they run
 
-Defined in [databricks.yml](../databricks.yml), [resources/stockout_radar_pipeline.job.yml](../resources/stockout_radar_pipeline.job.yml) the `jobs/<name>/` folders (their job files are generated into `resources/jobs/`), and the `job.yml` next to `conformed` and each datamart.
+Defined in [databricks.yml](../databricks.yml), [resources/stockout_radar_pipeline.job.yml](../resources/stockout_radar_pipeline.job.yml) the `jobs/<name>/` folders (their job files are generated into `resources/jobs/`), and the `job.yml` next to each datamart.
 
 There are five jobs: `m5`, `open_meteo`, `conformed_dimensions`, `mart_stockout_risk` and the orchestrator `stockout_radar_pipeline`, which runs the other four in order and then `dq_checks`. Every job of an environment runs as that environment's identity, so a child job has the same rights as the orchestrator that starts it. The app may run the orchestrator only: it has `CAN_MANAGE_RUN` on `stockout_radar_pipeline`.
 
@@ -107,7 +107,7 @@ Who may push `v*` tags is the real release permission, so a tag ruleset limits i
 |---|---|---|
 | Platform (also the default) | `infra/`, `.github/`, `databricks.yml`, `resources/`, `lakehouse/`, `scripts/`, `pyproject.toml`, `uv.lock`, `Makefile` | Platform |
 | Each job (including each source system) | `jobs/<name>/` (one line for all of `jobs/`) | The engineers who own that integration |
-| Conformed dimensions | `conformed/` | Data modeling, with every mart's agreement |
+| Conformed dimensions | `jobs/conformed_dimensions/` (under the `jobs/` line) | Data modeling, with every mart's agreement |
 | Each datamart | `datamarts/<mart>/` | The mart's domain engineers |
 | The app | `frontend/` | The app's developers |
 

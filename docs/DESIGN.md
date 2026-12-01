@@ -206,7 +206,7 @@ Gold (Kimball; facts clustered by `store_id, item_id`). The three dimensions liv
 
 Ops: `ingest_watermarks`, `quarantine` (run_id, source_table, rule_name, record_json, quarantined_ts), `dq_results`, `reconciliation`, `pipeline_runs`, volume `checkpoints`.
 
-Every table has a comment and column comments in its DDL. Tags (`layer`, `source`, `simulated`) are set in a `sql/99_tags.sql` next to each owner (`jobs/*/` for the jobs, `conformed/sql/`, `datamarts/stockout_risk/sql/`).
+Every table has a comment and column comments in its DDL. Tags (`layer`, `source`, `simulated`) are set in a `sql/99_tags.sql` next to each owner (`jobs/*/` for the jobs, `datamarts/stockout_risk/sql/`).
 
 ### Forecast and risk
 
@@ -223,12 +223,12 @@ Every table has a comment and column comments in its DDL. Tags (`layer`, `source
 |---|---|---|
 | `m5` | `jobs/m5/` | `01_ingest` → `02_bronze` → `03_silver_reference` → `04_silver_sales` → `05_reconcile` → `06_docs` |
 | `open_meteo` | `jobs/open_meteo/` | `01_ingest` → `02_bronze` → `03_silver` → `04_docs` |
-| `conformed_dimensions` | `conformed/job.yml` | `gold_dim_date` → `gold_dim_store` → `gold_dim_item`; `conformed_tags` |
+| `conformed_dimensions` | `jobs/conformed_dimensions/` | `01_dim_date` → `02_dim_store` → `03_dim_item` → `04_tags` |
 | `mart_stockout_risk` | `datamarts/stockout_risk/job.yml` | `simulate_inventory`, fact SQL tasks (sales, weather, inventory → forecast → risk → view), the notebook task `gold_fact_stockout_risk_store`, `stockout_risk_tags` |
 | `stockout_radar_pipeline` | `resources/stockout_radar_pipeline.job.yml` | The orchestrator: the four jobs above in that order as `run_job_task`s, then `dq_checks` (`run_if: ALL_DONE`) |
 
 - The orchestrator passes its own `run_id` and `as_of_date` to every child job, so `ops.pipeline_runs`, `dq_results` and `reconciliation` record the whole run under one run id and `dq_checks` sees all of it. Run alone, a child job uses its own run id. At most 4 tasks run at once (the mart job's 3 parallel tasks plus the orchestrator's running task), under the Free Edition limit of 5.
-- One job per source and mart lets a later change run only the jobs it affects ([DECISIONS #62](DECISIONS.md)). The bundle uploads only the `.sql` files and notebooks under `sources/`, `conformed/` and `datamarts/`; the Python goes in the wheel.
+- One job per source and mart lets a later change run only the jobs it affects ([DECISIONS #62](DECISIONS.md)). The bundle uploads only the `.sql` files and notebooks under `jobs/` and `datamarts/`; the Python goes in the wheel.
 - Job parameters: `as_of_date` (default: latest loaded sales date) and `run_id`.
 - `max_concurrent_runs: 1` on every job, retries on ingestion and bronze, timeouts on every task, failure email notification and the (paused) schedule on the orchestrator.
 - Permissions in the bundle: `sp_stockout_radar_app` CAN_MANAGE_RUN on the prod orchestrator `stockout_radar_pipeline` (the child jobs run as the same service principal as the orchestrator); `supply_chain_engineers` CAN_MANAGE in dev and CAN_VIEW elsewhere.

@@ -139,16 +139,10 @@ def test_ordered_follows_run_after_and_breaks_ties_by_name(tmp_path):
     assert names == ["b", "c", "a"]
 
 
-@pytest.mark.parametrize(
-    ("folder", "key"),
-    [
-        ("conformed", "conformed_dimensions"),
-        ("datamarts/z", "mart_z"),
-    ],
-)
-def test_job_name_collision_fails(tmp_path, folder, key):
-    (tmp_path / folder).mkdir(parents=True)
-    (tmp_path / folder / "job.yml").write_text(
+def test_job_name_collision_fails(tmp_path):
+    key = "mart_z"
+    (tmp_path / "datamarts/z").mkdir(parents=True)
+    (tmp_path / "datamarts/z/job.yml").write_text(
         f"resources:\n  jobs:\n    {key}:\n      name: {key}\n"
     )
     make_job(tmp_path, key)
@@ -230,30 +224,19 @@ def test_notebook_tasks_install_the_wheel(tmp_path):
     assert "environment_key" not in sql
 
 
-def test_jobs_run_before_conformed_and_the_marts(tmp_path):
-    for folder, key in (
-        ("conformed", "conformed_dimensions"),
-        ("datamarts/m", "mart_m"),
-    ):
-        (tmp_path / folder).mkdir(parents=True)
-        (tmp_path / folder / "job.yml").write_text(
-            f"resources:\n  jobs:\n    {key}:\n      name: {key}\n"
-        )
+def test_jobs_run_before_the_marts(tmp_path):
+    (tmp_path / "datamarts/m").mkdir(parents=True)
+    (tmp_path / "datamarts/m/job.yml").write_text(
+        "resources:\n  jobs:\n    mart_m:\n      name: mart_m\n"
+    )
     make_job(tmp_path, "w")
     text = orchestrator.render(tmp_path, ["w"])
-    order = [
-        text.index(f"- task_key: {key}\n")
-        for key in ("w", "conformed_dimensions", "mart_m", "dq_checks")
-    ]
+    order = [text.index(f"- task_key: {key}\n") for key in ("w", "mart_m", "dq_checks")]
     assert order == sorted(order)
-    assert (
-        "- task_key: conformed_dimensions\n          depends_on:\n            - task_key: w\n"
-        in text
-    )
+    assert "- task_key: mart_m\n          depends_on:\n            - task_key: w\n" in text
 
 
-@pytest.mark.parametrize("owner", ["conformed", "datamarts.stockout_risk"])
-def test_run_after_an_unconverted_mart_table_fails(tmp_path, owner):
+def test_run_after_an_unconverted_mart_table_fails(tmp_path):
     make_job(tmp_path, "x", SETTINGS + "run_after: [silver.t]\n")
-    with pytest.raises(ValueError, match=rf"convert {owner} first"):
-        generate_jobs.ordered(generate_jobs.load(tmp_path), {"silver.t": owner})
+    with pytest.raises(ValueError, match=r"convert datamarts.stockout_risk first"):
+        generate_jobs.ordered(generate_jobs.load(tmp_path), {"silver.t": "datamarts.stockout_risk"})
