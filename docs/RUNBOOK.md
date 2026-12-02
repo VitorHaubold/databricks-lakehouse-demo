@@ -62,6 +62,8 @@ databricks api post /api/2.0/sql/statements --json '{"warehouse_id":"'"$DATABRIC
 
 If the job is missing, the deploy ran without `platform_version`. If the App is `CRASHED`, read its logs in the Apps page; a deploy of the jobs repo redeploys it.
 
+**After `make tf-platform`.** The platform stack's catalog grants and warehouse permissions are authoritative and don't list the App's service principal, so an apply removes its `USE_CATALOG` and its `CAN_USE` on the warehouse. Re-run the jobs repo's staging deploy afterwards (Actions, `deploy`, Run workflow): the project stack grants `USE_CATALOG` again and the App deploy restores the warehouse resource. Then check that `describe_table` answers through the App.
+
 ## Replay a week
 
 The pipeline replays history. Release the next weekly sales file, then run again:
