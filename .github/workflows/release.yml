@@ -2,9 +2,9 @@ name: release
 
 # Prod gets only a commit that staging already validated: push a v* tag on it (git tag v0.3.0 <sha>
 # && git push origin v0.3.0). To roll back, run this workflow by hand with an older tag.
+# Paused on 2026-12-02: the jobs repo releases prod now (its v* tags). Kept for rollback: run it by
+# hand with v1.0.0 (or restore the tag trigger) to redeploy prod from this repo.
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
