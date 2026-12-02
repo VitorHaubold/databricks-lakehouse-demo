@@ -19,3 +19,4 @@ Repo scripts that run on a laptop, started by Make targets (`plan_guard.py`, `sp
 |---|---|---|
 | 2026-11-28 | Unknown resource types fail the plan guard. | A new resource type forces a deliberate rule in `NAME_RULES` instead of slipping through unchecked. |
 | 2026-11-28 | Secrets go to `gh secret set` on stdin, never argv. | argv is visible in process listings and shell history. |
+| 2026-12-02 | `NAME_RULES` gains `databricks_app` (`mcp-stockout-context`), `databricks_job` (`stockout_radar_context_app_restart`) and `databricks_grant`, each pinned to one name; a replace of either is still refused (DECISIONS #90). | The project stack now creates the context App and its restart job in staging; any other App or job in a plan is a mistake. |

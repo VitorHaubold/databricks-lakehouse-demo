@@ -22,6 +22,9 @@ resource "databricks_sql_endpoint" "starter" {
 }
 
 # Authoritative: this replaces the warehouse's default ACL. Workspace admins keep access.
+# The context App's service principal gets CAN_USE here from the App's own sql_warehouse resource
+# (infra/databricks/project/context_app.tf, DECISIONS #90). It is not listed below, so applying
+# this stack would remove it: add that principal first.
 resource "databricks_permissions" "warehouse" {
   sql_endpoint_id = databricks_sql_endpoint.starter.id
 
