@@ -1,0 +1,82 @@
+name: jobs-ci
+
+# Reusable CI for a jobs repo (jobs/, databricks.yml, generated resources/, tests/, its own
+# pyproject.toml and uv.lock). Call it from the jobs repo's ci.yml:
+#
+#   permissions:
+#     contents: read
+#   jobs:
+#     ci:
+#       uses: VitorHaubold/databricks-lakehouse-demo/.github/workflows/jobs-ci.yml@platform-v2.0.0
+#       with:
+#         platform_version: 2.0.0
+#
+# Needs no secrets and no environment: pull requests run it. The jobs repo should gitignore
+# `.platform/`, where the platform is checked out.
+on:
+  workflow_call:
+    inputs:
+      platform_version:
+        description: Platform release to use, without the platform-v prefix (for example 2.0.0)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: VitorHaubold/databricks-lakehouse-demo
+          ref: refs/tags/platform-v${{ inputs.platform_version }}
+          path: .platform
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Validate the job folders
+        run: uvx --from ./.platform stockout-validate jobs
+      - name: Check the generated resources are current
+        run: |
+          uvx --from ./.platform stockout-generate --jobs-root .
+          git diff --exit-code resources/
+
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: VitorHaubold/databricks-lakehouse-demo
+          ref: refs/tags/platform-v${{ inputs.platform_version }}
+          path: .platform
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --frozen
+      # The Delta jar comes from Maven Central when Spark starts; a cached copy keeps a Maven
+      # Central outage from failing every Spark test.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.ivy2.5.2
+          key: ivy-${{ hashFiles('uv.lock') }}
+          restore-keys: ivy-
+      - name: Fast tests
+        run: uv run pytest tests -m "not spark"
+      - name: Spark tests
+        run: uv run pytest tests -m spark
