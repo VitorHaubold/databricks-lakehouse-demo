@@ -1,0 +1,152 @@
+name: jobs-deploy
+
+# Reusable staging deploy for a jobs repo: applies the project Terraform stack (from the platform
+# checkout, reading the caller's jobs/ folders), deploys the bundle at the caller's root, runs the
+# pipeline and writes the context graph. Call it from the jobs repo's deploy.yml:
+#
+#   on:
+#     push:
+#       branches: [main]
+#     workflow_dispatch:
+#   permissions:
+#     contents: read
+#     id-token: write
+#   jobs:
+#     deploy:
+#       uses: VitorHaubold/databricks-lakehouse-demo/.github/workflows/jobs-deploy.yml@platform-v2.0.0
+#       with:
+#         platform_version: 2.0.0
+#       secrets: inherit
+#
+# Needs, in the caller repo:
+#   secrets (repository): DATABRICKS_HOST, TF_STATE_BUCKET, AWS_REGION, AWS_ROLE_ARN, ALERT_EMAIL
+#   secrets (environment staging): DATABRICKS_CLIENT_ID, DATABRICKS_CLIENT_SECRET
+#   its databricks.yml declares the variables platform_version, run_as_application_id and
+#   notification_email; the jobs repo should gitignore `.platform/`.
+on:
+  workflow_call:
+    inputs:
+      platform_version:
+        description: Platform release to use, without the platform-v prefix (for example 2.0.0)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# Explicit bash adds -o pipefail, so a failing command piped into tee fails its step.
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: staging
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+      ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+      AWS_REGION: ${{ secrets.AWS_REGION }}
+      TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+      TF_VAR_env: staging
+      PROJECT: .platform/infra/databricks/project
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: VitorHaubold/databricks-lakehouse-demo
+          ref: refs/tags/platform-v${{ inputs.platform_version }}
+          path: .platform
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - uses: databricks/setup-cli@2da6132749245fbffb3c10d57cec219de3669967 # v1.26.0
+        with:
+          version: 1.28.0  # the CLI version verified locally
+      # The project stack (schemas, volumes, grants) is applied here, as this environment's service
+      # principal, before the bundle that needs it. The plan guard refuses a plan that deletes or
+      # replaces anything, or touches a resource outside the project's names.
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ secrets.AWS_REGION }}
+      - name: Init the staging state
+        run: |
+          terraform -chdir="$PROJECT" init -input=false -reconfigure \
+            -backend-config=bucket="$TF_STATE_BUCKET" -backend-config=region="$AWS_REGION" \
+            -backend-config=key=databricks/project/staging.tfstate
+      # jobs_root points the landing volumes at this repo's jobs/ folders, not the platform's.
+      - name: Plan
+        run: |
+          terraform -chdir="$PROJECT" plan -input=false -no-color -var "jobs_root=$GITHUB_WORKSPACE" -out=plan.out | tee plan.txt
+          terraform -chdir="$PROJECT" show -json plan.out > "$PROJECT/plan.json"
+      - name: Plan guard
+        run: >
+          uv run --project .platform --frozen --no-dev python .platform/scripts/plan_guard.py
+          "$PROJECT/plan.json" --repo-root "$GITHUB_WORKSPACE"
+      - name: Apply the guarded plan
+        run: terraform -chdir="$PROJECT" apply -input=false -no-color plan.out
+      - name: Plan summary
+        if: always()
+        run: |
+          echo "### Terraform plan (staging, project stack of platform ${{ inputs.platform_version }})" >> "$GITHUB_STEP_SUMMARY"
+          echo "- $(grep -E '^(Plan:|No changes)' plan.txt | head -n 1 || true)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Validate the bundle
+        run: >
+          databricks bundle validate -t staging
+          --var platform_version="${{ inputs.platform_version }}"
+          --var run_as_application_id="$DATABRICKS_CLIENT_ID"
+          --var notification_email="$ALERT_EMAIL"
+      - name: Deploy the bundle
+        run: >
+          databricks bundle deploy -t staging
+          --var platform_version="${{ inputs.platform_version }}"
+          --var run_as_application_id="$DATABRICKS_CLIENT_ID"
+          --var notification_email="$ALERT_EMAIL"
+      # bundle run exits 0 when the run ends SUCCESS_WITH_FAILURES (a task failed but the leaf
+      # dq_checks passed), so the step also requires the run itself to end SUCCESS.
+      - name: Run the pipeline job
+        run: |
+          started_ms=$(date +%s%3N)
+          vars=(--var platform_version="${{ inputs.platform_version }}" --var run_as_application_id="$DATABRICKS_CLIENT_ID" --var notification_email="$ALERT_EMAIL")
+          databricks bundle run -t staging "${vars[@]}" stockout_radar_pipeline
+          job_id=$(databricks bundle summary -t staging "${vars[@]}" -o json \
+            | jq -r '.resources.jobs.stockout_radar_pipeline.id')
+          run=$(databricks jobs list-runs --job-id "$job_id" --limit 1 -o json | jq '.[0]')
+          result=$(jq -r '.state.result_state' <<<"$run")
+          if [ "$(jq -r '.start_time' <<<"$run")" -lt "$started_ms" ] || [ "$result" != "SUCCESS" ]; then
+            echo "::error::staging run $(jq -r '.run_id' <<<"$run") ended $result, not SUCCESS"
+            exit 1
+          fi
+          echo "staging run $(jq -r '.run_id' <<<"$run") ended SUCCESS"
+      # The job graph of the jobs now on main, written to staging's ops.context tables. It runs
+      # after the pipeline, so dq_checks has already seen the tables empty and declared.
+      - name: Write the context graph
+        run: |
+          started_ms=$(date +%s%3N)
+          vars=(--var platform_version="${{ inputs.platform_version }}" --var run_as_application_id="$DATABRICKS_CLIENT_ID" --var notification_email="$ALERT_EMAIL")
+          databricks bundle run -t staging "${vars[@]}" stockout_radar_context
+          job_id=$(databricks bundle summary -t staging "${vars[@]}" -o json \
+            | jq -r '.resources.jobs.stockout_radar_context.id')
+          run=$(databricks jobs list-runs --job-id "$job_id" --limit 1 -o json | jq '.[0]')
+          result=$(jq -r '.state.result_state' <<<"$run")
+          if [ "$(jq -r '.start_time' <<<"$run")" -lt "$started_ms" ] || [ "$result" != "SUCCESS" ]; then
+            echo "::error::staging context run $(jq -r '.run_id' <<<"$run") ended $result, not SUCCESS"
+            exit 1
+          fi
+          echo "staging context run $(jq -r '.run_id' <<<"$run") ended SUCCESS"

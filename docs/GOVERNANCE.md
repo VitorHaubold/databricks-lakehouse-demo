@@ -99,6 +99,10 @@ It runs in every environment, so a hand-made change to a table in staging or pro
 
 Who may push `v*` tags is the real release permission, so a tag ruleset limits it to repository admins ([Going public](#going-public-done-2026-11-30)).
 
+### The platform release and the reusable workflows
+
+The platform's own release is separate from the jobs' releases. Pushing a `platform-v*` tag runs [platform-release.yml](../.github/workflows/platform-release.yml): it fails unless the tag is `platform-v` plus the `pyproject.toml` version, runs `make check`, builds the wheel and publishes it as a GitHub release asset with `GITHUB_TOKEN` (no new secret). The wheel holds `lakehouse` only. A jobs repo pins one such version and calls the reusable workflows [jobs-ci.yml](../.github/workflows/jobs-ci.yml), [jobs-deploy.yml](../.github/workflows/jobs-deploy.yml) and [jobs-release.yml](../.github/workflows/jobs-release.yml) at that tag with `secrets: inherit`. They hold the same steps as `ci.yml`, `deploy.yml` and `release.yml` (validate, generate, tests; plan guard, apply of the project stack, bundle deploy and run), run from the jobs repo's checkout. The environments, their secrets and the prod reviewer stay in the jobs repo, so the gates above apply unchanged; the AWS role trusts that repo's `staging` and `prod` environments through `github_extra_oidc_subject_prefixes`, which only Vitor applies.
+
 ## Review
 
 [.github/CODEOWNERS](../.github/CODEOWNERS) names who reviews each area. GitHub uses the last matching line:

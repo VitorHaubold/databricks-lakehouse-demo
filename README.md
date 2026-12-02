@@ -463,6 +463,7 @@ Defined in `.env` (copied from `.env.example`, never committed).
 | `TF_VAR_github_repository` | `<owner>/<repo>` of your copy |
 | `TF_VAR_create_github_oidc_provider` | `true`, unless section 4 step 3 found an existing provider |
 | `TF_VAR_github_oidc_subject_prefix` | Empty, or the `sub_claim_prefix` from section 8 step 1 when the repo uses immutable OIDC subjects |
+| `TF_VAR_github_extra_oidc_subject_prefixes` | Empty, or an HCL list such as `'["repo:<owner>@<owner_id>/<jobs-repo>@<repo_id>"]'` with the `sub_claim_prefix` of each further repository (the jobs repo) whose `staging` and `prod` environments the role must trust |
 
 ## Documentation
 

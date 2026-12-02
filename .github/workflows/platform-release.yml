@@ -1,0 +1,55 @@
+name: platform-release
+
+# Publishes the platform wheel: push a tag `platform-v<version>` on main, where <version> is the one
+# in pyproject.toml (git tag platform-v2.0.0 <sha> && git push origin platform-v2.0.0). The jobs
+# repo installs the wheel from this release's asset URL and calls the reusable workflows
+# (jobs-ci.yml, jobs-deploy.yml, jobs-release.yml) at the same tag.
+on:
+  push:
+    tags: ["platform-v*"]
+
+permissions:
+  contents: write  # gh release create, with the job's GITHUB_TOKEN (no stored secret)
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: platform-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0  # all of main, to check the tag is on it
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Check the tag matches pyproject.toml and is on main
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          if [ "$TAG" != "platform-v$version" ]; then
+            echo "::error::tag $TAG must be platform-v$version (the version in pyproject.toml)"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$TAG ($GITHUB_SHA) is not on main"
+            exit 1
+          fi
+      - run: uv sync --frozen
+      - run: make check
+      - run: uv build --wheel
+      - name: Publish the release
+        run: |
+          gh release create "$TAG" dist/*.whl --verify-tag \
+            --title "Platform ${TAG#platform-v}" \
+            --notes "The \`lakehouse\` wheel for the jobs repo. Install it from the asset URL; call the reusable workflows (jobs-ci, jobs-deploy, jobs-release) at \`$TAG\`."

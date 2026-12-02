@@ -1,6 +1,6 @@
 [project]
 name = "stockout-radar"
-version = "0.1.0"
+version = "2.0.0"
 description = "Databricks lakehouse that shows which stores risk running out of an item next week."
 readme = "README.md"
 license = "MIT"
