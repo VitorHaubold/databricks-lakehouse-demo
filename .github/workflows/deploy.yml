@@ -1,9 +1,8 @@
 name: deploy
 
+# Paused on 2026-12-02: the jobs repo (databricks-lakehouse-demo-jobs) deploys staging now. Kept
+# for rollback: restore the push trigger, or run it by hand (Actions, deploy, Run workflow).
 on:
-  push:
-    branches: [main]
-  # A manual run re-validates staging; prod is released by tag (release.yml).
   workflow_dispatch:
 
 permissions:

@@ -11,6 +11,8 @@
 
 This is a live project: every merge to `main` deploys and runs staging, and a `v*` tag on a commit that passed staging deploys prod.
 
+> **Moving the jobs out (2026-12-02).** The jobs now live in [databricks-lakehouse-demo-jobs](https://github.com/VitorHaubold/databricks-lakehouse-demo-jobs), whose merges deploy staging and whose `v*` tags release prod through this repo's reusable workflows. This repo's `deploy.yml` and `release.yml` are paused (manual only) and kept for rollback until the move is proven.
+
 ## Architecture
 
 What runs today, in each of the three environments:
