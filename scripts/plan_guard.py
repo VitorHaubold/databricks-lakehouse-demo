@@ -60,8 +60,12 @@ NAME_RULES: dict[str, Rule] = {
     "databricks_group": Rule("display_name", "^supply_chain_(engineers|analysts)$"),
     "databricks_service_principal": Rule("display_name", "^sp_stockout_radar_(staging|prod|app)$"),
     "databricks_sql_endpoint": Rule("name", "^Serverless Starter Warehouse$"),
+    # The context App (staging) and the job that restarts it each night: exactly these two names.
+    "databricks_app": Rule("name", "^mcp-stockout-context$"),
+    "databricks_job": Rule("name", "^stockout_radar_context_app_restart$"),
     # These only attach to the objects above.
     "databricks_grants": Rule(None, None),
+    "databricks_grant": Rule(None, None),
     "databricks_permissions": Rule(None, None),
     "databricks_group_member": Rule(None, None),
     "databricks_entitlements": Rule(None, None),

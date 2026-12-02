@@ -34,6 +34,7 @@ People change dev directly. Staging and prod change only through a merged pull r
 | `sp_stockout_radar_staging` | Service principal | CI staging deploy, `run_as` of the staging job | staging |
 | `sp_stockout_radar_prod` | Service principal | CI prod deploy, `run_as` of the prod job; owns prod objects | prod |
 | `sp_stockout_radar_app` | Service principal | The Next.js app (OAuth M2M) | nothing; may run the prod job |
+| `mcp-stockout-context` (service principal created with the App) | Service principal | The context App in staging | `ops.context_calls` (and, through the schema grant, any table of `ops`) |
 
 Grants go to groups and service principals, never to individual users ([NAMING.md](NAMING.md)). Service principal secrets are created by `scripts/sp_secrets.py`, never by Terraform, so they never reach Terraform state.
 
@@ -48,8 +49,25 @@ Defined in [infra/databricks/platform/catalogs.tf](../infra/databricks/platform/
 | App | none | none | `SELECT` on `stockout_risk` and `ops` (views run with their owner's rights, so not on `conformed`) |
 | Staging SP | none | create, modify and read every project schema | none |
 | Prod SP | none | none | create, modify and read every project schema |
+| Context App's SP | none | `USE_CATALOG`; `SELECT` on `bronze`, `silver`, `conformed`, `gold`, `stockout_risk` and `ops`; `MODIFY` on `ops` | none |
 
 Both resources are `databricks_grants`, which is **authoritative**: Terraform owns the complete list. A grant added by hand in the UI appears as drift in the next `make tf-plan-project ENV=prod` and is removed by the next apply ([RUNBOOK.md](RUNBOOK.md), "Terraform drift demo").
+
+## The context App
+
+The MCP server `stockout-context` runs in staging only, as the Databricks App `mcp-stockout-context` ([context_app.tf](../infra/databricks/project/context_app.tf), applied by the staging deploy; DECISIONS #90). The jobs repo's `deploy.yml` deploys its code after the bundle, as the staging service principal, from that principal's own workspace folder.
+
+| Question | Answer |
+|---|---|
+| Who can use it | The group `supply_chain_engineers` (`CAN_USE`), and workspace admins. The service principal that applies the stack keeps `CAN_MANAGE`. Every call comes through the Databricks Apps proxy, which signs the caller in; the laptop bridge (`stockout-context --bridge <url>`) sends the engineer's CLI token |
+| What it can read | It queries as its own service principal, not as the caller, because the forwarded user token is refused for a bearer caller. So any engineer using it sees what that principal reads: `USE_CATALOG` on `staging_supply_chain`, `SELECT` on `bronze`, `silver`, `conformed`, `gold`, `stockout_risk` and `ops`. Engineers already read all of staging, so it shows them nothing new, but it does not narrow them either, and a future narrower group would see the same as an engineer here |
+| What it can write | `MODIFY` on the `ops` schema, because a grant on the single table `ops.context_calls` needs that table to exist when Terraform applies, and the pipeline creates it afterwards. Its code only inserts into `ops.context_calls` |
+| What the call log records | One row per tool call in `staging_supply_chain.ops.context_calls`: when, the caller's email (the proxy header `x-forwarded-email`), the tool name, for `validate` the ids of the rules that failed, and whether the call ended in an error. Never the arguments (the files an agent sends) or the answer. A failed write logs a warning and never fails the call |
+| How admins read it | `SELECT tool, count(*) FROM staging_supply_chain.ops.context_calls GROUP BY tool`, and `explode(split(rule_ids, ','))` for the rules agents break most |
+| What the log cannot prove | Which rules an agent read or obeyed: context lives on the client (design, non-goals). It shows who asked the platform what |
+| What stops it | A Free Edition App stops 24 hours after each start. The job `stockout_radar_context_app_restart` (Terraform, 04:00 UTC) restarts it, as the service principal that applied the stack |
+
+Two grants of this App are in stacks CI does not apply: the platform stack's authoritative catalog grants and warehouse permissions do not list the App's service principal, so its next apply would remove them (comments in [catalogs.tf](../infra/databricks/platform/catalogs.tf) and [warehouse.tf](../infra/databricks/platform/warehouse.tf)).
 
 ## Secrets
 

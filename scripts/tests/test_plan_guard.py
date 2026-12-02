@@ -120,9 +120,27 @@ def test_databricks_names():
         rc("databricks_secret_acl", ["create"], after={"scope": "supply_chain_qa"}),
         rc("databricks_volume", ["create"], after={"schema_name": "silver", "name": "m5"}),
         rc("databricks_service_principal", ["create"], after={"display_name": "sp_other"}),
+        rc("databricks_app", ["create"], after={"name": "mcp-probe"}),
+        rc("databricks_job", ["create"], after={"name": "stockout_radar_pipeline"}),
     ]
     for change in bad:
         assert len(check_plan(plan(change))) == 1, change["change"]["after"]
+
+
+def test_the_context_app_its_restart_job_and_their_grants_pass():
+    changes = [
+        rc("databricks_app", ["create"], after={"name": "mcp-stockout-context"}),
+        rc("databricks_app", ["update"], after={"name": "mcp-stockout-context"}),
+        rc("databricks_job", ["create"], after={"name": "stockout_radar_context_app_restart"}),
+        rc("databricks_grant", ["create"], after={"catalog": "staging_supply_chain"}),
+        rc("databricks_permissions", ["create"], after={"app_name": "mcp-stockout-context"}),
+    ]
+    assert check_plan(plan(*changes)) == []
+
+
+def test_replacing_the_context_app_is_refused():
+    app = rc("databricks_app", ["delete", "create"], after={"name": "mcp-stockout-context"})
+    assert len(check_plan(plan(app))) == 1
 
 
 def test_secret_scopes_and_acls_pass():

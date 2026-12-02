@@ -55,6 +55,9 @@ locals {
 
 # databricks_grants is authoritative per catalog: it removes any grant not listed here.
 # The catalogs are shared with other repos, so their catalog-level grants are added to this list.
+# The project stack's databricks_grant adds USE_CATALOG on staging for the context App's service
+# principal (infra/databricks/project/context_app.tf, DECISIONS #90). It is not in the list above,
+# so applying this stack would remove it: add that principal to catalog_grants.staging first.
 resource "databricks_grants" "catalog" {
   for_each = databricks_catalog.env
 
