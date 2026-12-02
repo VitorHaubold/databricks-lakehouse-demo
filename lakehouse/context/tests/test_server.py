@@ -153,6 +153,22 @@ def test_lineage_includes_a_job_from_the_working_copy(tmp_path):
     assert "gold.prices" in answer
 
 
+def test_lineage_leaves_ops_tables_out_of_built_from(tmp_path):
+    job = tmp_path / "jobs" / "marts"
+    job.mkdir(parents=True)
+    (job / "settings.yml").write_text(SETTINGS)
+    (job / "01_fact.sql").write_text(
+        SQL_READER.format(schema="gold", table="fact_x")
+        + "SELECT rows_failed FROM ops.dq_results;\n"
+    )
+    server = build_server(None, tmp_path / "jobs")
+
+    answer = ask(server, "lineage", name="gold.fact_x")
+
+    assert "Built from: silver.items." in answer
+    assert "ops.dq_results" not in answer
+
+
 def test_job_info_lists_steps_and_tables(tmp_path):
     server = build_server(fake_query(), working_copy(tmp_path))
 

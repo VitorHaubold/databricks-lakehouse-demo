@@ -99,7 +99,11 @@ def lineage(get_graph: Callable[[], Graph | None], name: str) -> str:
         for e in graph.edges
         if e.dst == node.id and e.kind == "RUNS_AFTER"
     )
-    upstream = sorted({t for w in writers for t in _tables(graph, w, "READS")})
+    # The platform's `ops` tables (rule results, watermarks) are bookkeeping, not data a table is
+    # built from.
+    upstream = sorted(
+        {t for w in writers for t in _tables(graph, w, "READS") if not t.startswith("ops.")}
+    )
     lines = [f"{name}: owned by job {node.attrs.get('owner', '?')}."]
     lines.append(f"Written by: {', '.join(_step(w) for w in writers) or 'no step'}.")
     lines.append(f"Built from: {', '.join(upstream) or 'nothing found'}.")
