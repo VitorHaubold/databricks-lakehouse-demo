@@ -44,7 +44,10 @@ _FROM = re.compile(
 )
 _FROM_VARIABLE = re.compile(r"\b(?:FROM|JOIN)\s+\{(\w+)\}", re.I)
 _VARIABLE = re.compile(r'^\s*(\w+)\s*=\s*f"\{catalog\}\.(\w+\.\w+)"', re.M)
-_SPARK_TABLE = re.compile(r'spark\.(?:read\.)?table\(\s*(?:f"\{catalog\}\.(\w+\.\w+)"|(\w+))\s*\)')
+_SPARK_TABLE = re.compile(
+    r"\b(?:spark|session)\.(?:read\.|readStream\.)?table\("
+    r'\s*(?:f"\{catalog\}\.(\w+\.\w+)"|(\w+))\s*\)'
+)
 _USE = re.compile(r"USE\s+IDENTIFIER\(\s*:catalog\s*\|\|\s*'\.(\w+)'\s*\)", re.I)
 _NOTEBOOK_SQL = re.compile(r"\b(?:FROM|JOIN)\s+\$?\{catalog\}\.(\w+\.\w+)", re.I)
 
