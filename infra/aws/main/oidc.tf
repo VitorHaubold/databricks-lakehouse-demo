@@ -3,6 +3,9 @@ locals {
   # GitHub's default sub starts with repo:<owner>/<name>; a repository with immutable subjects
   # uses repo:<owner>@<owner_id>/<name>@<repo_id> instead.
   github_sub_prefix = coalesce(var.github_oidc_subject_prefix, "repo:${var.github_repository}")
+  # The platform repository first, then any extra repository (the jobs repo) that deploys through
+  # the same role.
+  github_sub_prefixes = concat([local.github_sub_prefix], var.github_extra_oidc_subject_prefixes)
   oidc_provider_arn = (
     var.create_github_oidc_provider
     ? aws_iam_openid_connect_provider.github[0].arn
@@ -41,10 +44,10 @@ resource "aws_iam_role" "github_actions" {
         # sub is environment:<name>. Pull requests and plain branch jobs get no AWS access, so a
         # pull request can't touch the state bucket.
         StringLike = {
-          "token.actions.githubusercontent.com:sub" = [
-            "${local.github_sub_prefix}:environment:staging",
-            "${local.github_sub_prefix}:environment:prod",
-          ]
+          "token.actions.githubusercontent.com:sub" = flatten([
+            for prefix in local.github_sub_prefixes :
+            ["${prefix}:environment:staging", "${prefix}:environment:prod"]
+          ])
         }
       }
     }]
