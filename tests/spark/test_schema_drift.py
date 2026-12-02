@@ -4,10 +4,16 @@ from datetime import date, timedelta
 
 import pytest
 import requests
-from pipeline_parts import ensure_all_silver_tables, run_mart, run_weather
+from pipeline_parts import (
+    DECLARED,
+    JOBS_DIR,
+    ensure_all_silver_tables,
+    run_mart,
+    run_weather,
+)
 
 from lakehouse.quality import ensure_ops_tables
-from lakehouse.tasks import DECLARED, main
+from lakehouse.tasks import main
 
 pytestmark = pytest.mark.spark
 
@@ -70,7 +76,7 @@ def pipeline_tables(spark, names, run_gold_sql, insert_silver, tmp_path, monkeyp
 
 def _dq_checks():
     return main(["--task", "dq_checks", "--env", "dev", "--catalog", "spark_catalog",
-                 "--run-id", "r1"])  # fmt: skip
+                 "--run-id", "r1", "--jobs-dir", str(JOBS_DIR)])  # fmt: skip
 
 
 def _recreate_dim_item(spark, names, columns):

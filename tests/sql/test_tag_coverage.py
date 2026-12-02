@@ -6,7 +6,7 @@
 import re
 from pathlib import Path
 
-from lakehouse.tasks import DECLARED_BY
+from pipeline_parts import DECLARED_BY
 
 REPO = Path(__file__).resolve().parents[2]
 TAGGED = re.compile(

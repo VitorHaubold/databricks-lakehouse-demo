@@ -2,8 +2,6 @@ import argparse
 import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
-from functools import partial
-from importlib import import_module
 from importlib.metadata import version
 from pathlib import Path
 
@@ -11,42 +9,49 @@ from pyspark.sql import SparkSession
 
 from lakehouse.config import ENVIRONMENTS, Names, catalog_for
 from lakehouse.context.task import context_graph
-from lakehouse.quality import Declared, ops_declared, parse_create_tables
-from lakehouse.runtime import CREATE_RUNS, TaskContext, record_run, was_recorded
-from lakehouse.tasks.discovery import discover
+from lakehouse.runtime import TaskContext, record_run, was_recorded
+from lakehouse.tasks.discovery import discover, platform_declared
 from lakehouse.tasks.dq import dq_checks
 from lakehouse.validate import read_job_files
 
 log = logging.getLogger(__name__)
 
-# Every job folder found on disk, merged: nothing here names a job.
-_FOUND = discover(
-    base={**ops_declared(), **parse_create_tables(CREATE_RUNS.format(table="ops.pipeline_runs"))}
-)
 
-# The columns every table of the pipeline must have.
-DECLARED: Declared = _FOUND.declared
-# The owner of every declared table: `jobs.<name>` or `the platform`.
-DECLARED_BY: dict[str, str] = _FOUND.declared_by
+def _dq_checks(jobs_dir: Path) -> Callable[[TaskContext], int]:
+    """`dq_checks` on what the job folders under `jobs_dir` declare, found when the task runs."""
 
+    def run(ctx: TaskContext) -> int:
+        found = discover(jobs_dir, base=platform_declared())
+        return dq_checks(ctx, found.declared, found.contract)
 
-def _context_graph(ctx: TaskContext) -> int:
-    """Write the graph of the job folders in the wheel; the wheel's version is `min_version`."""
-    jobs = Path(import_module("jobs").__path__[0])
-    return context_graph(ctx, read_job_files(jobs), version("stockout-radar"))
+    return run
 
 
-# What the wheel tasks of the orchestrator can run.
-TASKS: dict[str, Callable[[TaskContext], int]] = {
-    "dq_checks": partial(dq_checks, declared=DECLARED, contract=_FOUND.contract),
-    "context_graph": _context_graph,
-}
+def _context_graph(jobs_dir: Path) -> Callable[[TaskContext], int]:
+    """`context_graph` on the job files under `jobs_dir`; the wheel's version is `min_version`."""
+
+    def run(ctx: TaskContext) -> int:
+        files = read_job_files(jobs_dir)
+        if not files:
+            raise ValueError(f"no job folders under {jobs_dir}")
+        return context_graph(ctx, files, version("stockout-radar"))
+
+    return run
+
+
+def build_tasks(jobs_dir: Path) -> dict[str, Callable[[TaskContext], int]]:
+    """What the wheel tasks of the orchestrator can run, over the job folders under `jobs_dir`.
+
+    Nothing is read from disk until a task runs, and an empty `jobs_dir` fails the task.
+    """
+    return {"dq_checks": _dq_checks(jobs_dir), "context_graph": _context_graph(jobs_dir)}
 
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stockout-radar-task")
-    parser.add_argument("--task", required=True, choices=sorted(TASKS))
+    parser.add_argument("--task", required=True)
     parser.add_argument("--env", required=True, choices=ENVIRONMENTS)
+    parser.add_argument("--jobs-dir", required=True, type=Path, help="The folder holding the jobs")
     parser.add_argument("--catalog", help="Defaults to the catalog of --env")
     parser.add_argument("--run-id", default="local")
     return parser
@@ -58,7 +63,11 @@ def main(argv: list[str] | None = None) -> int:
     `python_wheel_task` ignores return values, so a failed task must raise to fail the job.
     """
     logging.basicConfig(level=logging.INFO)
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args = parser.parse_args(argv)
+    tasks = build_tasks(args.jobs_dir)
+    if args.task not in tasks:
+        parser.error(f"argument --task: invalid choice: {args.task!r} ({sorted(tasks)})")
     ctx = TaskContext(
         spark=SparkSession.builder.getOrCreate(),
         names=Names(args.catalog or catalog_for(args.env)),
@@ -67,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     started = datetime.now(UTC)
     try:
-        TASKS[args.task](ctx)
+        tasks[args.task](ctx)
     except Exception as error:
         if not was_recorded(error):
             try:

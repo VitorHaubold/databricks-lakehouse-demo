@@ -13,6 +13,7 @@ context = ["mcp>=2,<3", "databricks-sdk>=0.171.0"]
 
 [project.scripts]
 stockout-context = "lakehouse.context.server:main"
+stockout-generate = "lakehouse.generate:main"
 stockout-radar-task = "lakehouse.tasks:main"
 stockout-validate = "lakehouse.validate:main"
 
@@ -20,10 +21,10 @@ stockout-validate = "lakehouse.validate:main"
 requires = ["uv_build>=0.8,<1"]
 build-backend = "uv_build"
 
-# One wheel, two top-level packages, found at the repository root.
+# One wheel, one top-level package, found at the repository root.
 [tool.uv.build-backend]
 module-root = ""
-module-name = ["lakehouse", "jobs"]
+module-name = ["lakehouse"]
 
 [dependency-groups]
 dev = [
@@ -112,6 +113,12 @@ source_modules = ["lakehouse.validate"]
 forbidden_modules = ["pyspark"]
 
 [[tool.importlinter.contracts]]
+name = "generate depends on quality and validate"
+type = "forbidden"
+source_modules = ["lakehouse.generate"]
+forbidden_modules = ["lakehouse.tasks", "lakehouse.runtime", "lakehouse.context", "pandas", "requests"]
+
+[[tool.importlinter.contracts]]
 name = "context depends on config, quality, runtime and validate"
 type = "forbidden"
 source_modules = ["lakehouse.context"]
@@ -125,6 +132,13 @@ source_modules = ["lakehouse.context"]
 forbidden_modules = ["pyspark"]
 ignore_imports = ["lakehouse.context.task -> pyspark", "lakehouse.context.task -> lakehouse.runtime"]
 
+# `jobs/_generate` and laptops run the generator without Spark.
+[[tool.importlinter.contracts]]
+name = "generate never reaches pyspark"
+type = "forbidden"
+source_modules = ["lakehouse.generate"]
+forbidden_modules = ["pyspark"]
+
 [[tool.importlinter.contracts]]
 name = "nobody imports tasks"
 type = "forbidden"
@@ -134,6 +148,7 @@ source_modules = [
     "lakehouse.runtime",
     "lakehouse.validate",
     "lakehouse.context",
+    "lakehouse.generate",
 ]
 forbidden_modules = ["lakehouse.tasks"]
 
