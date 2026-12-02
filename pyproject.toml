@@ -7,7 +7,12 @@ license = "MIT"
 requires-python = ">=3.12,<3.13"
 dependencies = ["pyyaml>=6.0.4"]
 
+# The agent context server (`stockout-context`); job runs never install it.
+[project.optional-dependencies]
+context = ["mcp>=2,<3", "databricks-sdk>=0.171.0"]
+
 [project.scripts]
+stockout-context = "lakehouse.context.server:main"
 stockout-radar-task = "lakehouse.tasks:main"
 stockout-validate = "lakehouse.validate:main"
 
@@ -26,6 +31,7 @@ dev = [
     "delta-spark==4.4.1",
     "deptry>=0.25.1",
     "import-linter>=2.17",
+    "mcp>=2,<3",
     "numpy>=1.26",
     "pandas>=2.1",
     "pyarrow>=26.0.1",
@@ -97,13 +103,13 @@ type = "forbidden"
 source_modules = ["lakehouse.validate"]
 forbidden_modules = ["lakehouse.tasks", "lakehouse.runtime", "pandas", "requests"]
 
-# `lakehouse.quality` imports pyspark itself, so only a direct import can be forbidden here.
+# `lakehouse.quality` loads its Spark parts lazily, so these two stay free of pyspark even
+# indirectly: a laptop without Spark can run the validator and the context server.
 [[tool.importlinter.contracts]]
-name = "validate does not import pyspark itself"
+name = "validate never reaches pyspark"
 type = "forbidden"
 source_modules = ["lakehouse.validate"]
 forbidden_modules = ["pyspark"]
-allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "context depends on config, quality, runtime and validate"
@@ -111,14 +117,13 @@ type = "forbidden"
 source_modules = ["lakehouse.context"]
 forbidden_modules = ["lakehouse.tasks", "pandas", "requests"]
 
-# The graph is built on laptops without Spark: only `lakehouse.context.task` writes tables.
-# `lakehouse.quality` imports pyspark itself, so only a direct import can be forbidden here.
+# Only `lakehouse.context.task` writes tables, so only it may reach pyspark.
 [[tool.importlinter.contracts]]
-name = "context graph does not import pyspark itself"
+name = "context never reaches pyspark except in task"
 type = "forbidden"
-source_modules = ["lakehouse.context.graph"]
+source_modules = ["lakehouse.context"]
 forbidden_modules = ["pyspark"]
-allow_indirect_imports = true
+ignore_imports = ["lakehouse.context.task -> pyspark", "lakehouse.context.task -> lakehouse.runtime"]
 
 [[tool.importlinter.contracts]]
 name = "nobody imports tasks"

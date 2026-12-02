@@ -1,4 +1,5 @@
-from lakehouse.quality.check import check
+from importlib import import_module
+
 from lakehouse.quality.ddl import (
     Declared,
     declared_from_job_folder,
@@ -6,15 +7,22 @@ from lakehouse.quality.ddl import (
     normalize_type,
     parse_create_tables,
 )
-from lakehouse.quality.drift import check_schemas, schema_messages
-from lakehouse.quality.ops_tables import (
-    ensure_ops_tables,
-    ops_declared,
-    record,
-    record_reconciliation,
-)
 from lakehouse.quality.reconcile import ReconResult
-from lakehouse.quality.rules import Rule, RuleResult, split
+
+# The names that need pyspark load on first use, so a laptop without Spark can import the pure
+# parts above (`lakehouse.validate`, `lakehouse.context` and its server).
+_SPARK_NAMES = {
+    "Rule": "rules",
+    "RuleResult": "rules",
+    "split": "rules",
+    "check": "check",
+    "check_schemas": "drift",
+    "schema_messages": "drift",
+    "ensure_ops_tables": "ops_tables",
+    "ops_declared": "ops_tables",
+    "record": "ops_tables",
+    "record_reconciliation": "ops_tables",
+}
 
 __all__ = [
     "Declared",
@@ -34,3 +42,11 @@ __all__ = [
     "schema_messages",
     "split",
 ]
+
+
+def __getattr__(name: str):
+    if name in _SPARK_NAMES:
+        value = getattr(import_module(f"lakehouse.quality.{_SPARK_NAMES[name]}"), name)
+        globals()[name] = value
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
