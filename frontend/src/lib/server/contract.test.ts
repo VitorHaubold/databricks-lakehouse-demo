@@ -1,10 +1,14 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-// The producer owns this file; `dq_checks` asserts it in every environment.
-import contract from "../../../../jobs/stockout_risk/contract.json";
-
-const CONTRACT: Record<string, Record<string, string>> = contract;
+// The producer owns the contract, in the jobs repo; `dq_checks` asserts it in every environment.
+// JOBS_ROOT is that repo's checkout; by default it sits next to this one (as for `make tf-plan-project`).
+const JOBS_ROOT =
+  process.env.JOBS_ROOT ??
+  path.resolve(import.meta.dirname, "../../../../../databricks-lakehouse-demo-jobs");
+const CONTRACT: Record<string, Record<string, string>> = JSON.parse(
+  readFileSync(path.join(JOBS_ROOT, "jobs/stockout_risk/contract.json"), "utf8"),
+);
 
 const executed: string[] = [];
 

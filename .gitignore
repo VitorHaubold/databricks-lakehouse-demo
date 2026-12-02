@@ -63,3 +63,6 @@ next-env.d.ts
 
 # Claude Code personal permission overrides (never shared)
 .claude/settings.local.json
+
+# CI checks out the jobs repo here for the frontend contract test
+.jobs/
