@@ -44,6 +44,13 @@ jobs:
           python-version: "3.12"
           enable-cache: true
       - run: uv sync --frozen
+      # The Delta jar comes from Maven Central when Spark starts; a cached copy keeps a Maven
+      # Central outage from failing every Spark test (it happened twice on 2026-12-01).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.ivy2.5.2
+          key: ivy-${{ hashFiles('uv.lock') }}
+          restore-keys: ivy-
       - run: make test-spark
 
   terraform:
