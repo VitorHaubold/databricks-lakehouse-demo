@@ -3,14 +3,19 @@ import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
 from functools import partial
+from importlib import import_module
+from importlib.metadata import version
+from pathlib import Path
 
 from pyspark.sql import SparkSession
 
 from lakehouse.config import ENVIRONMENTS, Names, catalog_for
+from lakehouse.context.task import context_graph
 from lakehouse.quality import Declared, ops_declared, parse_create_tables
 from lakehouse.runtime import CREATE_RUNS, TaskContext, record_run, was_recorded
 from lakehouse.tasks.discovery import discover
 from lakehouse.tasks.dq import dq_checks
+from lakehouse.validate import read_job_files
 
 log = logging.getLogger(__name__)
 
@@ -23,9 +28,18 @@ _FOUND = discover(
 DECLARED: Declared = _FOUND.declared
 # The owner of every declared table: `jobs.<name>` or `the platform`.
 DECLARED_BY: dict[str, str] = _FOUND.declared_by
+
+
+def _context_graph(ctx: TaskContext) -> int:
+    """Write the graph of the job folders in the wheel; the wheel's version is `min_version`."""
+    jobs = Path(import_module("jobs").__path__[0])
+    return context_graph(ctx, read_job_files(jobs), version("stockout-radar"))
+
+
 # What the wheel tasks of the orchestrator can run.
 TASKS: dict[str, Callable[[TaskContext], int]] = {
     "dq_checks": partial(dq_checks, declared=DECLARED, contract=_FOUND.contract),
+    "context_graph": _context_graph,
 }
 
 

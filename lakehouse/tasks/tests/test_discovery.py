@@ -90,6 +90,6 @@ def test_a_job_may_publish_a_contract_and_two_jobs_cannot_share_a_table_in_it(ex
         discover()
 
 
-def test_the_only_wheel_task_is_dq_checks():
-    assert set(TASKS) == {"dq_checks"}
+def test_the_wheel_tasks_are_dq_checks_and_context_graph():
+    assert set(TASKS) == {"dq_checks", "context_graph"}
     assert "conformed.dim_store" in DECLARED  # declared by the job `conformed_dimensions`

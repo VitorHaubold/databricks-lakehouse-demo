@@ -46,6 +46,8 @@ integration layers (`landing`, `bronze`, `silver`), conformed dimensions are bui
 | Job step | `NN_<what>.ipynb` or `NN_<what>.sql`, run in number order; the task key is `<what>` | `03_silver.ipynb` (task `silver`), `10_tags.sql` |
 | Generated job file | `resources/jobs/<name>.job.yml`, written by `make jobs` or Run all in `jobs/_generate`; never edited by hand | `resources/jobs/m5.job.yml` |
 | Orchestrator job | `<project>_pipeline`, in `resources/`; runs every job in `run_after` order, then `dq_checks` | `stockout_radar_pipeline` |
+| Context job | `<project>_context`, in `resources/`; one wheel task, `context_graph`, run by the staging deploy after the pipeline; no schedule | `stockout_radar_context` |
+| Context graph tables | `ops.context_nodes`, `ops.context_edges`, `ops.context_rules`: the job graph and the job rules, rewritten by the task `context_graph` | `staging_supply_chain.ops.context_nodes` |
 | Run log task name | the name a step passes to `log_run` | `silver_weather_daily`, `simulate_inventory` |
 | Python package | `lakehouse/<module>` (the platform only) | `lakehouse/quality` |
 

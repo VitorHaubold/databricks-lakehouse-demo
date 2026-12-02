@@ -100,3 +100,19 @@ jobs:
             exit 1
           fi
           echo "staging run $(jq -r '.run_id' <<<"$run") ended SUCCESS"
+      # The job graph of the jobs now on main, written to staging's ops.context tables. It runs
+      # after the pipeline, so dq_checks has already seen the tables empty and declared.
+      - name: Write the context graph
+        run: |
+          started_ms=$(date +%s%3N)
+          vars=(--var run_as_application_id="$DATABRICKS_CLIENT_ID" --var notification_email="$ALERT_EMAIL")
+          databricks bundle run -t staging "${vars[@]}" stockout_radar_context
+          job_id=$(databricks bundle summary -t staging "${vars[@]}" -o json \
+            | jq -r '.resources.jobs.stockout_radar_context.id')
+          run=$(databricks jobs list-runs --job-id "$job_id" --limit 1 -o json | jq '.[0]')
+          result=$(jq -r '.state.result_state' <<<"$run")
+          if [ "$(jq -r '.start_time' <<<"$run")" -lt "$started_ms" ] || [ "$result" != "SUCCESS" ]; then
+            echo "::error::staging context run $(jq -r '.run_id' <<<"$run") ended $result, not SUCCESS"
+            exit 1
+          fi
+          echo "staging context run $(jq -r '.run_id' <<<"$run") ended SUCCESS"

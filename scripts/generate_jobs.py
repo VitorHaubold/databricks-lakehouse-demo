@@ -60,7 +60,7 @@ def load(repo_root: Path) -> list[Job]:
         raise ValueError(_violations(violations))
     jobs = []
     for name in sorted({path.split("/")[1] for path in files}):
-        if name == orchestrator.PIPELINE:
+        if name in orchestrator.RESERVED:
             raise ValueError(f"jobs/{name}: the job name {name!r} is already taken")
         texts = {path.split("/")[2]: text for path, text in files.items() if f"/{name}/" in path}
         data = yaml.safe_load(texts["settings.yml"])
@@ -197,7 +197,8 @@ def render_job(job: Job) -> str:
 
 
 def write_all(repo_root: Path, declared_by: dict[str, str] | None = None) -> list[Path]:
-    """Write the job files and the orchestrator, drop stale job files, return the paths written."""
+    """Write the job files, the orchestrator and the context job; drop stale job files; return the
+    paths written."""
     jobs = load(repo_root)
     ordered_jobs = ordered(jobs, declared_by or _lookup_declared_by(jobs))
     out = repo_root / OUTPUT_DIR
@@ -211,7 +212,9 @@ def write_all(repo_root: Path, declared_by: dict[str, str] | None = None) -> lis
         path.write_text(render_job(job))
     pipeline = repo_root / orchestrator.OUTPUT
     pipeline.write_text(orchestrator.render(repo_root, [job.name for job in ordered_jobs]))
-    return [*written, pipeline]
+    context = repo_root / orchestrator.CONTEXT_OUTPUT
+    context.write_text(orchestrator.render_context())
+    return [*written, pipeline, context]
 
 
 def main() -> int:
