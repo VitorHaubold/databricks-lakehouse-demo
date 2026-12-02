@@ -366,6 +366,8 @@ npm run dev        # http://localhost:3000
 npm run check      # ESLint, tsc --noEmit, Vitest
 ```
 
+`npm run check` also tests the app's queries against the consumer contract, `jobs/stockout_risk/contract.json` in the jobs repo. It reads the jobs repo cloned next to this one (section 2), or the path in `JOBS_ROOT`.
+
 The app reads the root `.env` (not a file in `frontend/`): `DATABRICKS_HOST`, `DATABRICKS_WAREHOUSE_ID`, `DATABRICKS_APP_CLIENT_ID`, `DATABRICKS_APP_CLIENT_SECRET` and `STOCKOUT_RADAR_ENV`. It signs in as the `sp_stockout_radar_app` service principal, which has grants only in `prod`, so keep `STOCKOUT_RADAR_ENV=prod`; with `dev` the first query fails.
 
 Before prod has data (until section 8 has deployed and run it):
