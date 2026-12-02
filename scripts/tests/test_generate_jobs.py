@@ -149,6 +149,12 @@ def test_the_orchestrator_name_is_taken(tmp_path):
         generate_jobs.load(tmp_path)
 
 
+def test_the_context_job_name_is_taken(tmp_path):
+    make_job(tmp_path, "stockout_radar_context")
+    with pytest.raises(ValueError, match="stockout_radar_context"):
+        generate_jobs.load(tmp_path)
+
+
 def test_bad_folder_name_fails(tmp_path):
     make_job(tmp_path, "Bad-Name")
     with pytest.raises(ValueError, match="Bad-Name"):
@@ -172,6 +178,7 @@ def test_write_all_writes_jobs_and_orchestrator_and_removes_stale_files(tmp_path
     assert sorted(path.name for path in written) == [
         "a.job.yml",
         "b.job.yml",
+        "stockout_radar_context.job.yml",
         "stockout_radar_pipeline.job.yml",
     ]
     assert not (tmp_path / "resources" / "jobs" / "gone.job.yml").exists()

@@ -39,6 +39,32 @@ CREATE TABLE IF NOT EXISTS {table} (
 ) USING DELTA
 COMMENT 'Legacy versus lakehouse totals for the backfill; a mismatch fails the run'
 """
+CREATE_CONTEXT_NODES = """
+CREATE TABLE IF NOT EXISTS {table} (
+    id STRING COMMENT 'Node id: kind and name, for example job:m5 or table:silver.items',
+    kind STRING COMMENT 'job, step, table, volume or rule',
+    name STRING COMMENT 'Job, task or rule name, or schema.table',
+    attrs MAP<STRING, STRING> COMMENT 'Facts about the node: owner, columns as JSON, description'
+) USING DELTA
+COMMENT 'The job graph built from the job folders by the context_graph task; rewritten each run'
+"""
+CREATE_CONTEXT_EDGES = """
+CREATE TABLE IF NOT EXISTS {table} (
+    src STRING COMMENT 'Id of the node the edge starts at',
+    dst STRING COMMENT 'Id of the node the edge ends at',
+    kind STRING COMMENT 'OWNS, RUNS_AFTER, HAS_STEP, READS, WRITES or APPLIES_TO'
+) USING DELTA
+COMMENT 'How the nodes of ops.context_nodes connect; rewritten each run'
+"""
+CREATE_CONTEXT_RULES = """
+CREATE TABLE IF NOT EXISTS {table} (
+    id STRING COMMENT 'Rule id from the validator, for example notebook.linear, or min_version',
+    topic STRING COMMENT 'Rule topic, or platform for the min_version row',
+    text STRING COMMENT 'What the rule says; for min_version, the oldest platform version to use',
+    fix STRING COMMENT 'How to fix a violation of the rule'
+) USING DELTA
+COMMENT 'The job rules and the minimum platform version; rewritten each run'
+"""
 DQ_COLUMNS = (
     "run_id STRING, table_name STRING, rule_name STRING, rows_checked BIGINT, "
     "rows_failed BIGINT, passed BOOLEAN"
@@ -52,17 +78,20 @@ OPS_TABLES = (
     ("quarantine", CREATE_QUARANTINE),
     ("dq_results", CREATE_DQ_RESULTS),
     ("reconciliation", CREATE_RECONCILIATION),
+    ("context_nodes", CREATE_CONTEXT_NODES),
+    ("context_edges", CREATE_CONTEXT_EDGES),
+    ("context_rules", CREATE_CONTEXT_RULES),
 )
 
 
 def ensure_ops_tables(spark: SparkSession, names: Names) -> None:
-    """Create the quarantine, dq_results and reconciliation tables when missing."""
+    """Create the ops tables of the quality module and the context graph when missing."""
     for table, ddl in OPS_TABLES:
         spark.sql(ddl.format(table=names.table("ops", table)))
 
 
 def ops_declared() -> Declared:
-    """The columns of the three tables `ensure_ops_tables` creates, keyed `ops.<table>`."""
+    """The columns of the tables `ensure_ops_tables` creates, keyed `ops.<table>`."""
     declared: Declared = {}
     for table, ddl in OPS_TABLES:
         declared.update(parse_create_tables(ddl.format(table=f"ops.{table}")))
