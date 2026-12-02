@@ -1,5 +1,4 @@
 import json
-from pathlib import Path
 
 import pytest
 import yaml
@@ -7,7 +6,6 @@ import yaml
 from lakehouse.generate import main, write_all
 
 SETTINGS = "description: A test job\n"
-REPO = Path(__file__).resolve().parents[3]
 
 
 def make_job(root, name, settings=SETTINGS, steps=("01_load.ipynb",), table=None):
@@ -227,20 +225,6 @@ def test_the_command_writes_under_the_jobs_root_and_reports_a_violation(tmp_path
     make_job(tmp_path, "y", steps=["ingest.ipynb"])
     assert main(["--jobs-root", str(tmp_path)]) == 1
     assert "ingest.ipynb" in capsys.readouterr().err
-
-
-def test_committed_resources_are_up_to_date(tmp_path):
-    """`make jobs` (or Run all in `jobs/_generate`) was run after the last change to `jobs/`."""
-    fresh = {path.relative_to(tmp_path): path.read_text() for path in write_all(REPO, tmp_path)}
-    for relative, expected in fresh.items():
-        path = REPO / relative
-        committed = path.read_text() if path.is_file() else None
-        assert committed == expected, (
-            f"{relative} is stale or missing. Run `make jobs`, or Run all in jobs/_generate. "
-            f"Expected content:\n\n{expected}"
-        )
-    on_disk = {p.relative_to(REPO) for p in (REPO / "resources" / "jobs").glob("*.job.yml")}
-    assert on_disk == {r for r in fresh if r.parent.name == "jobs"}
 
 
 def test_the_orchestrator_runs_the_jobs_as_one_chain_and_dq_checks_last(tmp_path):

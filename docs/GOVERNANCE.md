@@ -8,14 +8,14 @@ Who can change what in each environment, what enforces it, and how to check it y
 flowchart LR
   eng["Engineers<br/>supply_chain_engineers"]
   subgraph gh["GitHub"]
-    pr["Pull request<br/>5 CI checks"] -->|if green| main["Merge to main"] -->|"staging passed, you tag it"| disp["Tag v*<br/>prod environment"]
+    pr["Jobs repo pull request<br/>CI checks"] -->|if green| main["Merge to main"] -->|"staging passed, you tag it"| disp["Tag v*<br/>prod environment"]
   end
   subgraph ws["Databricks workspace"]
     dev[("dev_supply_chain<br/>sandbox")]
     stg[("staging_supply_chain<br/>prod-like gate")]
     prd[("prod_supply_chain<br/>locked")]
   end
-  eng -->|own bundle copy, edits in the UI| dev
+  eng -->|own bundle copy of the jobs repo, edits in the UI| dev
   eng -->|open PR| pr
   main -->|"CI as sp_stockout_radar_staging: deploy + full run"| stg
   disp -->|"CI as sp_stockout_radar_prod: deploy"| prd
@@ -65,7 +65,7 @@ Terraform creates the scopes and who may use them, never a value, so no key reac
 
 ## Jobs and the code they run
 
-Defined in [databricks.yml](../databricks.yml), [resources/stockout_radar_pipeline.job.yml](../resources/stockout_radar_pipeline.job.yml) and the `jobs/<name>/` folders (their job files are generated into `resources/jobs/`).
+Defined in the [jobs repo](https://github.com/VitorHaubold/databricks-lakehouse-demo-jobs): its `databricks.yml`, `resources/stockout_radar_pipeline.job.yml` and the `jobs/<name>/` folders (their job files are generated into `resources/jobs/`). This repo holds the platform they run on: the wheel and the reusable workflows.
 
 There are five jobs: `m5`, `open_meteo`, `conformed_dimensions`, `stockout_risk` and the orchestrator `stockout_radar_pipeline`, which runs the other four in order and then `dq_checks`. Every job of an environment runs as that environment's identity, so a child job has the same rights as the orchestrator that starts it. The app may run the orchestrator only: it has `CAN_MANAGE_RUN` on `stockout_radar_pipeline`.
 
@@ -77,31 +77,33 @@ There are five jobs: `m5`, `open_meteo`, `conformed_dimensions`, `stockout_risk`
 | Engineers on the job | `CAN_MANAGE` | `CAN_VIEW` | `CAN_VIEW` |
 | Others | none | none | app: `CAN_MANAGE_RUN` on the orchestrator |
 
-The jobs read their SQL files and notebooks from the deployment folder at run time, and install the wheel from there. So whoever can write that folder controls what the jobs run, with their identity. That is why staging and prod deploy into each service principal's own folder, which only that principal and workspace admins can open. The bundle uploads only the `.sql` files and notebooks under `jobs/`; the Python goes in the wheel.
+The jobs read their SQL files and notebooks from the deployment folder at run time, and install the wheel from there. So whoever can write that folder controls what the jobs run, with their identity. That is why staging and prod deploy into each service principal's own folder, which only that principal and workspace admins can open. The bundle uploads only the `.sql` files and notebooks under `jobs/` of the jobs repo; the Python goes in the wheel.
 
 ## What `dq_checks` enforces
 
 The last task of every run fails the run, with one error that lists every problem, when:
 - a quality rule of the run failed (stale gold or a wrong risk row count fails the mart job's own `gold_checks` step);
 - a table differs from the schema the code declares (the `CREATE` statements, silver and ops specs and bronze schemas): a missing table, a missing or unexpected column, or a different type, as `schema drift <schema>.<table>: ...`. Tables the code does not declare are ignored; views are checked only through the contract;
-- a table or view the app reads lacks a column or type listed in `jobs/stockout_risk/contract.json`, as `contract <schema>.<table>: ...`.
+- a table or view the app reads lacks a column or type listed in the jobs repo's `jobs/stockout_risk/contract.json`, as `contract <schema>.<table>: ...`.
 
 It runs in every environment, so a hand-made change to a table in staging or prod fails the next run. See [RUNBOOK.md](RUNBOOK.md), "Change a table's columns".
 
 ## Promotion
 
-1. **Staging, automatic.** A merge to `main` runs [deploy.yml](../.github/workflows/deploy.yml). It plans the staging project stack (`infra/databricks/project`: schemas, volumes, grants), runs `scripts/plan_guard.py` on the plan, applies exactly that plan, validates the bundle, deploys it and runs the whole job. A plan the guard refuses stops the run before anything changes. It passes only when the run ends `SUCCESS`; `bundle run` alone also accepts `SUCCESS_WITH_FAILURES`, where a task failed but the last checks passed. Nothing reaches prod.
-2. **Prod, by decision.** Pushing a `v*` tag runs [release.yml](../.github/workflows/release.yml). It deploys the tagged commit only if that commit is on `main` and has a successful `deploy.yml` run, so prod gets exactly the code staging validated, without running staging again. In the `prod` environment job it then does the same infrastructure steps as staging (plan, plan guard, apply of the prod project stack, bundle validate) before the deploy. The job goes through the `prod` GitHub environment: its secrets, and once the repository is public a required reviewer.
-3. **Rollback** is a manual run of `release.yml` with an older tag.
+The promotion runs in the jobs repo: its `deploy.yml` and `release.yml` call this repo's reusable [jobs-deploy.yml](../.github/workflows/jobs-deploy.yml) and [jobs-release.yml](../.github/workflows/jobs-release.yml) at a pinned `platform-v*` release, and the `staging` and `prod` environments, their secrets and the prod reviewer belong to the jobs repo.
+
+1. **Staging, automatic.** A merge to the jobs repo's `main` runs its `deploy.yml`. It plans the staging project stack (`infra/databricks/project`: schemas, volumes, grants), runs `scripts/plan_guard.py` on the plan, applies exactly that plan, validates the bundle, deploys it and runs the whole job. A plan the guard refuses stops the run before anything changes. It passes only when the run ends `SUCCESS`; `bundle run` alone also accepts `SUCCESS_WITH_FAILURES`, where a task failed but the last checks passed. Nothing reaches prod.
+2. **Prod, by decision.** Pushing a `v*` tag in the jobs repo runs its `release.yml`. It deploys the tagged commit only if that commit is on `main` and has a successful `deploy.yml` run, so prod gets exactly the code staging validated, without running staging again. In the `prod` environment job it then does the same infrastructure steps as staging (plan, plan guard, apply of the prod project stack, bundle validate) before the deploy. The job goes through the `prod` GitHub environment: its secrets, and once the repository is public a required reviewer.
+3. **Rollback** is a manual run of the jobs repo's `release.yml` with an older tag.
 4. CI reaches AWS through GitHub OIDC (no stored keys) and Databricks with each environment's service principal, stored as that GitHub environment's secrets.
-5. **Pull requests get no environment and no secrets.** `ci.yml` runs only checks that need none (lint, tests, `terraform validate`, gitleaks, the frontend). The AWS role trusts only jobs in the `staging` and `prod` environments, never `pull_request`, and each environment accepts only its branch (`main`) or tags (`v*`), so a pull request can't read state or change infrastructure.
+5. **Pull requests get no environment and no secrets.** `ci.yml` (here) and the jobs repo's `ci` run only checks that need none (lint, tests, `terraform validate`, gitleaks, the frontend). The AWS role trusts only jobs in the `staging` and `prod` environments, never `pull_request`, and each environment accepts only its branch (`main`) or tags (`v*`), so a pull request can't read state or change infrastructure.
 6. **What CI applies and what it doesn't.** CI applies only `infra/databricks/project`, as the environment's service principal, which holds `CREATE_SCHEMA` and `MANAGE` on its own catalog only ([catalogs.tf](../infra/databricks/platform/catalogs.tf)) and write access to its own state file. The `aws/*`, `platform` and `account` stacks and the dev project stack stay with Vitor ([RUNBOOK.md](RUNBOOK.md), "Infrastructure changes are applied by CI").
 
 Who may push `v*` tags is the real release permission, so a tag ruleset limits it to repository admins ([Going public](#going-public-done-2026-11-30)).
 
 ### The platform release and the reusable workflows
 
-The platform's own release is separate from the jobs' releases. Pushing a `platform-v*` tag runs [platform-release.yml](../.github/workflows/platform-release.yml): it fails unless the tag is `platform-v` plus the `pyproject.toml` version, runs `make check`, builds the wheel and publishes it as a GitHub release asset with `GITHUB_TOKEN` (no new secret). The wheel holds `lakehouse` only. A jobs repo pins one such version and calls the reusable workflows [jobs-ci.yml](../.github/workflows/jobs-ci.yml), [jobs-deploy.yml](../.github/workflows/jobs-deploy.yml) and [jobs-release.yml](../.github/workflows/jobs-release.yml) at that tag with `secrets: inherit`. They hold the same steps as `ci.yml`, `deploy.yml` and `release.yml` (validate, generate, tests; plan guard, apply of the project stack, bundle deploy and run), run from the jobs repo's checkout. The environments, their secrets and the prod reviewer stay in the jobs repo, so the gates above apply unchanged; the AWS role trusts that repo's `staging` and `prod` environments through `github_extra_oidc_subject_prefixes`, which only Vitor applies.
+This repo no longer deploys the jobs (DECISIONS #89). The platform's own release is separate from the jobs' releases. Pushing a `platform-v*` tag runs [platform-release.yml](../.github/workflows/platform-release.yml): it fails unless the tag is `platform-v` plus the `pyproject.toml` version, runs `make check`, builds the wheel and publishes it as a GitHub release asset with `GITHUB_TOKEN` (no new secret). The wheel holds `lakehouse` only. A jobs repo pins one such version and calls the reusable workflows [jobs-ci.yml](../.github/workflows/jobs-ci.yml), [jobs-deploy.yml](../.github/workflows/jobs-deploy.yml) and [jobs-release.yml](../.github/workflows/jobs-release.yml) at that tag with `secrets: inherit`. They hold the steps that this repo's own `deploy.yml` and `release.yml` held before the jobs moved out (validate, generate, tests; plan guard, apply of the project stack, bundle deploy and run), run from the jobs repo's checkout. The environments, their secrets and the prod reviewer stay in the jobs repo, so the gates above apply unchanged; the AWS role trusts that repo's `staging` and `prod` environments through `github_extra_oidc_subject_prefixes`, which only Vitor applies.
 
 ## Review
 
@@ -109,21 +111,20 @@ The platform's own release is separate from the jobs' releases. Pushing a `platf
 
 | Area | Paths | Team in a company |
 |---|---|---|
-| Platform (also the default) | `infra/`, `.github/`, `databricks.yml`, `resources/`, `lakehouse/`, `scripts/`, `pyproject.toml`, `uv.lock`, `Makefile` | Platform |
-| Each job (including each source system) | `jobs/<name>/` (one line for all of `jobs/`) | The engineers who own that integration |
-| Conformed dimensions | `jobs/conformed_dimensions/` (under the `jobs/` line) | Data modeling, with every mart's agreement |
+| Platform (also the default) | `infra/`, `.github/`, `lakehouse/`, `scripts/`, `pyproject.toml`, `uv.lock`, `Makefile` | Platform |
+| Each job (including each source system), and the conformed dimensions | In the [jobs repo](https://github.com/VitorHaubold/databricks-lakehouse-demo-jobs), whose CODEOWNERS has one line for all of `jobs/`; `jobs/conformed_dimensions/` needs every mart's agreement | The engineers who own that integration; data modeling for the dimensions |
 | The app | `frontend/` | The app's developers |
 
 A pull request requests a review from the owners of every file it touches, never from its author. Today every line names Vitor, the only person on the project, and GitHub doesn't let authors approve their own pull requests, so a review is **not required** ([DECISIONS #63](DECISIONS.md)). With a team, the owners become GitHub teams and the `main` ruleset requires a code owner's approval ([Going public](#going-public-done-2026-11-30)).
 
-`tests/test_codeowners.py` fails when `jobs/` or a platform path loses its line, so a new job can't land without an owner.
+`tests/test_codeowners.py` fails when a platform path loses its line or a line names `jobs/`, `databricks.yml` or `resources/` again; in the jobs repo, the `jobs/` line means a new job can't land without an owner.
 
 ## Check it yourself
 
 | Question | Command |
 |---|---|
 | Who has what on a catalog or schema? | `SHOW GRANTS ON CATALOG prod_supply_chain;` and `SHOW GRANTS ON SCHEMA prod_supply_chain.stockout_risk;` in the SQL editor |
-| Has anyone changed grants by hand? | `make tf-plan-project ENV=prod` (should say No changes); the last `deploy.yml` and `release.yml` run summaries show the plan too |
+| Has anyone changed grants by hand? | `make tf-plan-project ENV=prod` (should say No changes); the last `deploy` and `release` run summaries of the jobs repo show the plan too |
 | Who can act as a service principal? | The rule set call under Known limits (read-only) |
 | Who can change what the prod job runs? | `databricks jobs get <job id>` shows each task's file path (run it for each of the five jobs); `databricks permissions get directories <object id of that folder>` lists who can write it |
 | Who can edit or run the prod job? | `databricks permissions get jobs <job id of stockout_radar_pipeline>` |

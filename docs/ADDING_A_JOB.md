@@ -2,6 +2,8 @@
 
 This guide is for a data engineer who writes PySpark and SQL in the Databricks workspace. You need no laptop and no knowledge of this repo. You write notebooks and SQL files, plus one small settings file. Everything else is generated.
 
+Jobs live in their own repository, [`databricks-lakehouse-demo-jobs`](https://github.com/VitorHaubold/databricks-lakehouse-demo-jobs) (the jobs repo), not in the platform repo that holds this guide. Everywhere below, "the repository", the Git folder, `jobs/`, `resources/` and `databricks.yml` are the jobs repo's; promotion (pull request, staging, prod) happens there too.
+
 Read [GOVERNANCE.md](GOVERNANCE.md) if you want to know who can change what.
 
 ## 1. What a job is
@@ -72,7 +74,7 @@ A notebook is a script that reads top to bottom, like the worked example in sect
 - No `class`, no decorator and no helper function. If two cells need the same code, write it twice. The only functions allowed are the two that Spark calls for you: `merge_batch(batch, batch_id)` for `foreachBatch` and `simulate_series(pdf)` for `applyInPandas`. Define one in the cell that uses it.
 - Use a loop when the same step runs for a list (`for location in LOCATIONS:`, `for attempt in range(3):`) and keep the body inline.
 - Raise `RuntimeError(f"...")` with a message that says what to check. Never put a secret in it.
-- CI fails a notebook that breaks these rules (rule `notebook.linear`, checked by `lakehouse.validate`; run `uv run stockout-validate jobs` on a laptop). `jobs/_generate.ipynb` is platform code and is excluded.
+- CI fails a notebook that breaks these rules (rule `notebook.linear`, checked by `lakehouse.validate`; run `uvx --from "stockout-radar @ <wheel URL in the jobs repo's pyproject.toml>" stockout-validate jobs` in the jobs repo on a laptop). `jobs/_generate.ipynb` is platform code and is excluded.
 
 ### Notebooks
 
@@ -181,7 +183,7 @@ Never commit notebook output. The Git folder's default is to not commit it.
 
 Dev is free. In `dev_supply_chain` you can create, change and drop what you like, by hand or in code. Staging and prod get only what your committed code creates.
 
-1. In the workspace, create a Git folder from the repository and a branch from `main` (**Git** next to the folder name, **Create Branch**).
+1. In the workspace, create a Git folder from the jobs repo and a branch from `main` (**Git** next to the folder name, **Create Branch**).
 2. Write your steps and `settings.yml` in `jobs/<name>/`.
 3. If your job has `landing_volume: true`, the dev volume does not exist yet. Create it once in a scratch cell: `CREATE VOLUME IF NOT EXISTS dev_supply_chain.landing.<name>`. Never put this in a step. In staging and prod CI creates the volume.
 4. Run your notebooks and SQL one at a time, as you would anywhere.
@@ -199,7 +201,7 @@ You are done in dev when the job run ends `SUCCESS` and a second run changes not
 
 ## 7. Promotion
 
-1. **Pull request.** Open it on GitHub. CI runs the checks. A stale generated file fails and prints the content to paste. A code owner reviews it ([CODEOWNERS](../.github/CODEOWNERS)); it is never the author.
+1. **Pull request.** Open it on GitHub, in the jobs repo. Its CI runs the checks (the platform's reusable `jobs-ci`). A stale generated file fails and prints the content to paste. A code owner reviews it (the jobs repo's CODEOWNERS); it is never the author.
 2. **Merge.** CI deploys staging. It creates the storage your job needs (for example the landing volume), then runs the pipeline once, including your job. The run must end `SUCCESS`. If it fails, fix it with a new pull request. Staging is never edited by hand.
 3. **Release tag.** When staging is green, a tag `v*` goes on that commit. Vitor approves the prod deploy.
 4. **Prod.** CI deploys the same commit. Your schedule or trigger now runs.
@@ -407,10 +409,10 @@ WHEN NOT MATCHED THEN INSERT *;
 1. **Build it.** In your Git folder, on a new branch, create `jobs/fuel_prices/` with the five files above.
 2. **Dev volume.** Run `CREATE VOLUME IF NOT EXISTS dev_supply_chain.landing.fuel_prices` once in a scratch cell.
 3. **Run it in dev.** Run the four steps one at a time and check each table. Then open `jobs/_generate` and click **Run all**.
-4. **Commit & Push.** Use the Git dialog. The commit holds your five files and the generated files under `resources/jobs/`.
+4. **Commit & Push.** Use the Git dialog, in the Git folder of the jobs repo. The commit holds your five files and the generated files under `resources/jobs/`.
 5. **Deploy and run in dev.** **Deployments**, target **dev**, **Deploy**. Run `[dev <your user>] fuel_prices` from **Jobs**. It must end `SUCCESS`.
-6. **Pull request.** Open it on GitHub. Wait for CI and the review.
-7. **Merge.** CI creates the volume `landing.fuel_prices` in staging, deploys, and runs the pipeline including `fuel_prices`. It must end `SUCCESS`.
+6. **Pull request.** Open it on GitHub, in the jobs repo. Wait for its CI and the review.
+7. **Merge.** The jobs repo's deploy creates the volume `landing.fuel_prices` in staging, deploys, and runs the pipeline including `fuel_prices`. It must end `SUCCESS`.
 8. **Tag and approve.** The release tag goes on the commit, and Vitor approves the prod deploy. From then on the job runs every Monday at 06:00 UTC in prod, and `gold.fuel_prices_monthly` fills.
 
 ## 9. Existing jobs

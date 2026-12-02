@@ -1,4 +1,0 @@
-description: "Open-Meteo API responses as landed JSON"
-run_after:
-  - silver.sales_daily
-landing_volume: true

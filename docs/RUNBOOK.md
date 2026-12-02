@@ -2,42 +2,51 @@
 
 How to run, inspect and fix the pipeline. Load `.env` into the shell first (`set -a; source .env; set +a`). Table names below use `dev`; swap in `staging` or `prod` for `<env>_supply_chain`. SQL runs in the workspace SQL editor.
 
+The jobs, the bundle and the staging and prod deploys live in the jobs repo (`databricks-lakehouse-demo-jobs`, cloned next to this repo). Every `databricks bundle` command below runs from it, with these variables set once per shell (`$BUNDLE_VARS` expands to the `--var` options; the platform version is the pin in `platform.yml`):
+
+```bash
+cd ../databricks-lakehouse-demo-jobs
+BUNDLE_VARS="--var notification_email=$TF_VAR_alert_email --var platform_version=$(sed -n 's/^version: //p' platform.yml)"
+```
+
+`make` targets (`replay`, `tf-*`, `teardown`) run from this repo.
+
 ## Run
 
 | Where | How |
 |---|---|
-| Dev | `make run ENV=dev` (deploy first with `make deploy ENV=dev` after a code change) |
-| Staging | CI: a push to `main` runs `deploy.yml`, which deploys staging and runs the job. Manual: `gh workflow run deploy.yml` |
-| Prod | Release by tag (below): `release.yml` deploys the bundle to prod without running the job. Start the job with the app (below) or from the Jobs page |
+| Dev | From the jobs repo: `databricks bundle run -t dev $BUNDLE_VARS stockout_radar_pipeline` (deploy first with `databricks bundle deploy -t dev $BUNDLE_VARS` after a code change) |
+| Staging | CI: a push to the jobs repo's `main` runs its `deploy.yml`, which deploys staging and runs the job. Manual: `gh workflow run deploy.yml -R <owner>/databricks-lakehouse-demo-jobs` |
+| Prod | Release by tag in the jobs repo (below): its `release.yml` deploys the bundle to prod without running the job. Start the job with the app (below) or from the Jobs page |
 | The app | **Run pipeline** on the status page starts the prod job as `sp_stockout_radar_app` |
 
-`make deploy` and `make run` work for `ENV=dev` only. `make run` starts the orchestrator `stockout_radar_pipeline`, which runs `m5`, `open_meteo`, `conformed_dimensions` and `stockout_risk` in that order, then `dq_checks`. A green run means every job passed, including the mart's `gold_checks` step (fresh gold, gold row counts), and `dq_checks` passed (quality rules, drift, contract).
+The bundle deploys to `dev` from a laptop only. `bundle run` of the pipeline starts the orchestrator `stockout_radar_pipeline`, which runs `m5`, `open_meteo`, `conformed_dimensions` and `stockout_risk` in that order, then `dq_checks`. A green run means every job passed, including the mart's `gold_checks` step (fresh gold, gold row counts), and `dq_checks` passed (quality rules, drift, contract).
 
 ## Release to prod and roll back
 
-1. Merge the pull request. `deploy.yml` deploys staging and runs the job; it is green only when the run ended `SUCCESS`.
+1. Merge the pull request in the jobs repo. Its `deploy.yml` deploys staging and runs the job; it is green only when the run ended `SUCCESS`.
 2. Check staging if the change needs a look (the staging job's run, the quality tables in `staging_supply_chain`).
 3. Tag the commit that staging validated and push the tag:
    ```bash
-   git fetch origin && git tag v0.3.0 origin/main && git push origin v0.3.0
+   git fetch origin && git tag v0.3.0 origin/main && git push origin v0.3.0   # in the jobs repo
    ```
    `release.yml` refuses a tag whose commit is not on `main` or has no successful `deploy.yml` run, then deploys exactly that commit to prod. Once the repository is public, the `prod` environment's required reviewer approves it in the Actions run first.
 4. Start the prod job (the app's **Run pipeline**, or the Jobs page).
 
-To roll back, deploy an older tag: `gh workflow run release.yml -f tag=v0.2.0`, then run the job. Data written by the newer version stays; re-run the affected tasks after the rollback if it changed table contents.
+To roll back, deploy an older tag: `gh workflow run release.yml -R <owner>/databricks-lakehouse-demo-jobs -f tag=v0.2.0`, then run the job. Data written by the newer version stays; re-run the affected tasks after the rollback if it changed table contents.
 
 ## Infrastructure changes are applied by CI
 
-The project stack (`infra/databricks/project`: schemas, landing volumes, schema grants) is applied by CI. `deploy.yml` (merge to `main`) applies it to staging and `release.yml` (`v*` tag, after the `prod` approval) to prod, each as that environment's service principal. The steps are plan, `scripts/plan_guard.py`, apply of that exact plan, then the bundle. A refused plan (a delete, a replace, an unknown name) fails the run before anything changes: fix the code, or have Vitor apply it by hand.
+The project stack (`infra/databricks/project`: schemas, landing volumes, schema grants) is applied by CI. The jobs repo's `deploy.yml` (merge to `main`) applies it to staging and its `release.yml` (`v*` tag, after the `prod` approval) to prod, through this repo's reusable `jobs-deploy.yml` and `jobs-release.yml`, each as that environment's service principal. The steps are plan, `scripts/plan_guard.py`, apply of that exact plan, then the bundle. A refused plan (a delete, a replace, an unknown name) fails the run before anything changes: fix the code, or have Vitor apply it by hand.
 
 Still Vitor's, run from his laptop: the `aws/bootstrap`, `aws/main`, `platform` and `account` stacks, the dev project stack (`make tf-project ENV=dev`), and anything the guard refuses.
 
-**First rollout, in this order, before merging the pull request that adds this:**
+**First rollout (done before the jobs moved to their own repo; the same steps apply to the jobs repo's environments), in this order, before merging the pull request that adds this:**
 1. `make tf-aws`: the GitHub role loses the `pull_request` trust and gains write access to the project state.
 2. `make tf-platform`: the staging and prod service principals gain `CREATE_SCHEMA` and `MANAGE` on their own catalogs. If this fails on `MANAGE`, stop and report the error text.
 3. Set the GitHub environments' deployment rules (staging: branch `main`; prod: tag `v*` and branch `main`) and make `AWS_ROLE_ARN`, `AWS_REGION` and `TF_STATE_BUCKET` available to both the `staging` and `prod` environments.
 4. Remove the `tf-plan` and `bundle` checks from the `main` ruleset's required status checks (the workflow no longer has them, so the pull request would wait forever).
-5. Merge. The first `deploy.yml` run shows the plan and its guard result in the log and summary.
+5. Merge. The first `deploy` run shows the plan and its guard result in the log and summary.
 
 ## Replay a week
 
@@ -45,10 +54,11 @@ The pipeline replays history. Release the next weekly sales file, then run again
 
 ```bash
 make replay WEEK=1 ENV=dev     # WEEK is 1 to 4
-make run ENV=dev
+# then, from the jobs repo:
+databricks bundle run -t dev $BUNDLE_VARS stockout_radar_pipeline
 ```
 
-The `ingest` step of the job `m5` (`jobs/m5/01_ingest`) stages the four weekly files in `landing/m5/_feed/week=N/`, where no stream reads them. `make replay` copies one week inside the volume into `landing/m5/sales_feed/week=N/`, so it needs an environment that has already run once.
+The `ingest` step of the job `m5` (`jobs/m5/01_ingest` in the jobs repo) stages the four weekly files in `landing/m5/_feed/week=N/`, where no stream reads them. `make replay` copies one week inside the volume into `landing/m5/sales_feed/week=N/`, so it needs an environment that has already run once.
 
 ## Re-download the M5 files
 
@@ -57,9 +67,9 @@ The `ingest` step downloads nothing when the backfill files and the four `_feed`
 ## Re-run single tasks
 
 ```bash
-databricks bundle run -t dev --var notification_email="$TF_VAR_alert_email" \
+databricks bundle run -t dev $BUNDLE_VARS \
   --only silver_sales,reconcile m5
-databricks bundle run -t dev --var notification_email="$TF_VAR_alert_email" \
+databricks bundle run -t dev $BUNDLE_VARS \
   --only fact_stockout_risk --params as_of_date=2016-04-17 stockout_risk
 ```
 
@@ -77,7 +87,7 @@ Run the job that owns the task: `m5`, `open_meteo`, `conformed_dimensions` or `s
    SELECT * FROM dev_supply_chain.ops.pipeline_runs
    WHERE run_id = '<run-id>' ORDER BY started_ts;
    ```
-3. Fix the cause, deploy (`make deploy ENV=dev`), and re-run only the failed task and what depends on it.
+3. Fix the cause, deploy (`databricks bundle deploy -t dev $BUNDLE_VARS`, from the jobs repo), and re-run only the failed task and what depends on it.
 
 `dq_checks` runs last, even after an earlier failure (`run_if: ALL_DONE`). Its error lists every problem: `rule failed`, `schema drift` or `contract`. A stale gold snapshot or a wrong risk row count fails the `gold_checks` step of the job `stockout_risk` instead (`stale gold`, `row count`).
 
@@ -125,7 +135,7 @@ TRUNCATE TABLE dev_supply_chain.silver.sim_purchase_orders;
 ```
 
 ```bash
-databricks bundle run -t dev --var notification_email="$TF_VAR_alert_email" \
+databricks bundle run -t dev $BUNDLE_VARS \
   --only simulate_inventory stockout_risk
 ```
 
@@ -157,7 +167,7 @@ DROP TABLE dev_supply_chain.<schema>.<table>;      -- <schema> is stockout_risk,
 2. Delete its checkpoint folder, `/Volumes/<catalog>/ops/checkpoints/silver_<table>_from_<bronze table>`, so the stream reads bronze from the start.
 3. Re-run the silver task (it creates the table from the new spec) and the tasks after it.
 
-A consumer contract failure (`contract stockout_risk.vw_stockout_risk_latest: column p_stockout missing`) means a view or ops table the app reads lost or retyped a column it relies on. Restore the column; if the change is wanted, update `jobs/stockout_risk/contract.json` and the app's queries in the same pull request.
+A consumer contract failure (`contract stockout_risk.vw_stockout_risk_latest: column p_stockout missing`) means a view or ops table the app reads lost or retyped a column it relies on. Restore the column; if the change is wanted, update the jobs repo's `jobs/stockout_risk/contract.json` and the app's queries (two pull requests, the jobs repo's first).
 
 ## Terraform drift demo
 
@@ -166,7 +176,7 @@ A consumer contract failure (`contract stockout_risk.vw_stockout_risk_latest: co
 3. `make tf-project ENV=prod` applies the plan and restores the grant (Vitor only).
 4. `make tf-plan-project ENV=prod` again says `No changes.`
 
-`deploy.yml` and `release.yml` plan as the environment's service principal, which sees only its own grants. Their plan can show a grant difference that your plan, as a person, does not.
+The jobs repo's `deploy` and `release` plan as the environment's service principal, which sees only its own grants. Their plan can show a grant difference that your plan, as a person, does not.
 
 ## Rotate service principal secrets
 
@@ -209,7 +219,7 @@ The M5 download reads `kaggle_api_token` (Kaggle, **Settings**, **API**, **Creat
 
 ## `bundle run` keeps waiting after the job ended
 
-`databricks bundle run` can keep waiting after the job has ended. Check the state from another shell with `databricks jobs get-run <run-id> -p "$DATABRICKS_CONFIG_PROFILE"` (the run ID is in the URL that `make run` prints), then stop the waiting command once the run shows a final state.
+`databricks bundle run` can keep waiting after the job has ended. Check the state from another shell with `databricks jobs get-run <run-id> -p "$DATABRICKS_CONFIG_PROFILE"` (the run ID is in the URL that `bundle run` prints), then stop the waiting command once the run shows a final state.
 
 ## CI fails at the AWS step with `Not authorized to perform sts:AssumeRoleWithWebIdentity`
 
@@ -229,8 +239,8 @@ The AWS role trusts the repository by name: its OIDC subject is `repo:<owner>@<o
    make tf-plan-aws && make tf-aws
    ```
 5. If `aws/main` created the GitHub OIDC provider (`create_github_oidc_provider = true`), the plan guard refuses its `Repo` tag update: the provider is create-only, because other projects may share it. Review the saved plan, check that it changes tags and the trust policy only, then apply it once without the guard: `terraform -chdir=infra/aws/main apply -input=false plan.out`. The next `make tf-plan-aws` must show `No changes` (done this way on 2026-11-30, DECISIONS #73).
-6. Merge any pull request (or run `deploy.yml` by hand): the staging deploy proves the new trust works.
+6. Merge any pull request in the jobs repo (or run its `deploy.yml` by hand): the staging deploy proves the new trust works. If the jobs repo is renamed, its `sub_claim_prefix` goes into `TF_VAR_github_extra_oidc_subject_prefixes`.
 
 ## Teardown
 
-`make teardown CONFIRM=yes` (Vitor only). It destroys the dev bundle, the project stacks of prod, staging and dev, and `infra/aws/main`, and prints the commands for the staging and prod bundles, the platform stack and the state bucket. See the README, "Cost and teardown".
+`make teardown CONFIRM=yes` (Vitor only). It destroys the project stacks of prod, staging and dev, and `infra/aws/main`, and prints the commands for the dev, staging and prod bundles (run them first, from the jobs repo), the platform stack and the state bucket. See the README, "Cost and teardown".

@@ -2,25 +2,19 @@
 # comes first and narrower paths follow. Vitor is the only person today, so every line names him; the
 # comment after each block names the team that would own it in a company. Review is not required
 # yet (DECISIONS #63): GitHub does not let authors approve their own pull requests.
-# jobs/ has one line: a new job needs none.
+# The jobs live in the jobs repo (databricks-lakehouse-demo-jobs), which has its own CODEOWNERS.
 
 # Default: the platform team.
 *                       @VitorHaubold
 
-# Platform: infrastructure, CI, the bundle and the shared engines. Team: platform.
+# Platform: infrastructure, CI, the wheel and the shared engines. Team: platform.
 /infra/                 @VitorHaubold
 /.github/               @VitorHaubold
-/databricks.yml         @VitorHaubold
-/resources/             @VitorHaubold
 /lakehouse/             @VitorHaubold
 /scripts/               @VitorHaubold
 /pyproject.toml         @VitorHaubold
 /uv.lock                @VitorHaubold
 /Makefile               @VitorHaubold
-
-# Jobs: every folder under jobs/ (the _generate notebook and each job, the stockout-risk mart
-# included). Team: the data engineers.
-/jobs/                  @VitorHaubold
 
 # The app. Team: the app's developers.
 /frontend/              @VitorHaubold

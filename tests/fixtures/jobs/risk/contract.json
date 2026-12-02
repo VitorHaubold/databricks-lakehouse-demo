@@ -1,0 +1,7 @@
+{
+  "gold.vw_items": {
+    "item_id": "string",
+    "dept_id": "string",
+    "units": "int"
+  }
+}

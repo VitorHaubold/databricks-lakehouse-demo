@@ -1,7 +1,7 @@
 # lakehouse.tasks
 
 ## Purpose
-The wheel's command line, and what ties the jobs together. It runs `dq_checks`, the last task of the orchestrator, and `context_graph` (the one task of the job `stockout_radar_context`, which writes the job graph; the body lives in `lakehouse.context`). `dq_checks`: it fails the run on a failed quality rule of this run, a table whose columns differ from what the jobs declare (schema drift) or a table or view that breaks a consumer contract. It also finds every job folder under `--jobs-dir` by itself and merges what each declares; nothing names a job. It is the only place that reads command-line arguments or environment variables. It holds no business logic: a job's own checks are a step of that job (for example `jobs/stockout_risk/09_gold_checks.ipynb`).
+The wheel's command line, and what ties the jobs together. It runs `dq_checks`, the last task of the orchestrator, and `context_graph` (the one task of the job `stockout_radar_context`, which writes the job graph; the body lives in `lakehouse.context`). `dq_checks`: it fails the run on a failed quality rule of this run, a table whose columns differ from what the jobs declare (schema drift) or a table or view that breaks a consumer contract. It also finds every job folder under `--jobs-dir` by itself and merges what each declares; nothing names a job. It is the only place that reads command-line arguments or environment variables. It holds no business logic: a job's own checks are a step of that job (for example the `09_gold_checks` step of a mart in the jobs repo).
 
 ## Public entry
 `__init__.py` exports:
@@ -22,6 +22,7 @@ The wheel's command line, and what ties the jobs together. It runs `dq_checks`, 
 ## Decisions
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-02 | The jobs live in the jobs repo; this module's tests and the Spark tests use the hand-made folders in `tests/fixtures/jobs/` (DECISIONS #89). | No job folder is left in this repo to discover. |
 | 2026-11-29 | `dq_checks` is bound here to the merged declarations and the contract (a `functools.partial`, now made from the package's `CHECK_TASKS`). | Only `tasks` sees every package, and no engine or source may import another, so the drift check gets its input here. |
 | 2026-11-30 | Discovery replaces registration: `lakehouse.tasks` imports every package under `sources` and `datamarts` and merges its `TASKS`, `CHECK_TASKS`, `DECLARED` and `CONTRACT`; a duplicate name fails naming both packages. A package whose `sql/` or `notebooks/` folder holds the CREATEs needs no Python for the drift check. | Adding a source or mart no longer edits a shared file (DECISIONS #71). |
 | 2026-12-01 | `context_graph` is a wheel task here, reading the job files of the installed `jobs` package; `--jobs-dir` follows when the jobs leave the wheel (DECISIONS #84). | The graph is built from what the staging deploy just shipped. |
