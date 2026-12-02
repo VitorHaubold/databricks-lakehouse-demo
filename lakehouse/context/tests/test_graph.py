@@ -100,6 +100,8 @@ def test_notebook_reads_are_parsed():
         'a = spark.table(f"{catalog}.bronze.m5_calendar")\n'
         "b = spark.read.table(silver)\n"
         'c = spark.sql(f"SELECT * FROM {catalog}.ops.dq_results r JOIN {silver} s ON 1 = 1")\n'
+        'd = spark.readStream.table(f"{catalog}.bronze.m5_sales_wide")\n'
+        'e = session.table(f"{catalog}.silver.items")\n'
     )
     graph = build_graph(job("a", **{"01_x.ipynb": notebook(code)}))
 
@@ -107,6 +109,8 @@ def test_notebook_reads_are_parsed():
         ("step:a/01_x", "table:bronze.m5_calendar"),
         ("step:a/01_x", "table:silver.sales_daily"),
         ("step:a/01_x", "table:ops.dq_results"),
+        ("step:a/01_x", "table:bronze.m5_sales_wide"),
+        ("step:a/01_x", "table:silver.items"),
     }
 
 
