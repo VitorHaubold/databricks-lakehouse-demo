@@ -42,9 +42,9 @@ test-spark: ## Local PySpark + Delta tests on synthetic data (needs Java 17)
 check: lint imports unused test ## Everything that runs in seconds; runs before every commit
 
 jobs: ## Generate resources/jobs/*.job.yml from the jobs/ folders, and the orchestrator
-	uv run python scripts/generate_jobs.py
+	uv run stockout-generate
 
-orchestrator: jobs ## Alias of jobs (the orchestrator is written by the same script)
+orchestrator: jobs ## Alias of jobs (the orchestrator is written by the same command)
 
 TF_STACKS := infra/aws/bootstrap infra/aws/main infra/databricks/platform infra/databricks/project infra/databricks/account
 BOOTSTRAP := infra/aws/bootstrap

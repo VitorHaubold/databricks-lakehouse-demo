@@ -4,9 +4,17 @@ Importable in tests through `pythonpath` in pyproject.toml.
 """
 
 import shutil
+from pathlib import Path
 
 from notebooks import run_notebook
 
+from lakehouse.tasks import discover, platform_declared
+
+JOBS_DIR = Path(__file__).resolve().parents[1] / "jobs"
+FOUND = discover(JOBS_DIR, base=platform_declared())
+# The columns of every table the pipeline creates, keyed `schema.table`, and who owns it.
+DECLARED = FOUND.declared
+DECLARED_BY = FOUND.declared_by
 M5_BRONZE = ("m5_sales_wide", "m5_sales_feed", "m5_calendar", "m5_sell_prices")
 
 

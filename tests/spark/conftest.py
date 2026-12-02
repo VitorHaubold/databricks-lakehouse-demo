@@ -6,10 +6,10 @@ from pathlib import Path
 import pytest
 from delta import configure_spark_with_delta_pip
 from m5_mini import m5_mini  # noqa: F401  (registers the fixture)
+from pipeline_parts import DECLARED
 from pyspark.sql import SparkSession
 
 from lakehouse.config import BASE_SCHEMAS, Names
-from lakehouse.tasks import DECLARED
 
 REPO = Path(__file__).resolve().parents[2]
 # Every folder whose SQL the jobs run; `run_gold_sql` finds a file by its (unique) name.

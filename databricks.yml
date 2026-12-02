@@ -13,8 +13,10 @@ include:
   - resources/*.yml
   - resources/jobs/*.yml
 
-# Upload only the SQL files and notebooks the jobs read at run time; the wheel is built and uploaded
-# separately. The job folders also hold settings, docs and Python, which stay local.
+# Upload what the jobs read at run time: the SQL files and notebooks they run, and `settings.yml` and
+# `contract.json`, which the wheel tasks `dq_checks` and `context_graph` read through `--jobs-dir`.
+# The wheel is built and uploaded separately. The job folders also hold docs and Python, which stay
+# local.
 sync:
   paths:
     - jobs
@@ -22,7 +24,6 @@ sync:
     - "**/*.py"
     - "**/tests/**"
     - "**/*.md"
-    - "**/*.yml"
 
 variables:
   env:

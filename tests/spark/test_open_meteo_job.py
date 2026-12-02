@@ -9,10 +9,9 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 import requests
-from pipeline_parts import land_weather, run_weather
+from pipeline_parts import DECLARED, land_weather, run_weather
 
 from lakehouse.config import HISTORY_START
-from lakehouse.tasks import DECLARED
 
 pytestmark = pytest.mark.spark
 

@@ -1,27 +1,48 @@
 import json
+from pathlib import Path
 
-import generate_jobs
-import orchestrator
 import pytest
 import yaml
 
+from lakehouse.generate import main, write_all
+
 SETTINGS = "description: A test job\n"
+REPO = Path(__file__).resolve().parents[3]
 
 
-def make_job(root, name, settings=SETTINGS, steps=("01_load.ipynb",)):
-    """A job folder in a temporary repo; step files are minimal."""
+def make_job(root, name, settings=SETTINGS, steps=("01_load.ipynb",), table=None):
+    """A job folder in a temporary repo; step files are minimal. `table` (`silver.a`) adds a SQL
+    step that creates it."""
     folder = root / "jobs" / name
     folder.mkdir(parents=True)
     (folder / "settings.yml").write_text(settings)
     for step in steps:
         body = json.dumps({"cells": []}) if step.endswith(".ipynb") else "SELECT 1"
         (folder / step).write_text(body)
+    if table:
+        schema, _, bare = table.partition(".")
+        (folder / "09_create.sql").write_text(
+            f"USE IDENTIFIER(:catalog || '.{schema}');\n"
+            f"CREATE TABLE IF NOT EXISTS {bare} (id INT) USING DELTA;\n"
+        )
     return folder
 
 
+def generate(root):
+    return write_all(root, root)
+
+
 def render(root, name):
-    job = next(job for job in generate_jobs.load(root) if job.name == name)
-    return yaml.safe_load(generate_jobs.render_job(job))["resources"]["jobs"][name]
+    generate(root)
+    text = (root / "resources" / "jobs" / f"{name}.job.yml").read_text()
+    return yaml.safe_load(text)["resources"]["jobs"][name]
+
+
+def pipeline_order(root):
+    generate(root)
+    text = (root / "resources" / "stockout_radar_pipeline.job.yml").read_text()
+    tasks = yaml.safe_load(text)["resources"]["jobs"]["stockout_radar_pipeline"]["tasks"]
+    return [task["task_key"] for task in tasks]
 
 
 def test_a_job_folder_becomes_one_task_per_step_in_order(tmp_path):
@@ -44,7 +65,7 @@ def test_a_job_folder_becomes_one_task_per_step_in_order(tmp_path):
 
 
 def test_schedule_and_run_after_render(tmp_path):
-    make_job(tmp_path, "a", SETTINGS + 'schedule: "0 0 5 * * ?"\n')
+    make_job(tmp_path, "a", SETTINGS + 'schedule: "0 0 5 * * ?"\n', table="silver.a")
     make_job(tmp_path, "b", SETTINGS + "run_after: [silver.a]\n")
     make_job(tmp_path, "c")
     a, b, c = (render(tmp_path, name) for name in "abc")
@@ -73,14 +94,14 @@ def test_schedule_and_run_after_render(tmp_path):
 def test_bad_step_names_are_named_in_the_error(tmp_path, steps, needle):
     make_job(tmp_path, "x", steps=steps)
     with pytest.raises(ValueError, match=needle) as error:
-        generate_jobs.load(tmp_path)
+        generate(tmp_path)
     assert "NN_<what>" in str(error.value)
 
 
 def test_source_format_notebook_is_rejected(tmp_path):
     make_job(tmp_path, "x", steps=["01_x.py"])
     with pytest.raises(ValueError, match=r"01_x\.py.*save it as Jupyter \(\.ipynb\)"):
-        generate_jobs.load(tmp_path)
+        generate(tmp_path)
 
 
 def test_readme_dotfiles_and_subfolders_are_ignored(tmp_path):
@@ -90,7 +111,8 @@ def test_readme_dotfiles_and_subfolders_are_ignored(tmp_path):
     (folder / "scratch").mkdir()
     (folder / "scratch" / "anything.py").write_text("")
     make_job(tmp_path, "_generate_like")
-    assert [job.name for job in generate_jobs.load(tmp_path)] == ["x"]
+    generate(tmp_path)
+    assert sorted(p.name for p in (tmp_path / "resources" / "jobs").iterdir()) == ["x.job.yml"]
 
 
 @pytest.mark.parametrize(
@@ -107,74 +129,74 @@ def test_readme_dotfiles_and_subfolders_are_ignored(tmp_path):
 def test_settings_errors(tmp_path, settings):
     make_job(tmp_path, "x", settings)
     with pytest.raises(ValueError, match=r"x/settings\.yml"):
-        generate_jobs.load(tmp_path)
+        generate(tmp_path)
 
 
 def test_a_folder_without_steps_or_settings_fails(tmp_path):
     make_job(tmp_path, "x", steps=[])
     with pytest.raises(ValueError, match=r"x.*no steps"):
-        generate_jobs.load(tmp_path)
+        generate(tmp_path)
     (tmp_path / "jobs" / "x" / "01_a.sql").write_text("SELECT 1")  # an empty folder is no job
     (tmp_path / "jobs" / "x" / "settings.yml").unlink()
     with pytest.raises(ValueError, match=r"x/settings\.yml"):
-        generate_jobs.load(tmp_path)
+        generate(tmp_path)
 
 
 def test_run_after_unknown_table_fails(tmp_path):
     make_job(tmp_path, "x", SETTINGS + "run_after: [silver.nope]\n")
+    make_job(tmp_path, "y", table="silver.other")
     with pytest.raises(ValueError, match=r"silver\.nope.*\bx\b|\bx\b.*silver\.nope"):
-        generate_jobs.ordered(generate_jobs.load(tmp_path), {"silver.other": "jobs.y"})
+        generate(tmp_path)
 
 
 def test_run_after_cycle_fails(tmp_path):
-    make_job(tmp_path, "a", SETTINGS + "run_after: [silver.b]\n")
-    make_job(tmp_path, "b", SETTINGS + "run_after: [silver.a]\n")
-    declared_by = {"silver.a": "jobs.a", "silver.b": "jobs.b"}
+    make_job(tmp_path, "a", SETTINGS + "run_after: [silver.b]\n", table="silver.a")
+    make_job(tmp_path, "b", SETTINGS + "run_after: [silver.a]\n", table="silver.b")
     with pytest.raises(ValueError, match=r"cycle.*\[.a., .b.\]"):
-        generate_jobs.ordered(generate_jobs.load(tmp_path), declared_by)
+        generate(tmp_path)
 
 
-def test_ordered_follows_run_after_and_breaks_ties_by_name(tmp_path):
-    make_job(tmp_path, "a", SETTINGS + "run_after: [silver.c, silver.old]\n")
+def test_the_pipeline_follows_run_after_and_breaks_ties_by_name(tmp_path):
+    make_job(tmp_path, "a", SETTINGS + "run_after: [silver.c]\n")
     make_job(tmp_path, "b")
-    make_job(tmp_path, "c")
-    declared_by = {"silver.c": "jobs.c", "silver.old": "the platform"}
-    names = [job.name for job in generate_jobs.ordered(generate_jobs.load(tmp_path), declared_by)]
-    assert names == ["b", "c", "a"]
+    make_job(tmp_path, "c", table="silver.c")
+    assert pipeline_order(tmp_path) == ["b", "c", "a", "dq_checks"]
 
 
 def test_the_orchestrator_name_is_taken(tmp_path):
     make_job(tmp_path, "stockout_radar_pipeline")
     with pytest.raises(ValueError, match="stockout_radar_pipeline"):
-        generate_jobs.load(tmp_path)
+        generate(tmp_path)
 
 
 def test_the_context_job_name_is_taken(tmp_path):
     make_job(tmp_path, "stockout_radar_context")
     with pytest.raises(ValueError, match="stockout_radar_context"):
-        generate_jobs.load(tmp_path)
+        generate(tmp_path)
 
 
 def test_bad_folder_name_fails(tmp_path):
     make_job(tmp_path, "Bad-Name")
     with pytest.raises(ValueError, match="Bad-Name"):
-        generate_jobs.load(tmp_path)
+        generate(tmp_path)
 
 
-def test_render_is_deterministic(tmp_path):
+def test_generating_twice_gives_the_same_files_and_names_the_generator(tmp_path):
     make_job(tmp_path, "x", SETTINGS + 'schedule: "0 0 5 * * ?"\n', ["01_a.ipynb", "02_b.sql"])
-    job = generate_jobs.load(tmp_path)[0]
-    text = generate_jobs.render_job(job)
-    assert text == generate_jobs.render_job(job)
-    assert text.startswith("# Generated by scripts/generate_jobs.py from jobs/x/.")
+    first = {path: path.read_text() for path in generate(tmp_path)}
+    second = {path: path.read_text() for path in generate(tmp_path)}
+    assert first == second
+    assert first[tmp_path / "resources" / "jobs" / "x.job.yml"].startswith(
+        "# Generated by lakehouse.generate from jobs/x/."
+    )
 
 
 def test_write_all_writes_jobs_and_orchestrator_and_removes_stale_files(tmp_path):
     make_job(tmp_path, "a", SETTINGS + "run_after: [silver.b]\n")
-    make_job(tmp_path, "b")
+    make_job(tmp_path, "b", table="silver.b")
     (tmp_path / "resources" / "jobs").mkdir(parents=True)
     (tmp_path / "resources" / "jobs" / "gone.job.yml").write_text("old")
-    written = generate_jobs.write_all(tmp_path, declared_by={"silver.b": "jobs.b"})
+    written = generate(tmp_path)
     assert sorted(path.name for path in written) == [
         "a.job.yml",
         "b.job.yml",
@@ -188,26 +210,65 @@ def test_write_all_writes_jobs_and_orchestrator_and_removes_stale_files(tmp_path
     assert "- task_key: a\n          depends_on:\n            - task_key: b\n" in pipeline
 
 
-def test_committed_job_files_are_up_to_date():
-    root = generate_jobs.REPO_ROOT
-    for job in generate_jobs.load(root):
-        expected = generate_jobs.render_job(job)
-        path = root / "resources" / "jobs" / f"{job.name}.job.yml"
+def test_jobs_root_and_out_root_may_differ(tmp_path):
+    (tmp_path / "in").mkdir()
+    make_job(tmp_path / "in", "x")
+    written = write_all(tmp_path / "in", tmp_path / "out")
+    assert all(path.is_relative_to(tmp_path / "out") for path in written)
+    assert not (tmp_path / "in" / "resources").exists()
+
+
+def test_the_command_writes_under_the_jobs_root_and_reports_a_violation(tmp_path, capsys):
+    make_job(tmp_path, "x")
+    assert main(["--jobs-root", str(tmp_path)]) == 0
+    assert "wrote resources/jobs/x.job.yml" in capsys.readouterr().out
+    assert (tmp_path / "resources" / "jobs" / "x.job.yml").is_file()
+
+    make_job(tmp_path, "y", steps=["ingest.ipynb"])
+    assert main(["--jobs-root", str(tmp_path)]) == 1
+    assert "ingest.ipynb" in capsys.readouterr().err
+
+
+def test_committed_resources_are_up_to_date(tmp_path):
+    """`make jobs` (or Run all in `jobs/_generate`) was run after the last change to `jobs/`."""
+    fresh = {path.relative_to(tmp_path): path.read_text() for path in write_all(REPO, tmp_path)}
+    for relative, expected in fresh.items():
+        path = REPO / relative
         committed = path.read_text() if path.is_file() else None
         assert committed == expected, (
-            f"{path.relative_to(root)} is stale or missing. Run `make jobs`, or Run all in "
-            f"jobs/_generate. Expected content:\n\n{expected}"
+            f"{relative} is stale or missing. Run `make jobs`, or Run all in jobs/_generate. "
+            f"Expected content:\n\n{expected}"
         )
-    on_disk = {p.name for p in (root / "resources" / "jobs").glob("*.job.yml")}
-    assert on_disk == {f"{job.name}.job.yml" for job in generate_jobs.load(root)}
+    on_disk = {p.relative_to(REPO) for p in (REPO / "resources" / "jobs").glob("*.job.yml")}
+    assert on_disk == {r for r in fresh if r.parent.name == "jobs"}
 
 
-def test_the_orchestrator_runs_new_style_jobs_before_dq_checks(tmp_path):
+def test_the_orchestrator_runs_the_jobs_as_one_chain_and_dq_checks_last(tmp_path):
     make_job(tmp_path, "x")
-    text = orchestrator.render(tmp_path)
-    assert text.index("- task_key: x\n") < text.index("- task_key: dq_checks")
-    assert "job_id: ${resources.jobs.x.id}" in text
-    assert "- task_key: x\n          run_job_task" in text  # first in the chain: no depends_on
+    make_job(tmp_path, "y")
+    generate(tmp_path)
+    path = tmp_path / "resources" / "stockout_radar_pipeline.job.yml"
+    job = yaml.safe_load(path.read_text())["resources"]["jobs"]["stockout_radar_pipeline"]
+    first, second, final = job["tasks"]
+    assert first["run_job_task"]["job_id"] == "${resources.jobs.x.id}"
+    assert "depends_on" not in first
+    assert second["depends_on"] == [{"task_key": "x"}]
+    assert final["task_key"] == "dq_checks" and final["run_if"] == "ALL_DONE"
+    assert final["depends_on"] == [{"task_key": "x"}, {"task_key": "y"}]
+
+
+def test_the_wheel_tasks_read_the_synced_jobs_folder(tmp_path):
+    make_job(tmp_path, "x")
+    generate(tmp_path)
+    for name, task in (
+        ("stockout_radar_pipeline", "dq_checks"),
+        ("stockout_radar_context", "context_graph"),
+    ):
+        text = (tmp_path / "resources" / f"{name}.job.yml").read_text()
+        job = yaml.safe_load(text)["resources"]["jobs"][name]
+        [wheel] = [t for t in job["tasks"] if t["task_key"] == task]
+        parameters = wheel["python_wheel_task"]["parameters"]
+        assert parameters[parameters.index("--jobs-dir") + 1] == "${workspace.file_path}/jobs"
 
 
 def test_notebook_tasks_install_the_wheel(tmp_path):

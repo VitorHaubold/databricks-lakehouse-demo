@@ -1,6 +1,6 @@
 """The declared m5 tables still have the columns they had as `sources.m5` (no Spark needed)."""
 
-from lakehouse.tasks import DECLARED
+from pipeline_parts import DECLARED
 
 # The columns of the eight declared m5 tables when they belonged to `sources.m5`, in order.
 OLD_DECLARED = {
