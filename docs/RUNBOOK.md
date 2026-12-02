@@ -48,6 +48,20 @@ Still Vitor's, run from his laptop: the `aws/bootstrap`, `aws/main`, `platform` 
 4. Remove the `tf-plan` and `bundle` checks from the `main` ruleset's required status checks (the workflow no longer has them, so the pull request would wait forever).
 5. Merge. The first `deploy` run shows the plan and its guard result in the log and summary.
 
+## The context App
+
+Staging only. Its code is deployed by the jobs repo's `deploy.yml`; Terraform owns the App, its grants and the restart job.
+
+```bash
+databricks apps get mcp-stockout-context -o json | jq '{url, state: .app_status.state, compute: .compute_status.state}'
+# the App stopped (or the nightly restart failed): restart it with the same task, as yourself
+databricks jobs run-now "$(databricks jobs list --name stockout_radar_context_app_restart -o json | jq -r '.[0].job_id')"
+# who called what
+databricks api post /api/2.0/sql/statements --json '{"warehouse_id":"'"$DATABRICKS_WAREHOUSE_ID"'","statement":"SELECT tool, count(*) AS calls FROM staging_supply_chain.ops.context_calls GROUP BY tool"}'
+```
+
+If the job is missing, the deploy ran without `platform_version`. If the App is `CRASHED`, read its logs in the Apps page; a deploy of the jobs repo redeploys it.
+
 ## Replay a week
 
 The pipeline replays history. Release the next weekly sales file, then run again:
