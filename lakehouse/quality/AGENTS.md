@@ -4,7 +4,7 @@
 The generic rule engine: splits a DataFrame into valid and quarantined rows by declared rules, records the results in the `ops` tables, and checks table schemas against what the jobs declare. The concrete rules per table belong to the source that owns the table. It knows nothing about how silver is written or how gold is built.
 
 ## Public entry
-`__init__.py` exports:
+`__init__.py` exports the names below. The names that need `pyspark` (`Rule`, `RuleResult`, `split`, `record`, `check`, `ensure_ops_tables`, `ops_declared`, `record_reconciliation`, `check_schemas`, `schema_messages`) load on first use (a module-level `__getattr__`), so `from lakehouse.quality import X` works as always while importing the package, `Declared`, `ReconResult`, the CREATE parsing and `normalize_type` needs no Spark: `lakehouse.validate` and the context server run on a laptop without it.
 - `Rule(name, expr)`: frozen dataclass; `expr` is a Spark SQL boolean that is TRUE for a valid row (NULL counts as a failure).
 - `RuleResult(table_name, rule_name, rows_checked, rows_failed)`: frozen dataclass with property `passed`.
 - `split(df, table_name, rules, run_id) -> (valid, quarantined, results)`: valid rows keep the input columns; a bad row is quarantined once, under the first failing rule in `rules` order; per-rule counts come from one aggregation and count every rule a row fails. Raises `ValueError` when `rules` is empty.
@@ -24,6 +24,7 @@ The generic rule engine: splits a DataFrame into valid and quarantined rows by d
 `lakehouse.config`.
 
 ## Must not
+- Import a Spark-dependent submodule at the top of `__init__.py`: add it to the lazy names instead (import-linter checks that `lakehouse.validate` and `lakehouse.context` never reach `pyspark`).
 - Read environment variables or job parameters (the sources' tasks pass everything in).
 - Import any module other than `config`.
 - Know a concrete table or rule set: rules, declared schemas and contracts are passed in.
@@ -33,5 +34,6 @@ The generic rule engine: splits a DataFrame into valid and quarantined rows by d
 ## Decisions
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-01 | The Spark-dependent names of `__init__.py` load lazily (PEP 562). | The validator and the context server must import without `pyspark`; import-linter sees only static imports, so it can then forbid the path. |
 | 2026-11-29 | The declared schema is parsed from the `CREATE` statements the job already runs; there are no schema files. Types are compared in Spark's `simpleString` form; column order and comments are not checked. | One source of truth. A comparison of names and types catches the drift that breaks readers; order and comments change nothing for them. |
 | 2026-11-28 | A quarantined row carries only its first failing rule, while `rows_failed` counts every failing rule. | One row is stored once, yet the results still show each rule's full effect. |

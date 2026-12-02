@@ -1,0 +1,9 @@
+{
+  "servers": {
+    "stockout-context": {
+      "type": "stdio",
+      "command": "uv",
+      "args": ["run", "--extra", "context", "stockout-context"]
+    }
+  }
+}

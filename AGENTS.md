@@ -29,7 +29,7 @@ If unsure which bucket a change is in, treat it as Vitor's.
 
 - `README.md`: pitch and the full setup guide. It is a contract: every command in it must work.
 - `AGENTS.md`: this file. `CLAUDE.md`: imports it.
-- `.claude/settings.json`: shared Claude Code permission rules.
+- `.claude/settings.json`: shared Claude Code permission rules. `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`: start the context server (`stockout-context`) for Claude Code, Cursor and VS Code.
 - `docs/`: `DESIGN.md`, `NAMING.md`, `DECISIONS.md`, `LIMITATIONS_LOG.md`, `RUNBOOK.md`, `GOVERNANCE.md`, `ADDING_A_JOB.md` (the guide for a data engineer adding a job).
 - `lakehouse/<module>/`: the shared platform, one folder per module (see Architecture): `config`, `quality` (the `check` helper, ops tables and drift checks), `validate` (the job rules as checks), `context` (the job graph), `runtime` (`log_run` and run bookkeeping) and `tasks` (the `dq_checks` command line).
 - `jobs/<name>/`: one job per folder: numbered notebook and SQL steps plus `settings.yml`; see the simple-jobs spec (`docs/superpowers/specs/2026-11-30-simple-jobs-design.md`). `jobs/__init__.py` is the only Python file; discovery reads each folder's steps for CREATE statements.
@@ -65,7 +65,7 @@ The goal is a repo that stays small and readable as it grows. These rules apply 
 | `lakehouse.config` | Settings and names: environment → catalog, schema and table names; reads nothing itself (values are passed in) | Nothing | exists |
 | `lakehouse.quality` | Generic rule engine: `check`, quarantine split, ops tables, drift checks | `lakehouse.config` | exists |
 | `lakehouse.validate` | The rules every job folder must follow, as checks with ids and texts | `lakehouse.quality` | exists |
-| `lakehouse.context` | The job graph (jobs, steps, tables, rules and their edges) built from the job folders, and the `context_graph` task that writes it to the `ops.context_*` tables | `lakehouse.config`, `lakehouse.quality`, `lakehouse.runtime`, `lakehouse.validate` | exists |
+| `lakehouse.context` | The job graph (jobs, steps, tables, rules and their edges) built from the job folders, the `context_graph` task that writes it to the `ops.context_*` tables, and the MCP server `stockout-context` (extra `context`) that serves rules and graph to coding agents | `lakehouse.config`, `lakehouse.quality`, `lakehouse.runtime`, `lakehouse.validate` | exists |
 | `lakehouse.runtime` | `TaskContext` and run bookkeeping (`log_run`, `tracked`, `record_run`) | `lakehouse.config` | exists |
 | `lakehouse.tasks` | Command line, `dq_checks`, `context_graph` and discovery of the jobs' `DECLARED` tables and `CONTRACT` | `lakehouse.config`, `lakehouse.context`, `lakehouse.quality`, `lakehouse.runtime`, `lakehouse.validate`, the `jobs/` folders (read at run time, not named) | exists |
 

@@ -169,3 +169,16 @@ def test_merge_keeps_a_read_of_a_table_the_replaced_job_no_longer_owns():
 
     assert edges(graph, "READS") == {("step:b/01_y", "table:silver.items")}
     assert "table:silver.items" in node_ids(graph, "table")  # the edge still has its end
+
+
+def test_merge_keeps_the_facts_of_a_table_the_overlay_only_reads():
+    base = build_graph(job("a", **{"01_x.sql": SQL_TABLE.format(schema="silver", table="items")}))
+    overlay = build_graph(
+        job("b", **{"01_y.sql": SQL_TABLE.format(schema="gold", table="t") + "FROM silver.items;"})
+    )
+
+    graph = merge(base, overlay)
+
+    table = next(n for n in graph.nodes if n.id == "table:silver.items")
+    assert table.attrs["owner"] == "a"
+    assert ("step:b/01_y", "table:silver.items") in edges(graph, "READS")

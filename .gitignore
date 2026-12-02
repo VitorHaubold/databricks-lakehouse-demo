@@ -55,8 +55,9 @@ out/
 *.tsbuildinfo
 next-env.d.ts
 
-# Editors and OS
-.vscode/
+# Editors and OS (the committed MCP config is the one file kept)
+.vscode/*
+!.vscode/mcp.json
 .idea/
 .DS_Store
 

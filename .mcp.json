@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "stockout-context": {
+      "command": "uv",
+      "args": ["run", "--extra", "context", "stockout-context"]
+    }
+  }
+}

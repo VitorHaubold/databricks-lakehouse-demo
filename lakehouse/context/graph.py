@@ -217,7 +217,8 @@ def merge(base: Graph, overlay: Graph) -> Graph:
     replaced = {n.name for n in overlay.nodes if n.kind == "job"}
     gone = {n.id for n in base.nodes if any(_of_job(n, job) for job in replaced)}
     nodes = {n.id: n for n in base.nodes if n.id not in gone}
-    nodes.update({n.id: n for n in overlay.nodes})
+    # A bare node (a table the overlay only reads) must not wipe what the base knows about it.
+    nodes.update({n.id: n for n in overlay.nodes if n.attrs or n.id not in nodes})
     edges = dict.fromkeys(
         e
         for e in base.edges
