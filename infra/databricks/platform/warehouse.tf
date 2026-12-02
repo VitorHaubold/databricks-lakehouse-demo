@@ -33,9 +33,11 @@ resource "databricks_permissions" "warehouse" {
     permission_level = "CAN_MANAGE"
   }
 
+  # CAN_MANAGE, not CAN_USE: the staging service principal creates the context App in CI, and
+  # attaching the warehouse to an App needs MANAGE on it (DECISIONS #91).
   access_control {
     service_principal_name = databricks_service_principal.staging.application_id
-    permission_level       = "CAN_USE"
+    permission_level       = "CAN_MANAGE"
   }
 
   access_control {
