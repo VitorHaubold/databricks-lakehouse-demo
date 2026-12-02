@@ -146,7 +146,7 @@ M5 has no inventory data, so inventory is simulated. The pipeline replays histor
 
 | Folder | What it holds |
 |---|---|
-| `lakehouse/` | The shared platform the notebooks import: `config`, `quality` (the `check` helper and the ops tables), `runtime` (`log_run`), `tasks` (table discovery and the `dq_checks` task), and `validate` and `context` (the job rules and the graph, with the agent server `stockout-context`) |
+| `lakehouse/` | The shared platform the notebooks import: `config`, `quality` (the `check` helper and the ops tables), `runtime` (`log_run`), `tasks` (table discovery, the `dq_checks` task and the App restart task), and `validate` and `context` (the job rules and the graph, with the agent server `stockout-context`, its App mode and the `--bridge` client) |
 | `.github/workflows/` | `ci.yml`, `platform-release.yml` (publishes the wheel on a `platform-v*` tag) and the reusable `jobs-ci.yml`, `jobs-deploy.yml`, `jobs-release.yml` that the jobs repo calls |
 | `infra/`, `frontend/`, `scripts/`, `tests/`, `docs/` | Terraform, the app, laptop scripts, cross-module tests (with two tiny fixture job folders), documentation |
 
@@ -390,6 +390,15 @@ Coding agents (Claude Code, Cursor, VS Code) can ask the repo's rules and the ta
 
 The config files `.mcp.json` (Claude Code), `.cursor/mcp.json` and `.vscode/mcp.json` are in both repos. In the jobs repo, where the jobs are written, each starts the server from the pinned platform wheel; here, each starts `uv run --extra context stockout-context` from source, for work on the server itself. To connect (in the jobs repo for job work): run `databricks auth login` for your profile, set `DATABRICKS_CONFIG_PROFILE` (and `DATABRICKS_WAREHOUSE_ID` if the workspace has more than one SQL warehouse), open the repo in the agent and approve the server. The agent should call `start_here` first.
 
+**Through the App (staging).** The same server runs as the Databricks App `mcp-stockout-context`, restarted every night at 04:00 UTC (a Free Edition App stops after 24 hours), so one version serves everyone and admins can see which tools agents call. It queries staging as its own service principal, not as you, and logs each call (who, which tool, which rules failed; never the files) to `staging_supply_chain.ops.context_calls`. Connect with the bridge, which sends your Databricks CLI login to the App:
+
+```bash
+APP_URL=$(databricks apps get mcp-stockout-context -o json | jq -r .url)
+uv run --extra context stockout-context --bridge "$APP_URL" --profile "$DATABRICKS_CONFIG_PROFILE"
+```
+
+In an agent's config file that is the same command (`--bridge <the App url>`, no other options); the jobs repo's config files use the pinned wheel instead of `uv run`. The URL must be an https `*.databricksapps.com` address, because your token goes there. The App's tools do not see your working copy: `validate` takes the files you send, but `lineage` and `job_info` show `main` only. Without the App, the local server above stays the fallback.
+
 It reads `staging` as you, with your own grants (the graph comes from `staging_supply_chain.ops.context_*`, written by every staging deploy), and merges the `jobs/` folder of your working copy (the jobs repo) over it, so a job you have not merged yet shows up. Without a login it still starts: the rules, `validate`, `scaffold_job` and the working copy's graph work, and the tools that read the warehouse say to log in. It refuses to start when it is older than the minimum version staging stores.
 
 ### 8. GitHub and CI/CD
@@ -430,7 +439,7 @@ Two repositories take part. **This repo publishes `platform-v*` releases** (the 
 4. Push this repo. This starts `ci.yml`. Then publish the platform release the jobs repo pins (the version in `pyproject.toml`; `platform-release.yml` builds the wheel and attaches it to a GitHub release):
    ```bash
    git push -u origin main
-   git tag platform-v2.0.1 origin/main && git push origin platform-v2.0.1
+   git tag platform-v2.1.0 origin/main && git push origin platform-v2.1.0
    ```
 5. Push the jobs repo. This starts its `ci`, and its `deploy` applies the staging project Terraform, deploys staging and runs the job there; that first run downloads the M5 files into the staging landing volume with the token from `supply_chain_staging` (section 5, step 9). Open a pull request from a test branch to watch the checks run:
    ```bash

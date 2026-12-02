@@ -140,9 +140,11 @@ jobs:
             -backend-config=bucket="$TF_STATE_BUCKET" -backend-config=region="$AWS_REGION" \
             -backend-config=key=databricks/project/prod.tfstate
       # jobs_root points the landing volumes at this repo's jobs/ folders, not the platform's.
+      # platform_version is passed for symmetry with staging: the context App and its restart job
+      # exist in staging only, so prod's plan holds neither.
       - name: Plan
         run: |
-          terraform -chdir="$PROJECT" plan -input=false -no-color -var "jobs_root=$GITHUB_WORKSPACE" -out=plan.out | tee plan.txt
+          terraform -chdir="$PROJECT" plan -input=false -no-color -var "jobs_root=$GITHUB_WORKSPACE" -var "platform_version=${{ inputs.platform_version }}" -out=plan.out | tee plan.txt
           terraform -chdir="$PROJECT" show -json plan.out > "$PROJECT/plan.json"
       - name: Plan guard
         run: >
