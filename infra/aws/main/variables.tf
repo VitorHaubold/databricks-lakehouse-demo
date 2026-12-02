@@ -19,6 +19,17 @@ variable "github_oidc_subject_prefix" {
   }
 }
 
+variable "github_extra_oidc_subject_prefixes" {
+  type        = list(string)
+  default     = []
+  description = "OIDC sub prefixes of further repositories whose staging and prod environments the role trusts (the jobs repo). Each looks like repo:<owner>/<name>, or repo:<owner>@<owner_id>/<name>@<repo_id> for immutable subjects."
+
+  validation {
+    condition     = alltrue([for p in var.github_extra_oidc_subject_prefixes : can(regex("^repo:[^:]+$", p))])
+    error_message = "Each github_extra_oidc_subject_prefixes entry must look like repo:<owner>/<name> (no colon after repo:)."
+  }
+}
+
 variable "alert_email" {
   type        = string
   description = "Email address that receives the budget alerts."
