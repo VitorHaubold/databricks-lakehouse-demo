@@ -32,8 +32,27 @@ def test_jobs_dir_is_required():
     assert exit_info.value.code == 2
 
 
-def test_the_wheel_tasks_are_dq_checks_and_context_graph(tmp_path):
-    assert set(build_tasks(tmp_path)) == {"dq_checks", "context_graph"}
+def test_the_wheel_tasks_are_dq_checks_context_graph_and_restart_context_app(tmp_path):
+    assert set(build_tasks(tmp_path)) == {"dq_checks", "context_graph", "restart_context_app"}
+
+
+def test_only_the_tasks_that_read_the_job_folders_need_jobs_dir():
+    assert set(build_tasks(None)) == {"restart_context_app"}
+
+
+def test_a_failed_restart_is_recorded_and_needs_no_jobs_dir(monkeypatch):
+    class Apps:
+        def get(self, name):
+            raise RuntimeError(f"App {name} does not exist")
+
+    seen = []
+    monkeypatch.setattr(cli, "WorkspaceClient", lambda: SimpleNamespace(apps=Apps()))
+    monkeypatch.setattr(cli, "record_run", lambda *args: seen.append(args))
+
+    with pytest.raises(RuntimeError, match="App my-app does not exist"):
+        main(["--task", "restart_context_app", "--env", "staging", "--app-name", "my-app"])
+
+    assert [(r[1], r[4]) for r in seen] == [("restart_context_app", "failed")]
 
 
 @pytest.mark.parametrize("task", ["dq_checks", "context_graph"])
@@ -50,7 +69,9 @@ def test_a_jobs_dir_without_jobs_fails_the_task_and_records_it(monkeypatch, tmp_
 def test_catalog_defaults_from_env(monkeypatch, jobs):
     seen = []
     monkeypatch.setattr(
-        cli, "build_tasks", lambda jobs_dir: {"recording": lambda ctx: seen.append(ctx) or 0}
+        cli,
+        "build_tasks",
+        lambda jobs_dir, app_name: {"recording": lambda ctx: seen.append(ctx) or 0},
     )
 
     assert main(["--task", "recording", "--env", "staging", *jobs]) == 0
@@ -66,7 +87,7 @@ def test_task_failure_propagates(monkeypatch, jobs):
         raise RuntimeError("boom")
 
     recorded = []
-    monkeypatch.setattr(cli, "build_tasks", lambda jobs_dir: {"failing": failing})
+    monkeypatch.setattr(cli, "build_tasks", lambda jobs_dir, app_name: {"failing": failing})
     monkeypatch.setattr(cli, "record_run", lambda *args: recorded.append(args))
 
     with pytest.raises(RuntimeError, match="boom"):

@@ -10,7 +10,7 @@ from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
 
-from lakehouse.context import answers
+from lakehouse.context import answers, bridge, calls
 from lakehouse.context.graph import Graph, build_graph, merge
 from lakehouse.context.live import (
     VersionTooOld,
@@ -27,6 +27,7 @@ from lakehouse.validate import read_job_files
 log = logging.getLogger(__name__)
 
 Query = Callable[[str], list[dict]]
+ALL_INTERFACES = "0.0.0.0"  # the App's container is reached through the Databricks proxy
 
 
 def _one_line(text: str) -> str:
@@ -127,14 +128,23 @@ def _add_live_tools(server: MCPServer, query: Query | None, graph: Callable[[], 
 
 
 def build_server(
-    query: Query | None, jobs_dir: Path | None, version: str | None = None
+    query: Query | None,
+    jobs_dir: Path | None,
+    version: str | None = None,
+    record: calls.Record | None = None,
 ) -> MCPServer:
     """The context server. `query` runs SQL as the engineer, or is None when there is no login;
     `jobs_dir` is the working copy's `jobs/` folder, merged over the staging graph so a job that
-    is only on disk shows up. Raises `VersionTooOld` when staging asks for a newer platform."""
+    is only on disk shows up. `record`, when given, is called after every tool call with the
+    caller's email, the tool, the failed rule ids and whether it succeeded (the App's call log).
+    Raises `VersionTooOld` when staging asks for a newer platform."""
     if query is not None:
         check_version(query, version or _installed())
-    server = MCPServer("stockout-context", instructions="Call start_here first.")
+    server = MCPServer(
+        "stockout-context",
+        instructions="Call start_here first.",
+        middleware=[calls.middleware(record)] if record else None,
+    )
 
     def graph() -> Graph | None:
         return load_graph(query, jobs_dir)
@@ -151,29 +161,46 @@ def _installed() -> str:
         return "0"
 
 
-def main(argv: list[str] | None = None) -> int:
-    """`stockout-context`: serve the tools over stdio (default) or HTTP. It reads the Databricks
-    profile and warehouse from the options or `DATABRICKS_CONFIG_PROFILE` and
-    `DATABRICKS_WAREHOUSE_ID`; without a login it still starts, with the offline tools."""
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stockout-context", description="Context for agents.")
     parser.add_argument("--transport", choices=("stdio", "http"), default="stdio")
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--host", default=ALL_INTERFACES)
+    parser.add_argument(
+        "--port", type=int, default=int(os.environ.get("DATABRICKS_APP_PORT", "8000"))
+    )
     parser.add_argument("--profile", default=os.environ.get("DATABRICKS_CONFIG_PROFILE"))
     parser.add_argument("--warehouse-id", default=os.environ.get("DATABRICKS_WAREHOUSE_ID"))
-    args = parser.parse_args(argv)
+    parser.add_argument("--bridge", metavar="URL", help="Forward to the context App at URL")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """`stockout-context`: serve the tools over stdio (default) or HTTP, or with `--bridge URL`
+    forward them to the context App. It reads the Databricks profile and warehouse from the
+    options or `DATABRICKS_CONFIG_PROFILE` and `DATABRICKS_WAREHOUSE_ID`; without a profile it
+    uses the SDK's default login (in the App, its own service principal). Without a login it
+    still starts, with the offline tools. In HTTP mode it binds `--host` (all interfaces) and
+    `--port` (`DATABRICKS_APP_PORT`, default 8000) and logs every call to `ops.context_calls`."""
+    args = _parser().parse_args(argv)
+    if args.bridge:
+        return bridge.main(args.bridge, args.profile)
     try:
         query = connect(args.profile, args.warehouse_id)
     except NoLogin as error:
         log.warning("Starting without a Databricks login: %s", _one_line(str(error)))
         query = None
     jobs = Path.cwd() / "jobs"
+    http = args.transport == "http"
     try:
-        server = build_server(query, jobs if jobs.is_dir() else None)
+        server = build_server(
+            query,
+            jobs if jobs.is_dir() else None,
+            record=calls.recorder(query) if http and query else None,
+        )
     except VersionTooOld as error:
         print(clip(str(error)), file=sys.stderr)
         return 1
-    if args.transport == "http":
+    if http:
         server.run(transport="streamable-http", host=args.host, port=args.port)
     else:
         server.run(transport="stdio")

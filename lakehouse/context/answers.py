@@ -45,9 +45,20 @@ def get_rules(topic: str) -> str:
     )
 
 
+def _job_file_count(files: dict[str, str]) -> int:
+    return sum(1 for path in files if path.startswith("jobs/") and path.count("/") == JOB_FILE)
+
+
+def failed_rule_ids(files: dict[str, str]) -> list[str]:
+    """The ids of the rules `check_files` reports for `files`, sorted, each once."""
+    if _job_file_count(files) == 0:
+        return []
+    return sorted({v.rule_id for v in validate(files)})
+
+
 def check_files(files: dict[str, str]) -> str:
     """The validator on file contents keyed by repo path."""
-    counted = sum(1 for path in files if path.startswith("jobs/") and path.count("/") == JOB_FILE)
+    counted = _job_file_count(files)
     if counted == 0:
         return "No file under jobs/<name>/ was given: pass {path: text} with such paths."
     violations = validate(files)
