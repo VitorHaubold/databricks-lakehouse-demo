@@ -9,9 +9,11 @@
 - **Data:** real Walmart M5 sales (from Kaggle) and real Open-Meteo weather, ingested by job tasks. Inventory is simulated and labeled as such.
 - **Consumer:** a local Next.js app reads the gold views through a read-only service principal.
 
-This is a live project: every merge to `main` deploys and runs staging, and a `v*` tag on a commit that passed staging deploys prod.
+This is a live project, in two repositories:
+- **This repo is the platform:** the `lakehouse` wheel (shared checks, run bookkeeping, `dq_checks`), the agent context server (`stockout-context`), the Terraform stacks, the Next.js app, and the reusable CI/CD workflows. A `platform-v*` tag publishes a release.
+- **The jobs repo, [databricks-lakehouse-demo-jobs](https://github.com/VitorHaubold/databricks-lakehouse-demo-jobs),** holds the jobs (`jobs/<name>/`), the Databricks bundle and the job notebook tests. It pins a platform release and calls this repo's reusable workflows: every merge to its `main` deploys and runs staging, and a `v*` tag on a commit that passed staging deploys prod.
 
-> **Moving the jobs out (2026-12-02).** The jobs now live in [databricks-lakehouse-demo-jobs](https://github.com/VitorHaubold/databricks-lakehouse-demo-jobs), whose merges deploy staging and whose `v*` tags release prod through this repo's reusable workflows. This repo's `deploy.yml` and `release.yml` are paused (manual only) and kept for rollback until the move is proven.
+> **The jobs live in their own repo (2026-12-02).** The jobs, the bundle and the job notebook tests moved to [databricks-lakehouse-demo-jobs](https://github.com/VitorHaubold/databricks-lakehouse-demo-jobs), and this repo deleted them (DECISIONS #89). To roll back, check out the `pre-split` tag of this repo, or revert the commit that moved the jobs out.
 
 ## Architecture
 
@@ -43,11 +45,11 @@ flowchart LR
   O -- quality page --> APP
   TF[Terraform<br/>catalogs, schemas, volumes, grants,<br/>service principals, secret scopes] -.-> CAT
   subgraph CICD[GitHub Actions]
-    PR[PR: checks] --> STG[merge: deploy + full run in staging,<br/>green only on SUCCESS] --> PRD[v* tag on that commit:<br/>deploy prod]
+    PR[jobs repo PR: checks] --> STG[merge: deploy + full run in staging,<br/>green only on SUCCESS] --> PRD[v* tag on that commit:<br/>deploy prod]
   end
 ```
 
-One orchestrator job runs one job per source and per mart, in order: `m5`, `open_meteo`, `conformed_dimensions`, `stockout_risk`. The jobs check their own work (reconciliation against the source, and the mart's `gold_checks` step for stale gold and the risk row count). It ends with `dq_checks`, which runs even when an earlier job failed:
+The jobs repo deploys one orchestrator job that runs one job per source and per mart, in order: `m5`, `open_meteo`, `conformed_dimensions`, `stockout_risk`. The jobs check their own work (reconciliation against the source, and the mart's `gold_checks` step for stale gold and the risk row count). It ends with `dq_checks`, which runs even when an earlier job failed:
 - quality rules of the run;
 - a schema drift check: every table in the environment matches the `CREATE` in code;
 - a consumer contract check: the columns the app reads still exist with their types.
@@ -70,14 +72,14 @@ The full model, and how each rule is enforced, is in [docs/GOVERNANCE.md](docs/G
 
 | Topic | Paths |
 |---|---|
-| Legacy wide CSV → Delta medallion, with reconciliation | [jobs/m5/](jobs/m5/) (the notebooks `02_bronze`, `03_silver_reference`, `04_silver_sales` and [05_reconcile](jobs/m5/05_reconcile.ipynb)). The schema restructure: new schemas built side by side, row counts compared, then the old ones dropped (DECISIONS #60, #65 in [docs/DECISIONS.md](docs/DECISIONS.md)) |
+| Legacy wide CSV → Delta medallion, with reconciliation | [jobs/m5/](https://github.com/VitorHaubold/databricks-lakehouse-demo-jobs/tree/main/jobs/m5) in the jobs repo (the notebooks `02_bronze`, `03_silver_reference`, `04_silver_sales` and `05_reconcile`). The schema restructure: new schemas built side by side, row counts compared, then the old ones dropped (DECISIONS #60, #65 in [docs/DECISIONS.md](docs/DECISIONS.md)) |
 | Job design and its cost | The measured job-split trade-off, DECISIONS #62 in [docs/DECISIONS.md](docs/DECISIONS.md); the Free Edition limits in [docs/LIMITATIONS_LOG.md](docs/LIMITATIONS_LOG.md) |
-| CI/CD across dev, staging and prod | [.github/workflows/](.github/workflows/) (`ci.yml`, `deploy.yml`, `release.yml`), [docs/GOVERNANCE.md](docs/GOVERNANCE.md), [scripts/plan_guard.py](scripts/plan_guard.py) |
-| Terraform across environments | [infra/aws/bootstrap](infra/aws/bootstrap), [infra/aws/main](infra/aws/main), [infra/databricks/platform](infra/databricks/platform), and [infra/databricks/project](infra/databricks/project), whose schemas, volumes and grants are derived from the `jobs/` folders |
+| CI/CD across dev, staging and prod | [.github/workflows/](.github/workflows/) (`ci.yml`, `platform-release.yml` and the reusable `jobs-ci.yml`, `jobs-deploy.yml`, `jobs-release.yml`; the jobs repo's `deploy.yml` and `release.yml` call them), [docs/GOVERNANCE.md](docs/GOVERNANCE.md), [scripts/plan_guard.py](scripts/plan_guard.py) |
+| Terraform across environments | [infra/aws/bootstrap](infra/aws/bootstrap), [infra/aws/main](infra/aws/main), [infra/databricks/platform](infra/databricks/platform), and [infra/databricks/project](infra/databricks/project), whose schemas, volumes and grants are derived from the jobs repo's `jobs/` folders (`JOBS_ROOT`) |
 | Unity Catalog and access control | [infra/databricks/platform](infra/databricks/platform) (catalogs, groups, service principals, secret scopes), [infra/databricks/project](infra/databricks/project) (schema grants) |
 | Data quality and monitoring | [lakehouse/quality](lakehouse/quality), [lakehouse/runtime](lakehouse/runtime), the `ops` schema, and the `dq_checks` task in [lakehouse/tasks](lakehouse/tasks) |
-| Adding or changing a job in the workspace UI | [docs/ADDING_A_JOB.md](docs/ADDING_A_JOB.md) |
-| Data modeling | [jobs/conformed_dimensions/](jobs/conformed_dimensions/) (shared dimensions), [jobs/stockout_risk/](jobs/stockout_risk/) (star schema, `vw_*` views, the consumer contract in [contract.json](jobs/stockout_risk/contract.json)) |
+| Adding or changing a job in the workspace UI | [docs/ADDING_A_JOB.md](docs/ADDING_A_JOB.md) (the job itself goes into the [jobs repo](https://github.com/VitorHaubold/databricks-lakehouse-demo-jobs)) |
+| Data modeling | `jobs/conformed_dimensions/` (shared dimensions) and `jobs/stockout_risk/` (star schema, `vw_*` views, the consumer contract in `contract.json`), both in the [jobs repo](https://github.com/VitorHaubold/databricks-lakehouse-demo-jobs/tree/main/jobs) |
 | How v1 got here, and what's next | The simple-jobs design, where engineers write only PySpark and SQL ([spec](docs/superpowers/specs/2026-11-30-simple-jobs-design.md), [plan](docs/superpowers/plans/2026-11-30-simple-jobs.md)), and the [Roadmap](#roadmap) |
 
 ## Measured
@@ -102,7 +104,7 @@ Before v1, a new source meant a Python package, its own job file and an admin ap
 
 ```mermaid
 flowchart LR
-  subgraph ENG["jobs/name/ · what the engineer writes"]
+  subgraph ENG["jobs repo, jobs/name/ · what the engineer writes"]
     N1[01_ingest.ipynb] --> N2[02_bronze.ipynb] --> N3[03_silver.sql] --> N4[04_gold.ipynb]
     ST[settings.yml<br/>description + schedule or run_after]
   end
@@ -136,7 +138,7 @@ After v1, in order:
 | Daily unit sales, prices, calendar, store and item IDs | Walmart M5 (Kaggle) | **Real** |
 | Daily temperature and precipitation | Open-Meteo archive API | **Real** |
 | Inventory on hand, purchase orders, lead times, supplier delays | `silver.sim_*` tables | **Simulated** (deterministic, seeded, labeled `data_source = 'SIMULATED'`) |
-| Test data | `scripts/generate_synthetic.py` | **Synthetic** (tests only) |
+| Test data | The jobs repo's `tests/generate_synthetic.py`, and `tests/fixtures/jobs/` here | **Synthetic** (tests only) |
 
 M5 has no inventory data, so inventory is simulated. The pipeline replays history: its "today" is 2016-04-24, the last day of the M5 subset. This is a personal portfolio project, not production software.
 
@@ -145,11 +147,10 @@ M5 has no inventory data, so inventory is simulated. The pipeline replays histor
 | Folder | What it holds |
 |---|---|
 | `lakehouse/` | The shared platform the notebooks import: `config`, `quality` (the `check` helper and the ops tables), `runtime` (`log_run`), `tasks` (table discovery and the `dq_checks` task), and `validate` and `context` (the job rules and the graph, with the agent server `stockout-context`) |
-| `jobs/<name>/` | One job: numbered notebook and SQL steps and a `settings.yml`; the job files in `resources/jobs/` are generated from it (`make jobs`, or Run all in `jobs/_generate`). See [docs/ADDING_A_JOB.md](docs/ADDING_A_JOB.md) |
-| `resources/`, `databricks.yml` | The bundle: targets, and the orchestrator job `stockout_radar_pipeline` (generated by `make jobs` from the `jobs/` folders) that runs the jobs in order, then `dq_checks` |
-| `infra/`, `frontend/`, `scripts/`, `tests/`, `docs/` | Terraform, the app, laptop scripts, cross-module tests, documentation |
+| `.github/workflows/` | `ci.yml`, `platform-release.yml` (publishes the wheel on a `platform-v*` tag) and the reusable `jobs-ci.yml`, `jobs-deploy.yml`, `jobs-release.yml` that the jobs repo calls |
+| `infra/`, `frontend/`, `scripts/`, `tests/`, `docs/` | Terraform, the app, laptop scripts, cross-module tests (with two tiny fixture job folders), documentation |
 
-Python is built as one wheel with the `lakehouse` package; the job folders are synced to the workspace and the wheel tasks read them through `--jobs-dir` (`docs/DECISIONS.md`, #61, #78, #80, #82, #86).
+There are no jobs, `databricks.yml` or `resources/` here: they live in the [jobs repo](https://github.com/VitorHaubold/databricks-lakehouse-demo-jobs) (`jobs/<name>/`, the bundle, the generated job files, the job notebook tests). Python is built as one wheel with the `lakehouse` package; the jobs repo syncs its job folders to the workspace and the wheel tasks read them through `--jobs-dir` (`docs/DECISIONS.md`, #61, #78, #80, #82, #86).
 
 The repository was renamed from `stockout-radar`. Catalogs, jobs, service principals, AWS resources and the Python distribution keep the original project name (`stockout_radar`, `sp_stockout_radar_*`, `stockout-radar-*`), because renaming them would recreate them (`docs/DECISIONS.md`, #73).
 
@@ -164,7 +165,7 @@ The repository was renamed from `stockout-radar`. Catalogs, jobs, service princi
 | Node.js + npm | 24 or later | The app |
 | `libatomic1` | any | Linux only: Node needs it on minimal Ubuntu |
 | Terraform | 1.17.x (the stacks require 1.10 or later; CI uses 1.17.2) | Databricks and AWS infrastructure (needs S3 native state locking) |
-| Databricks CLI | 1.28 or later (CI uses 1.28.0) | Login, bundle deploy and run, `make replay` |
+| Databricks CLI | 1.28 or later (CI uses 1.28.0) | Login, bundle deploy and run (in the jobs repo), `make replay` |
 | AWS CLI | v2 | Terraform state, OIDC role, budget |
 | `jq` | any | Reading Terraform outputs in the GitHub setup commands |
 | gitleaks | 8.x | Secret scanning; the pre-commit hook that `make setup` installs calls it |
@@ -212,6 +213,7 @@ git clone https://github.com/<owner>/databricks-lakehouse-demo.git && cd databri
 cp .env.example .env      # then fill it in as the next sections say
 make setup                # Python env, pre-commit hooks, frontend packages
 make check                # lint, import rules, dead-code check, unit tests (a few seconds)
+git clone https://github.com/<owner>/databricks-lakehouse-demo-jobs.git ../databricks-lakehouse-demo-jobs   # the jobs, next to this repo
 ```
 
 Fill in `TF_VAR_github_repository` (`<owner>/<repo>` of your copy), `TF_VAR_alert_email` and `AWS_REGION` now. The role that CI assumes trusts exactly that repository. Every other variable is filled in by a later step; the [table below](#environment-variables) says where each value comes from.
@@ -226,7 +228,7 @@ Targets that need a value fail with `<NAME> is empty. Load .env first`.
 
 ### 3. Get a Kaggle token
 
-The pipeline downloads the M5 data itself: its first step, `jobs/m5/01_ingest`, calls Kaggle with your token and writes the files into the landing volume. Nothing is downloaded to your laptop.
+The pipeline downloads the M5 data itself: its first step, `jobs/m5/01_ingest` of the jobs repo, calls Kaggle with your token and writes the files into the landing volume. Nothing is downloaded to your laptop.
 
 1. Create a Kaggle API token (kaggle.com, **Settings**, **API**, **Create new token**). Keep it for section 5, step 9, where it goes into Databricks. It never goes into `.env`.
 2. Accept the [M5 competition rules](https://www.kaggle.com/competitions/m5-forecasting-accuracy/rules) with the same Kaggle account (**Join Competition**, **I Understand and Accept**). Until you do, the download fails with HTTP 403.
@@ -290,7 +292,7 @@ The pipeline downloads the M5 data itself: its first step, `jobs/m5/01_ingest`, 
    set -a; source .env; set +a
    ```
    Secrets last 90 days and are never printed. Every run creates a new secret (the old ones expire on their own), so run it again to rotate.
-8. Create this project's schemas, volumes and grants in each environment, then plan once more. Once CI is set up, it applies staging and prod itself on every merge and release; applying them by hand here is the one-time bootstrap:
+8. Create this project's schemas, volumes and grants in each environment, then plan once more. The landing volumes come from the jobs repo's `jobs/*/settings.yml`, so it must be checked out next to this repo (section 2); `JOBS_ROOT=<path>` points elsewhere. Once CI is set up, the jobs repo's deploy applies staging and prod itself on every merge and release; applying them by hand here is the one-time bootstrap:
    ```bash
    make tf-project ENV=dev
    make tf-project ENV=staging
@@ -320,23 +322,28 @@ The pipeline downloads the M5 data itself: its first step, `jobs/m5/01_ingest`, 
 
 ### 6. First run in dev
 
+The jobs and their bundle are in the jobs repo. Run these from it (cloned next to this repo in section 2), with the platform release it pins in `platform.yml`:
+
 ```bash
 set -a; source .env; set +a
-make deploy ENV=dev          # bundle: jobs, wheel (needs TF_VAR_alert_email for failure emails)
-make run ENV=dev             # runs the pipeline job, which runs one job per source and mart
+cd ../databricks-lakehouse-demo-jobs
+PLATFORM_VERSION=$(sed -n 's/^version: //p' platform.yml)
+databricks bundle deploy -t dev --var notification_email="$TF_VAR_alert_email" --var platform_version="$PLATFORM_VERSION"
+databricks bundle run -t dev --var notification_email="$TF_VAR_alert_email" --var platform_version="$PLATFORM_VERSION" stockout_radar_pipeline
+cd ../databricks-lakehouse-demo
 make replay WEEK=1 ENV=dev   # release the next weekly sales file (weeks 1 to 4)
-make run ENV=dev             # run again to ingest it
+# then run the pipeline job again, from the jobs repo, to ingest it
 ```
 
-The first `make run` downloads the M5 competition zip from Kaggle in the step `jobs/m5/01_ingest` and writes the subset into the dev landing volume: the backfill, calendar and prices where bronze reads them, and the four weekly files staged in `landing/m5/_feed/`. A second run finds every file in place and downloads nothing. `make replay WEEK=1` copies the staged week into `landing/m5/sales_feed/` inside the volume (no data on your laptop), and the next run loads it.
+The first run downloads the M5 competition zip from Kaggle in the step `jobs/m5/01_ingest` and writes the subset into the dev landing volume: the backfill, calendar and prices where bronze reads them, and the four weekly files staged in `landing/m5/_feed/`. A second run finds every file in place and downloads nothing. `make replay WEEK=1` copies the staged week into `landing/m5/sales_feed/` inside the volume (no data on your laptop), and the next run loads it.
 
-`make deploy` and `make run` work for `ENV=dev` only; staging and prod are deployed by CI (section 8). `make replay` works for any environment, once that environment's first run has staged the weeks.
+The bundle deploys to `dev` from a laptop only; staging and prod are deployed by the jobs repo's CI (section 8). `make replay` works for any environment, once that environment's first run has staged the weeks.
 
-`databricks bundle run` can keep waiting after the job has ended. Watch the run in the workspace (**Jobs & Pipelines**, the job `[dev <your user>] stockout_radar_pipeline`), or check it from another shell with `databricks jobs get-run <run-id> -p stockout-radar` (the run ID is in the URL that `make run` prints). Stop the waiting command once the run shows a final state.
+`databricks bundle run` can keep waiting after the job has ended. Watch the run in the workspace (**Jobs & Pipelines**, the job `[dev <your user>] stockout_radar_pipeline`), or check it from another shell with `databricks jobs get-run <run-id> -p stockout-radar` (the run ID is in the URL that `bundle run` prints). Stop the waiting command once the run shows a final state.
 
-The job `stockout_radar_pipeline` is an orchestrator. It runs four jobs in order, each in its `jobs/` folder: `m5`, `open_meteo`, `conformed_dimensions` and `stockout_risk`. It ends with the `dq_checks` task, which runs even if an earlier job failed. The orchestrator passes its run id and `as_of_date` to every child job, so the whole run records under one run id. A child job can also be run alone (`databricks bundle run -t dev m5`).
+The job `stockout_radar_pipeline` is an orchestrator. It runs four jobs in order, each in its `jobs/` folder of the jobs repo: `m5`, `open_meteo`, `conformed_dimensions` and `stockout_risk`. It ends with the `dq_checks` task, which runs even if an earlier job failed. The orchestrator passes its run id and `as_of_date` to every child job, so the whole run records under one run id. A child job can also be run alone (`databricks bundle run -t dev m5`, from the jobs repo).
 
-What the runs measured in this repo (dev from a laptop with `make run`; staging from `deploy.yml` in CI):
+What the runs measured in this repo (dev from a laptop with `databricks bundle run`; staging from the deploy workflow in CI):
 
 | Measurement | Dev | Staging |
 |---|---|---|
@@ -379,72 +386,85 @@ Coding agents (Claude Code, Cursor, VS Code) can ask the repo's rules and the ta
 - `scaffold_job`, the files of a new job that already pass `validate`;
 - `lineage`, `job_info`, `describe_table`, `job_status` and `explain_failure`: who owns, writes and reads a table, its columns and row count, and the latest runs and failed rules.
 
-The repo already has the config files `.mcp.json` (Claude Code), `.cursor/mcp.json` and `.vscode/mcp.json`. Each starts `uv run --extra context stockout-context`. To connect: run `databricks auth login` for your profile, set `DATABRICKS_CONFIG_PROFILE` (and `DATABRICKS_WAREHOUSE_ID` if the workspace has more than one SQL warehouse), open the repo in the agent and approve the server. The agent should call `start_here` first.
+The config files `.mcp.json` (Claude Code), `.cursor/mcp.json` and `.vscode/mcp.json` are in both repos. In the jobs repo, where the jobs are written, each starts the server from the pinned platform wheel; here, each starts `uv run --extra context stockout-context` from source, for work on the server itself. To connect (in the jobs repo for job work): run `databricks auth login` for your profile, set `DATABRICKS_CONFIG_PROFILE` (and `DATABRICKS_WAREHOUSE_ID` if the workspace has more than one SQL warehouse), open the repo in the agent and approve the server. The agent should call `start_here` first.
 
-It reads `staging` as you, with your own grants (the graph comes from `staging_supply_chain.ops.context_*`, written by every staging deploy), and merges the `jobs/` folder of your working copy over it, so a job you have not merged yet shows up. Without a login it still starts: the rules, `validate`, `scaffold_job` and the working copy's graph work, and the tools that read the warehouse say to log in. It refuses to start when it is older than the minimum version staging stores.
+It reads `staging` as you, with your own grants (the graph comes from `staging_supply_chain.ops.context_*`, written by every staging deploy), and merges the `jobs/` folder of your working copy (the jobs repo) over it, so a job you have not merged yet shows up. Without a login it still starts: the rules, `validate`, `scaffold_job` and the working copy's graph work, and the tools that read the warehouse say to log in. It refuses to start when it is older than the minimum version staging stores.
 
 ### 8. GitHub and CI/CD
 
-Do this after sections 1 to 7. Commands run from the repository root with `gh` logged in (`gh auth login`) and `.env` loaded. Terraform outputs need your AWS session (`aws sso login`).
+Do this after sections 1 to 7. Commands run from this repository's root with `gh` logged in (`gh auth login`) and `.env` loaded. Terraform outputs need your AWS session (`aws sso login`).
 
-1. Create the repository (private first) and the two deployment environments. The name must equal `TF_VAR_github_repository`:
+Two repositories take part. **This repo publishes `platform-v*` releases** (the wheel and the reusable workflows) and runs its own CI. **The jobs repo holds the `staging` and `prod` environments, their secrets and the deploy workflows**; they are thin callers of this repo's reusable workflows, pinned to a release.
+
+1. Create both repositories (private first) and the two deployment environments in the jobs repo. The platform repo's name must equal `TF_VAR_github_repository`:
    ```bash
    gh repo create <owner>/databricks-lakehouse-demo --private --source . --remote origin
-   gh api -X PUT repos/<owner>/databricks-lakehouse-demo/environments/staging
-   gh api -X PUT repos/<owner>/databricks-lakehouse-demo/environments/prod
+   gh repo create <owner>/databricks-lakehouse-demo-jobs --private --source ../databricks-lakehouse-demo-jobs --remote origin
+   gh api -X PUT repos/<owner>/databricks-lakehouse-demo-jobs/environments/staging
+   gh api -X PUT repos/<owner>/databricks-lakehouse-demo-jobs/environments/prod
    ```
-   New GitHub repositories sign OIDC tokens with an immutable subject built from IDs (`repo:<owner>@<owner_id>/<repo>@<repo_id>:...`), which the AWS role must trust. If this prints `"use_immutable_subject":true`, copy its `sub_claim_prefix` into `.env` as `TF_VAR_github_oidc_subject_prefix`, load `.env` again and re-apply the AWS stack:
+   The AWS role must trust the jobs repo, because its workflows apply the project stack. New GitHub repositories sign OIDC tokens with an immutable subject built from IDs (`repo:<owner>@<owner_id>/<repo>@<repo_id>:...`). For each repository, if this prints `"use_immutable_subject":true`, copy its `sub_claim_prefix`: the platform repo's into `.env` as `TF_VAR_github_oidc_subject_prefix`, the jobs repo's into `TF_VAR_github_extra_oidc_subject_prefixes`. Load `.env` again and re-apply the AWS stack:
    ```bash
-   gh api repos/<owner>/databricks-lakehouse-demo/actions/oidc/customization/sub
+   gh api repos/<owner>/databricks-lakehouse-demo-jobs/actions/oidc/customization/sub
    set -a; source .env; set +a
    make tf-aws
    ```
    Without it, CI fails at the AWS step with `Not authorized to perform sts:AssumeRoleWithWebIdentity`.
-2. Set the repository secrets and the variable that the workflows read (names below match `ci.yml` and `deploy.yml`; values go through stdin):
+2. Set the secrets and the variable that the jobs repo's workflows read (names below match `jobs-deploy.yml` and `jobs-release.yml`; values go through stdin):
    ```bash
    set -a; source .env; set +a
-   printf %s "$DATABRICKS_HOST" | gh secret set DATABRICKS_HOST
-   printf %s "$TF_STATE_BUCKET" | gh secret set TF_STATE_BUCKET
-   printf %s "$AWS_REGION" | gh secret set AWS_REGION
-   printf %s "$(terraform -chdir=infra/aws/main output -raw role_arn)" | gh secret set AWS_ROLE_ARN
-   printf %s "$TF_VAR_alert_email" | gh secret set ALERT_EMAIL
-   gh variable set APP_APPLICATION_ID --body "$(terraform -chdir=infra/databricks/platform output -json service_principal_application_ids | jq -r .app)"
+   JOBS=<owner>/databricks-lakehouse-demo-jobs
+   printf %s "$DATABRICKS_HOST" | gh secret set DATABRICKS_HOST --repo "$JOBS"
+   printf %s "$TF_STATE_BUCKET" | gh secret set TF_STATE_BUCKET --repo "$JOBS"
+   printf %s "$AWS_REGION" | gh secret set AWS_REGION --repo "$JOBS"
+   printf %s "$(terraform -chdir=infra/aws/main output -raw role_arn)" | gh secret set AWS_ROLE_ARN --repo "$JOBS"
+   printf %s "$TF_VAR_alert_email" | gh secret set ALERT_EMAIL --repo "$JOBS"
+   gh variable set APP_APPLICATION_ID --repo "$JOBS" --body "$(terraform -chdir=infra/databricks/platform output -json service_principal_application_ids | jq -r .app)"
    ```
-3. Create the staging and prod service principal secrets as GitHub environment secrets (`DATABRICKS_CLIENT_ID` and `DATABRICKS_CLIENT_SECRET` in each environment). Valid 90 days; run it again to rotate:
+3. Create the staging and prod service principal secrets as environment secrets of the jobs repo (`DATABRICKS_CLIENT_ID` and `DATABRICKS_CLIENT_SECRET` in each environment). Valid 90 days; run it again to rotate:
    ```bash
-   make sp-secrets TARGETS=github
+   make sp-secrets TARGETS=github SECRETS_REPO=<owner>/databricks-lakehouse-demo-jobs
    ```
-4. Push. This starts `ci.yml`, and `deploy.yml` applies the staging project Terraform, deploys staging and runs the job there; that first run downloads the M5 files into the staging landing volume with the token from `supply_chain_staging` (section 5, step 9):
+4. Push this repo. This starts `ci.yml`. Then publish the platform release the jobs repo pins (the version in `pyproject.toml`; `platform-release.yml` builds the wheel and attaches it to a GitHub release):
    ```bash
    git push -u origin main
+   git tag platform-v2.0.1 origin/main && git push origin platform-v2.0.1
    ```
-   Open a pull request from a test branch to watch the checks run.
-5. Release to prod once staging has passed for the commit on `main`: tag it. `release.yml` checks that staging passed for that exact commit, then applies the prod project Terraform and deploys the bundle to prod, without running the job:
+5. Push the jobs repo. This starts its `ci`, and its `deploy` applies the staging project Terraform, deploys staging and runs the job there; that first run downloads the M5 files into the staging landing volume with the token from `supply_chain_staging` (section 5, step 9). Open a pull request from a test branch to watch the checks run:
+   ```bash
+   cd ../databricks-lakehouse-demo-jobs && git push -u origin main
+   ```
+6. Release to prod once staging has passed for the commit on the jobs repo's `main`: tag it there. Its `release` workflow checks that staging passed for that exact commit, then applies the prod project Terraform and deploys the bundle to prod, without running the job:
    ```bash
    git tag v0.1.0 origin/main && git push origin v0.1.0
    ```
-   Then press **Run pipeline** in the app, or release the first weekly file with `make replay WEEK=1 ENV=prod` and run again.
+   Then press **Run pipeline** in the app, or release the first weekly file with `make replay WEEK=1 ENV=prod` (from this repo) and run again.
 
-Secrets and variables the workflows read:
+Secrets and variables the jobs repo's workflows read:
 
 | Name | Kind | Scope | Value |
 |---|---|---|---|
-| `DATABRICKS_HOST` | Secret | Repository | Same as `.env` |
-| `TF_STATE_BUCKET`, `AWS_REGION` | Secret | Repository | Same as `.env` |
-| `AWS_ROLE_ARN` | Secret | Repository | Printed by `make tf-aws` |
-| `ALERT_EMAIL` | Secret | Repository | Same as `TF_VAR_alert_email`; receives job failure emails |
-| `DATABRICKS_CLIENT_ID`, `DATABRICKS_CLIENT_SECRET` | Secret | Environments `staging` and `prod` | Set by `make sp-secrets TARGETS=github`; valid 90 days |
-| `APP_APPLICATION_ID` | Variable | Repository | Application ID of `sp_stockout_radar_app`; lets the app run the prod job |
+| `DATABRICKS_HOST` | Secret | Jobs repo | Same as `.env` |
+| `TF_STATE_BUCKET`, `AWS_REGION` | Secret | Jobs repo | Same as `.env` |
+| `AWS_ROLE_ARN` | Secret | Jobs repo | Printed by `make tf-aws` |
+| `ALERT_EMAIL` | Secret | Jobs repo | Same as `TF_VAR_alert_email`; receives job failure emails |
+| `DATABRICKS_CLIENT_ID`, `DATABRICKS_CLIENT_SECRET` | Secret | Jobs repo environments `staging` and `prod` | Set by `make sp-secrets TARGETS=github SECRETS_REPO=...`; valid 90 days |
+| `APP_APPLICATION_ID` | Variable | Jobs repo | Application ID of `sp_stockout_radar_app`; lets the app run the prod job |
 
-| Trigger | Workflow | What happens |
-|---|---|---|
-| Pull request and push to `main` | `ci.yml` | Jobs `python` (`make check`), `spark` (local Spark tests), `gitleaks`, `terraform` (fmt and validate, all stacks), `frontend` (lint, typecheck, tests); all five are required to merge |
-| Push to `main`, or a manual run | `deploy.yml` | Plan the **staging** project Terraform, run the plan guard, apply it, deploy the bundle and run the job, all as the staging service principal; the run must end `SUCCESS` |
-| Push of a `v*` tag, or a manual run with an older tag (rollback) | `release.yml` | Check the tagged commit is on `main` and passed staging, then plan, guard and apply the **prod** project Terraform and deploy the bundle, as the prod service principal (no job run). On GitHub Free, required reviewers on the `prod` environment need a public repository; add one when you make the repository public |
+This repo needs no secret: `ci.yml` and `platform-release.yml` use only the job's `GITHUB_TOKEN`.
 
-On GitHub, a CI run takes about 10 minutes: the `spark` job is the longest (10 min 23 s on the v1.0.0 docs PR); `python`, `terraform` and `frontend` take under a minute each.
+| Repo | Trigger | Workflow | What happens |
+|---|---|---|---|
+| This repo | Pull request and push to `main` | `ci.yml` | Jobs `python` (`make check`), `spark` (local Spark tests), `gitleaks`, `terraform` (fmt and validate, all stacks), `frontend` (lint, typecheck, tests); all five are required to merge |
+| This repo | Push of a `platform-v*` tag | `platform-release.yml` | Check the tag equals `platform-v` plus the `pyproject.toml` version, run `make check`, build the wheel and attach it to a GitHub release |
+| This repo | Called by the jobs repo | `jobs-ci.yml`, `jobs-deploy.yml`, `jobs-release.yml` | Reusable (`workflow_call`, input `platform_version`): the checks, the staging deploy and the prod release of a jobs repo |
+| Jobs repo | Pull request and push to `main` | `ci` | Validate the job folders, check `resources/` is current, run the job tests |
+| Jobs repo | Push to `main`, or a manual run | `deploy` | Plan the **staging** project Terraform, run the plan guard, apply it, deploy the bundle, run the job and write the context graph, all as the staging service principal; the run must end `SUCCESS` |
+| Jobs repo | Push of a `v*` tag, or a manual run with an older tag (rollback) | `release` | Check the tagged commit is on `main` and passed staging, then plan, guard and apply the **prod** project Terraform and deploy the bundle, as the prod service principal (no job run). On GitHub Free, required reviewers on the `prod` environment need a public repository; add one when you make the repository public |
 
-CI applies only the project stack (schemas, volumes, grants) of staging and prod, as that environment's service principal, after the plan guard passes. The bootstrap, AWS and platform stacks, and every dev stack, are applied by a person.
+On GitHub, a CI run of this repo takes about 10 minutes: the `spark` job is the longest (10 min 23 s on the v1.0.0 docs PR); `python`, `terraform` and `frontend` take under a minute each.
+
+The jobs repo's deploy applies only the project stack (schemas, volumes, grants) of staging and prod, as that environment's service principal, after the plan guard passes. The bootstrap, AWS and platform stacks, and every dev stack, are applied by a person.
 
 ## Environment variables
 
@@ -462,9 +482,9 @@ Defined in `.env` (copied from `.env.example`, never committed).
 | `AWS_REGION` | Your choice; default `us-east-1` |
 | `TF_STATE_BUCKET` | Printed by `make tf-bootstrap` |
 | `TF_VAR_alert_email` | Your email for the budget alert and job failure emails |
-| `TF_VAR_github_repository` | `<owner>/<repo>` of your copy |
+| `TF_VAR_github_repository` | `<owner>/<repo>` of your copy of this (platform) repo |
 | `TF_VAR_create_github_oidc_provider` | `true`, unless section 4 step 3 found an existing provider |
-| `TF_VAR_github_oidc_subject_prefix` | Empty, or the `sub_claim_prefix` from section 8 step 1 when the repo uses immutable OIDC subjects |
+| `TF_VAR_github_oidc_subject_prefix` | Empty, or the `sub_claim_prefix` from section 8 step 1 when this repo uses immutable OIDC subjects |
 | `TF_VAR_github_extra_oidc_subject_prefixes` | Empty, or an HCL list such as `'["repo:<owner>@<owner_id>/<jobs-repo>@<repo_id>"]'` with the `sub_claim_prefix` of each further repository (the jobs repo) whose `staging` and `prod` environments the role must trust |
 
 ## Documentation
@@ -488,13 +508,12 @@ Defined in `.env` (copied from `.env.example`, never committed).
 
 `make teardown CONFIRM=yes` removes the project, from the outside in. Without `CONFIRM=yes` it only prints what it would destroy. It needs `.env` loaded, like the plan targets. In order, it:
 
-1. destroys the dev bundle (`databricks bundle destroy -t dev`);
-2. destroys the project stack (schemas, volumes, grants) of `prod`, `staging` and `dev`, each with its own state key (`databricks/project/<env>.tfstate`);
-3. destroys the AWS role, budget and SNS topic (`infra/aws/main`).
+1. destroys the project stack (schemas, volumes, grants) of `prod`, `staging` and `dev`, each with its own state key (`databricks/project/<env>.tfstate`);
+2. destroys the AWS role, budget and SNS topic (`infra/aws/main`).
 
 Then it prints what it leaves for you:
 
-- **Staging and prod bundles.** CI deployed them as the environment's service principal, so the target prints the `databricks bundle destroy -t <env>` commands, with the `--var run_as_application_id=...` they need, instead of running them. The application IDs come from `terraform -chdir=infra/databricks/platform output service_principal_application_ids`.
+- **The bundles (dev, staging and prod).** They live in the jobs repo, and CI deployed staging and prod as the environment's service principal, so the target prints the `databricks bundle destroy -t <env>` commands (run them from the jobs repo, before the project stacks go), with the `--var run_as_application_id=...` they need, instead of running them. The application IDs come from `terraform -chdir=infra/databricks/platform output service_principal_application_ids`.
 - **Schemas that still hold tables.** Terraform refuses to destroy them. Run `DROP SCHEMA ... CASCADE` in the SQL editor, then run the target again.
 - **The platform stack** (`infra/databricks/platform`) keeps `prevent_destroy` on the catalogs and the starter warehouse, because other projects can share them. Remove those lines (or the resources from state) only if nothing else uses the catalogs.
 - **The state bucket** (`stockout-radar-tfstate-<account id>`) is versioned and has `force_destroy = false`: empty all object versions, then `terraform -chdir=infra/aws/bootstrap destroy`.

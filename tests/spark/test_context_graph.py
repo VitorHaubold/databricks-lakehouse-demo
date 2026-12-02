@@ -4,7 +4,6 @@ import json
 from importlib.metadata import version
 
 import pytest
-from pipeline_parts import JOBS_DIR
 
 from lakehouse.context.task import context_graph
 from lakehouse.quality import ops_declared
@@ -96,10 +95,10 @@ def test_the_run_is_recorded_and_succeeds_without_lineage_access(spark, names, r
     assert [r["status"] for r in runs.collect()][-1] == "success"
 
 
-def test_the_registered_task_writes_the_graph_of_the_jobs_folder(spark, names):
-    build_tasks(JOBS_DIR)["context_graph"](TaskContext(spark, names, "dev", "r1"))
+def test_the_registered_task_writes_the_graph_of_the_jobs_folder(spark, names, jobs_dir):
+    build_tasks(jobs_dir)["context_graph"](TaskContext(spark, names, "dev", "r1"))
 
     nodes = {r["id"] for r in _rows(spark, names, "context_nodes")}
-    assert {"job:m5", "job:stockout_risk", "table:silver.sales_daily"} <= nodes
+    assert {"job:catalog", "job:risk", "table:conformed.dim_item", "table:gold.fact_items"} <= nodes
     rows = [r for r in _rows(spark, names, "context_rules") if r["id"] == "min_version"]
     assert [r["text"] for r in rows] == [version("stockout-radar")]

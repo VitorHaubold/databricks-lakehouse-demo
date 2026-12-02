@@ -1,4 +1,4 @@
-"""The CODEOWNERS lines (GOVERNANCE.md): one for every job, and explicit ones for the platform."""
+"""The CODEOWNERS lines (GOVERNANCE.md): explicit ones for the platform, and no job lines."""
 
 import re
 from pathlib import Path
@@ -26,15 +26,15 @@ def _last_match(path: str, rules: list[tuple[str, list[str]]]) -> str | None:
     return match
 
 
-def test_jobs_folder_has_one_line_and_needs_none_per_job():
-    rules = _rules()
-    assert _last_match("jobs/any_new_job/01_x.ipynb", rules) == "/jobs/"
-
-
 def test_platform_paths_are_owned_explicitly():
     rules = _rules()
-    for path in ("infra/", ".github/", "databricks.yml", "resources/", "lakehouse/"):
+    for path in ("infra/", ".github/", "lakehouse/", "scripts/", "frontend/", "Makefile"):
         assert _last_match(path + ("x" if path.endswith("/") else ""), rules) == f"/{path}", path
+
+
+def test_no_line_names_the_jobs_the_bundle_or_the_generated_resources():
+    patterns = {pattern for pattern, _ in _rules()}
+    assert not patterns & {"/jobs/", "/databricks.yml", "/resources/"}
 
 
 def test_every_line_has_an_owner_handle():

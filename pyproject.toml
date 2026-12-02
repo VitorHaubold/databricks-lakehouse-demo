@@ -64,12 +64,11 @@ max-statements = 50
 "**/tests/**" = ["PLR2004"]
 # Databricks provides `spark` and `dbutils` to notebooks.
 "**/notebooks/*.ipynb" = ["F821"]
-"jobs/**/*.ipynb" = ["F821"]
 
 [tool.pytest.ini_options]
 testpaths = ["lakehouse", "scripts/tests", "tests"]
 addopts = "-q --import-mode=importlib"
-pythonpath = ["scripts", "tests"]
+pythonpath = ["scripts"]
 markers = ["spark: local PySpark + Delta tests"]
 
 [tool.vulture]
@@ -132,7 +131,7 @@ source_modules = ["lakehouse.context"]
 forbidden_modules = ["pyspark"]
 ignore_imports = ["lakehouse.context.task -> pyspark", "lakehouse.context.task -> lakehouse.runtime"]
 
-# `jobs/_generate` and laptops run the generator without Spark.
+# The jobs repo and laptops run the generator without Spark.
 [[tool.importlinter.contracts]]
 name = "generate never reaches pyspark"
 type = "forbidden"

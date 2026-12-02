@@ -135,7 +135,7 @@ Stretch: a row filter on `fact_stockout_risk` so `supply_chain_analysts` see onl
 
 ## 7. Data
 
-### M5 subset (the `subset` function of `jobs/m5/01_ingest.ipynb`)
+### M5 subset (the `subset` function of `jobs/m5/01_ingest.ipynb` in the jobs repo)
 
 - Department `FOODS_3`, all 10 stores, the top 150 items by units: 1,500 series.
 - 730 days: `d_1184` (2014-04-26) to `d_1913` (2016-04-24, the replay "today").
@@ -143,7 +143,7 @@ Stretch: a row filter on `fact_stockout_risk` so `supply_chain_analysts` see onl
 - **Weekly feed:** 4 long CSVs (`store_id, item_id, date, units`) for `d_1886 … d_1913`, 7 days each.
 - Holdout `d_1914 … d_1941` saved separately for the optional backtest. Calendar and weekly prices for the subset. Target under 60 MB.
 - The `01_ingest` step downloads the competition zip with the Kaggle token from the environment's secret scope, keeps it in `landing.m5/raw/`, and writes the backfill, calendar and prices where bronze reads them. The weekly files wait in `_feed/` until `make replay` copies one week into `sales_feed/`; the holdout goes to `_holdout/`. When every file exists, a re-run downloads nothing.
-- `scripts/generate_synthetic.py` writes the same shapes for a few stores and items (tests and CI).
+- The jobs repo's `tests/generate_synthetic.py` writes the same shapes for a few stores and items (its tests and CI).
 
 ### Weather (Open-Meteo archive API, no key)
 
@@ -217,6 +217,8 @@ Every table has a comment and column comments in its DDL. Tags (`layer`, `source
 
 ## 8. Pipeline (Databricks Asset Bundle)
 
+The bundle, the job folders and the generated job files live in the jobs repo, `databricks-lakehouse-demo-jobs` (DECISIONS #89); this repo holds the platform: the `lakehouse` wheel, Terraform, the app and the reusable workflows. Paths below that start with `jobs/`, `resources/` or `databricks.yml` are in the jobs repo.
+
 - `databricks.yml` targets: `dev` (mode development, default), `staging` and `prod` (mode production, `run_as` the environment's service principal). Variables bind `catalog`, `warehouse_id` and `env`; `warehouse_id` is found by a lookup of the warehouse name, and `notification_email` (`TF_VAR_alert_email` locally, the `ALERT_EMAIL` secret in CI) receives the failure email.
 - Five jobs, one per folder of `jobs/` plus the orchestrator (generated into `resources/jobs/`; the bundle includes them by glob):
 
@@ -235,7 +237,7 @@ Every table has a comment and column comments in its DDL. Tags (`layer`, `source
 - Permissions in the bundle: `sp_stockout_radar_app` CAN_MANAGE_RUN on the prod orchestrator `stockout_radar_pipeline` (the child jobs run as the same service principal as the orchestrator); `supply_chain_engineers` CAN_MANAGE in dev and CAN_VIEW elsewhere.
 - Stretch: file-arrival trigger on the landing volume, so `make replay` starts the job by itself.
 
-Triggers (all start the orchestrator): the app (Jobs API `run-now` as `sp_stockout_radar_app`), CI (`databricks bundle run` in staging), `make run ENV=…`, the Databricks UI.
+Triggers (all start the orchestrator): the app (Jobs API `run-now` as `sp_stockout_radar_app`), CI (`databricks bundle run` in staging, from the jobs repo), `databricks bundle run -t dev` from the jobs repo, the Databricks UI.
 
 ## 9. Data quality, reconciliation, monitoring
 
@@ -260,14 +262,15 @@ Triggers (all start the orchestrator): the app (Jobs API `run-now` as `sp_stocko
 
 ## 11. CI/CD
 
-- `ci.yml` (PR and push): ruff, pytest (unit + local Spark on synthetic data), gitleaks full history, `terraform fmt -check` and `validate` for all stacks, `terraform plan` for `infra/databricks/project` (staging) through OIDC state access + plan guard, `databricks bundle validate`, frontend lint/typecheck/tests. Least `permissions`, actions pinned by SHA, concurrency groups, no secrets for fork PRs.
-- `deploy.yml` (push to `main`): deploy to staging as `sp_stockout_radar_staging`, run the job and require a `SUCCESS` result (`gold_checks` asserts the gold row counts, `dq_checks` the rules, drift and contract). It never deploys prod.
-- `release.yml` (push of a `v*` tag): check that the tagged commit is on `main` and passed `deploy.yml`, then deploy it to prod as `sp_stockout_radar_prod` through the `prod` GitHub environment (required reviewer once the repo is public; GitHub Free needs a public repo for it). A manual run with an older tag rolls back.
-- Terraform `apply` is never run by CI.
+- `ci.yml` (PR and push, this repo): ruff, pytest (unit + local Spark on hand-made data), gitleaks full history, `terraform fmt -check` and `validate` for all stacks, frontend lint/typecheck/tests. Least `permissions`, actions pinned by SHA, concurrency groups, no secrets for fork PRs.
+- `deploy.yml` (push to `main`, in the jobs repo; it calls this repo's reusable `jobs-deploy.yml` at a pinned `platform-v*` release): plan the staging project stack through OIDC state access + plan guard, deploy to staging as `sp_stockout_radar_staging`, run the job and require a `SUCCESS` result (`gold_checks` asserts the gold row counts, `dq_checks` the rules, drift and contract). It never deploys prod.
+- `release.yml` (push of a `v*` tag, in the jobs repo; it calls `jobs-release.yml`): check that the tagged commit is on `main` and passed `deploy.yml`, then deploy it to prod as `sp_stockout_radar_prod` through the `prod` GitHub environment (required reviewer once the repo is public; GitHub Free needs a public repo for it). A manual run with an older tag rolls back.
+- `platform-release.yml` (push of a `platform-v*` tag, this repo): builds the `lakehouse` wheel and publishes it as a GitHub release; `jobs-ci.yml`, `jobs-deploy.yml` and `jobs-release.yml` are the reusable workflows the jobs repo calls.
+- Terraform `apply` is never run by CI, except the project stack of staging and prod, applied by the jobs repo's deploy as that environment's service principal after the plan guard.
 
 ## 12. Make targets (the README's contract)
 
-`setup`, `check`, `test`, `test-spark`, `tf-bootstrap`, `tf-aws`, `tf-platform`, `tf-project ENV=`, `tf-plan-*`, `sp-secrets`, `data`, `upload ENV=`, `replay WEEK= ENV=`, `deploy ENV=`, `run ENV=`, `teardown`. Targets that apply or destroy infrastructure or create secrets are for people only (see `AGENTS.md`).
+`setup`, `check`, `test`, `test-spark`, `tf-bootstrap`, `tf-aws`, `tf-platform`, `tf-project ENV=`, `tf-plan-*`, `sp-secrets`, `data`, `upload ENV=`, `replay WEEK= ENV=`, `teardown`. The dev deploy and run (`databricks bundle deploy/run -t dev`) are commands of the jobs repo. Targets that apply or destroy infrastructure or create secrets are for people only (see `AGENTS.md`).
 
 ## 13. Build order
 

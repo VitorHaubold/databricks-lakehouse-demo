@@ -4,7 +4,7 @@ and resources/stockout_radar_context.job.yml, the job that writes the context gr
 Every `jobs/<name>/` folder is a job (folders starting with `_` are skipped). The tasks run as one
 chain, the jobs in `run_after` order, and `dq_checks` runs last, after every job. The context job
 is one wheel task, `context_graph`, with no schedule and no trigger: the deploy runs it after the
-pipeline. Run `make jobs` after adding or removing a job.
+pipeline. Run `stockout-generate` (in the jobs repo) after adding or removing a job.
 """
 
 from pathlib import Path

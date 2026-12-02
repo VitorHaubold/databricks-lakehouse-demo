@@ -4,8 +4,9 @@ A job folder holds numbered steps (`NN_<what>.ipynb` or `.sql`, run in number or
 `settings.yml` (`description`, then `schedule` or `run_after`, and optionally `landing_volume`) and
 optionally a `README.md` and a `contract.json` (the columns a consumer reads, checked by
 `dq_checks`). Dotfiles and subfolders are ignored, so an engineer may keep scratch work
-or tests in a subfolder. Folders starting with `_` are not jobs. Run `make jobs`, or Run all in
-`jobs/_generate`, after adding, renaming or removing a step or a job.
+or tests in a subfolder. Folders starting with `_` are not jobs. In the jobs repo, run
+`stockout-generate`, or Run all in `jobs/_generate`, after adding, renaming or removing a step or
+a job.
 """
 
 import json

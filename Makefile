@@ -5,7 +5,7 @@ MAX_LINES := 300
 SOURCE_GLOBS := '*.py' '*.ts' '*.tsx' '*.sql' '*.tf'
 
 .DEFAULT_GOAL := help
-.PHONY: help setup lint imports unused test test-spark check jobs orchestrator tf-check tf-plan-bootstrap tf-bootstrap tf-plan-aws tf-aws tf-plan-platform tf-platform tf-plan-project tf-project sp-secrets catalogs replay deploy run teardown
+.PHONY: help setup lint imports unused test test-spark check tf-check tf-plan-bootstrap tf-bootstrap tf-plan-aws tf-aws tf-plan-platform tf-platform tf-plan-project tf-project sp-secrets catalogs replay teardown
 
 help: ## List the targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -36,15 +36,10 @@ unused: ## vulture (dead code) and deptry (unused or missing packages)
 test: ## pytest unit tests (without the spark marker)
 	uv run pytest -m "not spark"
 
-test-spark: ## Local PySpark + Delta tests on synthetic data (needs Java 17)
+test-spark: ## Local PySpark + Delta tests on hand-made data (needs Java 17)
 	uv run pytest -m spark
 
 check: lint imports unused test ## Everything that runs in seconds; runs before every commit
-
-jobs: ## Generate resources/jobs/*.job.yml from the jobs/ folders, and the orchestrator
-	uv run stockout-generate
-
-orchestrator: jobs ## Alias of jobs (the orchestrator is written by the same command)
 
 TF_STACKS := infra/aws/bootstrap infra/aws/main infra/databricks/platform infra/databricks/project infra/databricks/account
 BOOTSTRAP := infra/aws/bootstrap
@@ -61,11 +56,11 @@ tf-check: ## terraform fmt -check and validate for every stack
 		|| exit 1; \
 	done
 
-# Plan a stack, then run the plan guard on it: $(call tf-plan,<stack dir>)
+# Plan a stack, then run the plan guard on it: $(call tf-plan,<stack dir>[,<extra plan args>[,<guard args>]])
 define tf-plan
-terraform -chdir=$(1) plan -input=false -out=plan.out
+terraform -chdir=$(1) plan -input=false $(2) -out=plan.out
 terraform -chdir=$(1) show -json plan.out > $(1)/plan.json
-uv run python scripts/plan_guard.py $(1)/plan.json
+uv run python scripts/plan_guard.py $(1)/plan.json $(3)
 endef
 
 tf-plan-bootstrap: ## Plan the state bucket and run the plan guard (no apply)
@@ -104,18 +99,25 @@ tf-platform: tf-plan-platform ## Apply the guarded platform plan (Vitor only)
 	terraform -chdir=$(PLATFORM) apply -input=false plan.out
 	terraform -chdir=$(PLATFORM) output service_principal_application_ids
 
+# The jobs repo, checked out next to this one. The project stack reads its jobs/*/settings.yml.
+JOBS_ROOT ?= ../databricks-lakehouse-demo-jobs
+
+require-jobs-root:
+	@if [ ! -d "$(JOBS_ROOT)/jobs" ]; then echo "$(JOBS_ROOT)/jobs does not exist. Clone https://github.com/VitorHaubold/databricks-lakehouse-demo-jobs next to this repo, or set JOBS_ROOT=<path to the jobs repo>." >&2; exit 1; fi
+
 # Fails unless ENV is dev, staging or prod.
 require-env-value:
 	@case "$(ENV)" in dev|staging|prod) ;; *) echo "ENV must be dev, staging or prod (got '$(ENV)'). Example: make tf-plan-project ENV=dev" >&2; exit 1;; esac
 
 tf-plan-project: export TF_VAR_env = $(ENV)
-tf-plan-project: ## Plan schemas, volumes and grants for ENV=dev|staging|prod, then the plan guard (no apply)
+tf-plan-project: ## Plan schemas, volumes and grants for ENV=dev|staging|prod from the jobs repo (JOBS_ROOT), then the plan guard (no apply)
 	$(MAKE) require-env-value ENV=$(ENV)
+	$(MAKE) require-jobs-root JOBS_ROOT=$(JOBS_ROOT)
 	$(MAKE) require-AWS_PROFILE require-AWS_REGION require-TF_STATE_BUCKET require-DATABRICKS_CONFIG_PROFILE
 	terraform -chdir=$(PROJECT) init -input=false -reconfigure \
 		-backend-config=bucket=$$TF_STATE_BUCKET -backend-config=region=$$AWS_REGION \
 		-backend-config=key=databricks/project/$(ENV).tfstate
-	$(call tf-plan,$(PROJECT))
+	$(call tf-plan,$(PROJECT),-var jobs_root=$(abspath $(JOBS_ROOT)),--repo-root $(abspath $(JOBS_ROOT)))
 
 tf-project: export TF_VAR_env = $(ENV)
 tf-project: tf-plan-project ## Apply the guarded project plan for ENV=... (Vitor only)
@@ -123,9 +125,10 @@ tf-project: tf-plan-project ## Apply the guarded project plan for ENV=... (Vitor
 
 TARGETS ?= env,github
 
-sp-secrets: ## Create SP OAuth secrets into .env and GitHub (Vitor only)
-	$(MAKE) require-DATABRICKS_CONFIG_PROFILE $(if $(findstring github,$(TARGETS)),require-TF_VAR_github_repository)
-	uv run python scripts/sp_secrets.py --targets $(TARGETS)
+# SECRETS_REPO=<owner>/<jobs repo> puts the staging and prod secrets into the jobs repo, which deploys them.
+sp-secrets: ## Create SP OAuth secrets into .env and GitHub; SECRETS_REPO= picks the repo (Vitor only)
+	$(MAKE) require-DATABRICKS_CONFIG_PROFILE $(if $(and $(findstring github,$(TARGETS)),$(if $(SECRETS_REPO),,x)),require-TF_VAR_github_repository)
+	uv run python scripts/sp_secrets.py --targets $(TARGETS) $(if $(SECRETS_REPO),--repo $(SECRETS_REPO))
 
 M5_LANDING = dbfs:/Volumes/$(ENV)_supply_chain/landing/m5
 
@@ -135,36 +138,25 @@ replay: ## Release one staged weekly sales file (WEEK=1..4) into the sales_feed 
 	@case "$(WEEK)" in 1|2|3|4) ;; *) echo "WEEK must be 1, 2, 3 or 4 (got '$(WEEK)')" >&2; exit 1;; esac
 	databricks fs cp -r --overwrite "$(M5_LANDING)/_feed/week=$(WEEK)" "$(M5_LANDING)/sales_feed/week=$(WEEK)"
 
-deploy: ## Deploy the bundle to ENV=dev (staging and prod are deployed by CI)
-	$(MAKE) require-env-value ENV=$(ENV)
-	@if [ "$(ENV)" != "dev" ]; then echo "staging and prod are deployed by CI (ENV=$(ENV))" >&2; exit 1; fi
-	$(MAKE) require-DATABRICKS_CONFIG_PROFILE require-TF_VAR_alert_email
-	databricks bundle deploy -t $(ENV) --var notification_email=$$TF_VAR_alert_email
-
-run: ## Run the pipeline job in ENV=dev
-	$(MAKE) require-env-value ENV=$(ENV)
-	$(MAKE) require-DATABRICKS_CONFIG_PROFILE require-TF_VAR_alert_email
-	databricks bundle run -t $(ENV) --var notification_email=$$TF_VAR_alert_email stockout_radar_pipeline
-
-# People only. Order: dev bundle, project stacks (prod, staging, dev), aws/main. The platform stack and the state bucket stay.
+# People only. Order: project stacks (prod, staging, dev), aws/main. The bundles are destroyed from the jobs repo first. The platform stack and the state bucket stay.
 teardown: export TF_VAR_state_bucket = $(TF_STATE_BUCKET)
-teardown: ## Destroy the dev bundle, the three project stacks and aws/main (Vitor only; needs CONFIRM=yes)
+teardown: ## Destroy the three project stacks and aws/main; prints the bundle commands (Vitor only; needs CONFIRM=yes)
 	@if [ "$(CONFIRM)" != "yes" ]; then \
 		echo "make teardown would destroy, in this order:" >&2; \
-		echo "  1. the dev bundle (job and files): databricks bundle destroy -t dev" >&2; \
+		echo "  1. nothing for the bundles: they live in the jobs repo (the commands are printed for you)" >&2; \
 		echo "  2. the project stack (schemas, volumes, grants, and with them their data) of prod, staging, then dev" >&2; \
 		echo "  3. infra/aws/main (the GitHub OIDC role, the budget and the SNS topic)" >&2; \
-		echo "It leaves the staging and prod bundles (printed for you), the platform stack and the state bucket." >&2; \
+		echo "It leaves the dev, staging and prod bundles (their commands are printed), the platform stack and the state bucket." >&2; \
 		echo "Run it again with CONFIRM=yes to go ahead: make teardown CONFIRM=yes" >&2; \
 		exit 1; \
 	fi
 	$(MAKE) require-AWS_PROFILE require-AWS_REGION require-TF_STATE_BUCKET require-DATABRICKS_CONFIG_PROFILE require-TF_VAR_alert_email require-TF_VAR_github_repository
-	@echo "Staging and prod bundles were deployed by CI as their service principals, so this target does not destroy them."
-	@echo "Run these yourself (they need the application IDs: terraform -chdir=$(PLATFORM) output service_principal_application_ids):"
-	@echo '  databricks bundle destroy -t staging --var run_as_application_id=<application ID of sp_stockout_radar_staging> --var notification_email="$$TF_VAR_alert_email"'
-	@echo '  databricks bundle destroy -t prod --var run_as_application_id=<application ID of sp_stockout_radar_prod> --var app_application_id=<application ID of sp_stockout_radar_app> --var notification_email="$$TF_VAR_alert_email"'
+	@echo "The bundles live in the jobs repo, so this target destroys none of them. Staging and prod were deployed by its CI as service principals."
+	@echo "Run these yourself, from the jobs repo, BEFORE the project stacks go (the staging and prod ones need the application IDs: terraform -chdir=$(PLATFORM) output service_principal_application_ids):"
+	@echo '  databricks bundle destroy -t dev --var notification_email="$$TF_VAR_alert_email" --var platform_version=<pinned in platform.yml>'
+	@echo '  databricks bundle destroy -t staging --var run_as_application_id=<application ID of sp_stockout_radar_staging> --var notification_email="$$TF_VAR_alert_email" --var platform_version=<pinned in platform.yml>'
+	@echo '  databricks bundle destroy -t prod --var run_as_application_id=<application ID of sp_stockout_radar_prod> --var app_application_id=<application ID of sp_stockout_radar_app> --var notification_email="$$TF_VAR_alert_email" --var platform_version=<pinned in platform.yml>'
 	@echo "If a project destroy stops because a schema still holds tables, run DROP SCHEMA ... CASCADE in the SQL editor and run make teardown CONFIRM=yes again."
-	databricks bundle destroy -t dev --auto-approve --var notification_email="$$TF_VAR_alert_email"
 	for env in prod staging dev; do \
 		terraform -chdir=$(PROJECT) init -input=false -reconfigure \
 			-backend-config=bucket=$$TF_STATE_BUCKET -backend-config=region=$$AWS_REGION \

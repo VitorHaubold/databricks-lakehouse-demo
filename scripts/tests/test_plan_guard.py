@@ -142,7 +142,9 @@ def volume(schema, name):
     return rc("databricks_volume", ["create"], after={"schema_name": schema, "name": name})
 
 
-def test_current_schemas_and_volumes_pass():
+def test_current_schemas_and_volumes_pass(tmp_path):
+    for name in ("m5", "open_meteo"):
+        _job(tmp_path, name, 'description: "x"\nlanding_volume: true\n')
     changes = [
         *(
             rc("databricks_schema", ["create"], after={"name": name})
@@ -152,7 +154,7 @@ def test_current_schemas_and_volumes_pass():
         volume("landing", "open_meteo"),
         volume("ops", "checkpoints"),
     ]
-    assert check_plan(plan(*changes)) == []
+    assert check_plan(plan(*changes), repo_root=tmp_path) == []
 
 
 def test_a_schema_that_is_not_the_projects_or_a_volume_without_a_folder_fails(tmp_path):

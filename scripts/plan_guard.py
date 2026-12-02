@@ -169,7 +169,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("plan_json", type=Path, help="output of `terraform show -json plan.out`")
     parser.add_argument("--allow-delete", action="append", default=[], metavar="ADDRESS")
-    parser.add_argument("--repo-root", type=Path, default=REPO_ROOT, help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--repo-root",
+        type=Path,
+        default=REPO_ROOT,
+        help="the folder that holds jobs/<name>/settings.yml (the jobs repo)",
+    )
     args = parser.parse_args(argv)
     try:
         plan = json.loads(args.plan_json.read_text())
