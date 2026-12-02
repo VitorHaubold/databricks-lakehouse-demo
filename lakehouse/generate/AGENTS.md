@@ -20,4 +20,5 @@ Writes the bundle's job files from the job folders: `resources/jobs/<name>.job.y
 | Date | Decision | Reason |
 |---|---|---|
 | 2026-12-01 | The generator moved from `scripts/` into the wheel, and takes the folder as a path (DECISIONS #86). | The jobs leave the platform repo; a platform release must hold the generator. `run_after` is resolved from the job folders themselves, so no Spark is needed. |
+| 2026-12-02 | A `platform.yml` (`version: X.Y.Z`) at the jobs root makes every generated job install that platform release's wheel (DECISIONS #88). | The jobs repo builds no wheel; one pin picks the platform. |
 | 2026-12-01 | A `run_after` table must be created by a job; a platform table (`ops.*`) is not accepted. | Finding platform tables needs Spark through `lakehouse.quality`, and no job has used one. |

@@ -9,6 +9,7 @@ or tests in a subfolder. Folders starting with `_` are not jobs. Run `make jobs`
 """
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,6 +21,14 @@ from lakehouse.validate import Violation, read_job_files, step_names, task_key, 
 
 JOBS_DIR = Path("jobs")
 OUTPUT_DIR = Path("resources/jobs")
+# A repo that holds only jobs pins the platform in `platform.yml` (`version: 2.0.0`); its jobs then
+# install the wheel of that platform release instead of a wheel built from this repository.
+PLATFORM_FILE = "platform.yml"
+LOCAL_WHEELS = ("../../dist/*.whl", "../dist/*.whl")
+RELEASE_WHEEL = (
+    "https://github.com/VitorHaubold/databricks-lakehouse-demo/releases/download/"
+    "platform-v{version}/stockout_radar-{version}-py3-none-any.whl"
+)
 CONDITION = "ANY_UPDATED"
 
 HEADER = (
@@ -192,9 +201,30 @@ def render_job(job: Job) -> str:
     return head + "".join(_task(job, index) for index in range(len(job.steps)))
 
 
+def _wheel(jobs_root: Path) -> str | None:
+    """The release wheel URL pinned in `platform.yml`, or None to keep the local build."""
+    path = jobs_root / PLATFORM_FILE
+    if not path.is_file():
+        return None
+    data = yaml.safe_load(path.read_text()) or {}
+    version = str(data.get("version", "")) if isinstance(data, dict) else ""
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise ValueError(f"{PLATFORM_FILE}: needs `version: <major>.<minor>.<patch>`")
+    return RELEASE_WHEEL.format(version=version)
+
+
+def _with_wheel(text: str, wheel: str | None) -> str:
+    if wheel:
+        for local in LOCAL_WHEELS:
+            text = text.replace(f"- {local}\n", f"- {wheel}\n")
+    return text
+
+
 def write_all(jobs_root: Path, out_root: Path) -> list[Path]:
     """Read `jobs_root/jobs`; write the job files, the orchestrator and the context job under
-    `out_root/resources`; drop stale job files; return the paths written."""
+    `out_root/resources`; drop stale job files; return the paths written. With a `platform.yml`
+    at `jobs_root`, every job installs the pinned platform release's wheel."""
+    wheel = _wheel(jobs_root)
     jobs = load(jobs_root)
     ordered_jobs = ordered(jobs, _declared_by(jobs_root, jobs))
     out = out_root / OUTPUT_DIR
@@ -205,9 +235,9 @@ def write_all(jobs_root: Path, out_root: Path) -> list[Path]:
             stale.unlink()
     written = [out / f"{job.name}.job.yml" for job in jobs]
     for job, path in zip(jobs, written, strict=True):
-        path.write_text(render_job(job))
+        path.write_text(_with_wheel(render_job(job), wheel))
     pipeline = out_root / orchestrator.OUTPUT
-    pipeline.write_text(orchestrator.render([job.name for job in ordered_jobs]))
+    pipeline.write_text(_with_wheel(orchestrator.render([job.name for job in ordered_jobs]), wheel))
     context = out_root / orchestrator.CONTEXT_OUTPUT
-    context.write_text(orchestrator.render_context())
+    context.write_text(_with_wheel(orchestrator.render_context(), wheel))
     return [*written, pipeline, context]
