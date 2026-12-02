@@ -291,6 +291,20 @@ Run by the coordinator (not a subagent). Record each result in `prep/probes-agen
 - [ ] **Step 4:** Once the jobs repo has passed two staging runs and one prod release, print for Vitor the AWS trust change that removes the platform repo (`make tf-aws`).
 - **Rollback:** `git revert` the cleanup PR, or check out `pre-split`. Then do Task 7's rollback.
 
+### Task 9 decisions (2026-12-02, after the split)
+
+Vitor chose to build the App, although P3 was only partial. These decisions override the file list below:
+- **Terraform manages the App.** In `infra/databricks/project`, for staging only, it manages:
+  - the App `mcp-stockout-context` (`databricks_app`, with a `sql_warehouse` resource and `CAN_USE`);
+  - `CAN_USE` on the App for `supply_chain_engineers`;
+  - the App service principal's grants: read on staging, `MODIFY` on `ops.context_calls`;
+  - the restart job, `stockout_radar_context_app_restart`: a wheel task `restart_context_app` scheduled daily at 04:00 UTC, installing the wheel from the release URL via a new Terraform variable, `platform_version`.
+
+  CI applies all of it as the staging service principal. Nothing here is for Vitor to apply.
+- **The App queries as its own service principal**, because P3 found no user-scoped SQL. The call log records the user from `x-forwarded-email`.
+- **App code:** the reusable `jobs-deploy` workflow writes `app.yaml` and `requirements.txt` (the pinned wheel URL with the `context` extra) and runs `databricks apps deploy` after the bundle deploy.
+- **The bridge:** `stockout-context --bridge <app url>` is the laptop client. Local mode stays the fallback.
+
 ### Task 9: The App and its daily restart (only if P1–P3 passed)
 
 **Files:**
