@@ -46,7 +46,7 @@ Any other key is an error (rules `settings.keys`, `settings.description`, `setti
 A job that runs every Monday at 06:00 and keeps files:
 
 ```yaml
-description: EIA weekly U.S. retail fuel prices from Kaggle
+description: EIA weekly U.S. retail fuel prices
 schedule: "0 0 6 ? * MON"
 landing_volume: true
 ```
@@ -74,7 +74,7 @@ A notebook is a script that reads top to bottom, like the worked example in sect
 - No `class`, no decorator and no helper function. If two cells need the same code, write it twice. The only functions allowed are the two that Spark calls for you: `merge_batch(batch, batch_id)` for `foreachBatch` and `simulate_series(pdf)` for `applyInPandas`. Define one in the cell that uses it.
 - Use a loop when the same step runs for a list (`for location in LOCATIONS:`, `for attempt in range(3):`) and keep the body inline.
 - Raise `RuntimeError(f"...")` with a message that says what to check. Never put a secret in it.
-- CI fails a notebook that breaks these rules (rule `notebook.linear`, checked by `lakehouse.validate`; run `uvx --from "stockout-radar @ <wheel URL in the jobs repo's pyproject.toml>" stockout-validate jobs` in the jobs repo on a laptop). `jobs/_generate.ipynb` is platform code and is excluded.
+- CI fails a notebook that breaks these rules (rule `notebook.linear`, checked by `lakehouse.validate`; run `uvx --from "lakehouse-platform @ <wheel URL in the jobs repo's pyproject.toml>" lakehouse-validate --domain <domain> jobs` in the jobs repo on a laptop). `jobs/_generate.ipynb` is platform code and is excluded.
 
 ### Notebooks
 
@@ -82,7 +82,7 @@ A notebook is a script that reads top to bottom, like the worked example in sect
 - Read the catalog and the environment from widgets, with a dev default. Never hard-code a catalog (rule `catalog.hard_coded`):
 
   ```python
-  dbutils.widgets.text("catalog", "dev_supply_chain")
+  dbutils.widgets.text("catalog", "dev_acme")
   dbutils.widgets.text("env", "dev")
   catalog = dbutils.widgets.get("catalog")
   env = dbutils.widgets.get("env")
@@ -100,7 +100,7 @@ A notebook is a script that reads top to bottom, like the worked example in sect
   """)
   ```
 
-  Write the column list out in full: a column list built in Python (`", ".join(...)`) cannot be read by the check that compares your code with the tables. A table made only with `saveAsTable`, `writeTo` or `CREATE TABLE ... AS SELECT` has no `CREATE` the check can read, so it is not allowed either. One exception exists, agreed with Vitor: `bronze.m5_sales_wide` has 702 day columns, so `jobs/m5/02_bronze.ipynb` writes it with `saveAsTable` and leaves it undeclared (with a comment saying why); the drift check skips it. Ask before you do the same.
+  Write the column list out in full: a column list built in Python (`", ".join(...)`) cannot be read by the check that compares your code with the tables. A table made only with `saveAsTable`, `writeTo` or `CREATE TABLE ... AS SELECT` has no `CREATE` the check can read, so it is not allowed either. One exception exists, agreed with Vitor: a bronze table with hundreds of columns (the example domain has one with 702 day columns) is written with `saveAsTable` and left undeclared, with a comment saying why; the drift check skips it. Ask before you do the same.
 - Upsert with `MERGE`, so a re-run gives the same table.
 - Adding a column later: add it to the `CREATE` in the same pull request, and turn on schema evolution for that one write with `.option("mergeSchema", "true")`. Never turn it on for the whole session. Dropping or renaming a column is not automatic: ask Vitor.
 
@@ -165,27 +165,27 @@ def merge_batch(batch, batch_id):
     .trigger(availableNow=True).foreachBatch(merge_batch).start().awaitTermination())
 ```
 
-Why: only new bronze rows are checked and merged, so a run with nothing new costs almost nothing. The checkpoint lives in `ops/checkpoints/<name>`; deleting that folder reprocesses all of bronze. See `jobs/open_meteo/03_silver.ipynb` for the full version and `jobs/m5/04_silver_sales.ipynb` for two streams into one table. A small table needs no stream: read bronze, transform, `check`, and `MERGE` the rows that changed, as `jobs/m5/03_silver_reference.ipynb` does, one cell per table.
+Why: only new bronze rows are checked and merged, so a run with nothing new costs almost nothing. The checkpoint lives in `ops/checkpoints/<name>`; deleting that folder reprocesses all of bronze. The jobs repo's example jobs have full versions, including two streams into one table. A small table needs no stream: read bronze, transform, `check`, and `MERGE` the rows that changed, one cell per table.
 
 ## 4. Credentials
 
 Never put a key in code, in `.env`, in a job parameter or in a log line. A notebook reads it when it runs:
 
 ```python
-key = dbutils.secrets.get(scope=f"supply_chain_{env}", key="<job>_<name>")
+key = dbutils.secrets.get(scope=f"acme_{env}", key="<job>_<name>")
 ```
 
-Name the key after your job, for example `fred_api_key`. This is how `jobs/m5/01_ingest.ipynb` reads its Kaggle token (only when it needs to download). The key goes into the scope from a scratch notebook in your user folder (dev) or from a workspace admin (staging and prod). The steps are in the [RUNBOOK](RUNBOOK.md), "Set or rotate a source API key".
+Name the key after your job, for example `fred_api_key`. The scope is `<domain>_<env>`. A source job reads its token this way, only when it needs to download. The key goes into the scope from a scratch notebook in your user folder (dev) or from a workspace admin (staging and prod). The steps are in the [RUNBOOK](RUNBOOK.md), "Set or rotate a source API key".
 
 Never commit notebook output. The Git folder's default is to not commit it.
 
 ## 5. Run it in dev
 
-Dev is free. In `dev_supply_chain` you can create, change and drop what you like, by hand or in code. Staging and prod get only what your committed code creates.
+Dev is free. In `dev_<domain>` you can create, change and drop what you like, by hand or in code. Staging and prod get only what your committed code creates.
 
 1. In the workspace, create a Git folder from the jobs repo and a branch from `main` (**Git** next to the folder name, **Create Branch**).
 2. Write your steps and `settings.yml` in `jobs/<name>/`.
-3. If your job has `landing_volume: true`, the dev volume does not exist yet. Create it once in a scratch cell: `CREATE VOLUME IF NOT EXISTS dev_supply_chain.landing.<name>`. Never put this in a step. In staging and prod CI creates the volume.
+3. If your job has `landing_volume: true`, the dev volume does not exist yet. Create it once in a scratch cell: `CREATE VOLUME IF NOT EXISTS dev_<domain>.landing.<name>`. Never put this in a step. In staging and prod CI creates the volume.
 4. Run your notebooks and SQL one at a time, as you would anywhere.
 5. Open `jobs/_generate` and click **Run all**. It writes the job definition under `resources/jobs/`. Do this each time you add, rename or remove a step or a job.
 6. In the Git dialog, **Commit & Push**.
@@ -227,7 +227,7 @@ landing_volume: true
 ```python
 %pip install kagglehub
 # cell
-dbutils.widgets.text("catalog", "dev_supply_chain")
+dbutils.widgets.text("catalog", "dev_acme")
 catalog = dbutils.widgets.get("catalog")
 # cell
 import os
@@ -250,7 +250,7 @@ display(dbutils.fs.ls(target_dir))
 ### `jobs/fuel_prices/02_bronze.ipynb`
 
 ```python
-dbutils.widgets.text("catalog", "dev_supply_chain")
+dbutils.widgets.text("catalog", "dev_acme")
 catalog = dbutils.widgets.get("catalog")
 # cell
 bronze = f"{catalog}.bronze.fuel_prices_weekly"
@@ -300,7 +300,7 @@ print(f"loaded {count:,} new rows into {bronze}")
 ### `jobs/fuel_prices/03_silver.ipynb`
 
 ```python
-dbutils.widgets.text("catalog", "dev_supply_chain")
+dbutils.widgets.text("catalog", "dev_acme")
 catalog = dbutils.widgets.get("catalog")
 # cell
 bronze = f"{catalog}.bronze.fuel_prices_weekly"
@@ -407,7 +407,7 @@ WHEN NOT MATCHED THEN INSERT *;
 ### The steps
 
 1. **Build it.** In your Git folder, on a new branch, create `jobs/fuel_prices/` with the five files above.
-2. **Dev volume.** Run `CREATE VOLUME IF NOT EXISTS dev_supply_chain.landing.fuel_prices` once in a scratch cell.
+2. **Dev volume.** Run `CREATE VOLUME IF NOT EXISTS dev_<domain>.landing.fuel_prices` once in a scratch cell.
 3. **Run it in dev.** Run the four steps one at a time and check each table. Then open `jobs/_generate` and click **Run all**.
 4. **Commit & Push.** Use the Git dialog, in the Git folder of the jobs repo. The commit holds your five files and the generated files under `resources/jobs/`.
 5. **Deploy and run in dev.** **Deployments**, target **dev**, **Deploy**. Run `[dev <your user>] fuel_prices` from **Jobs**. It must end `SUCCESS`.
@@ -417,6 +417,6 @@ WHEN NOT MATCHED THEN INSERT *;
 
 ## 9. Existing jobs
 
-Read them as examples: `jobs/m5/` has a download with a secret, a bronze load of four tables, incremental silver and a reconciliation step; `jobs/open_meteo/` has an API client and an incremental silver stream; `jobs/conformed_dimensions/` is plain SQL steps with `run_after` on the silver tables it reads; `jobs/stockout_risk/` is a datamart: a simulation notebook, SQL facts and a view that read the silver tables, a notebook summary, a `09_gold_checks` step that fails the job on stale gold, a `contract.json` for the app and an `analysis/` folder of example queries.
+Read them as examples: the jobs repo's `jobs/` folder holds a source job with a download and a secret, a bronze load of several tables, incremental silver and a reconciliation step; one with an API client and an incremental silver stream; conformed dimensions as plain SQL steps with `run_after` on the silver tables they read; and a datamart with a simulation notebook, SQL facts and a view, a gold checks step that fails the job on stale gold, a `contract.json` for the consumer app and an `analysis/` folder of example queries.
 
 Two things beyond a plain job: a job folder may hold a `contract.json` (a table or view to the columns and types a consumer reads; the pipeline's last task, `dq_checks`, fails when one is missing or retyped), and every SQL step receives the job parameter `as_of_date` next to `catalog` (a notebook reads it as a widget).

@@ -1,4 +1,4 @@
-title = "stockout-radar gitleaks config"
+title = "lakehouse platform gitleaks config"
 
 [extend]
 useDefault = true

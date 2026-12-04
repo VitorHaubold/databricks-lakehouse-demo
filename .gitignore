@@ -9,7 +9,7 @@ kaggle.json
 # Personal notes and design scratch (never public)
 prep/
 
-# Data and generated output (M5 data must never be committed)
+# Data and generated output (source data must never be committed)
 data/
 reports/
 *.zip

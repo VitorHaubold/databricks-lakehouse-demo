@@ -6,21 +6,21 @@ Who can change what in each environment, what enforces it, and how to check it y
 
 ```mermaid
 flowchart LR
-  eng["Engineers<br/>supply_chain_engineers"]
+  eng["Engineers<br/>[domain]_engineers"]
   subgraph gh["GitHub"]
     pr["Jobs repo pull request<br/>CI checks"] -->|if green| main["Merge to main"] -->|"staging passed, you tag it"| disp["Tag v*<br/>prod environment"]
   end
   subgraph ws["Databricks workspace"]
-    dev[("dev_supply_chain<br/>sandbox")]
-    stg[("staging_supply_chain<br/>prod-like gate")]
-    prd[("prod_supply_chain<br/>locked")]
+    dev[("dev_[domain]<br/>sandbox")]
+    stg[("staging_[domain]<br/>prod-like gate")]
+    prd[("prod_[domain]<br/>locked")]
   end
   eng -->|own bundle copy of the jobs repo, edits in the UI| dev
   eng -->|open PR| pr
-  main -->|"CI as sp_stockout_radar_staging: deploy + full run"| stg
-  disp -->|"CI as sp_stockout_radar_prod: deploy"| prd
-  ana["Analysts<br/>supply_chain_analysts"] -->|SELECT datamarts, conformed| prd
-  app["Stockout Radar app<br/>sp_stockout_radar_app"] -->|"SELECT stockout_risk, ops; run the pipeline"| prd
+  main -->|"CI as sp_[project]_staging: deploy + full run"| stg
+  disp -->|"CI as sp_[project]_prod: deploy"| prd
+  ana["Analysts<br/>[domain]_analysts"] -->|SELECT datamarts, conformed| prd
+  app["Consumer app<br/>sp_[project]_app"] -->|"SELECT marts, ops; run the pipeline"| prd
 ```
 
 People change dev directly. Staging and prod change only through a merged pull request, deployed by CI as each environment's service principal. Hand edits belong in dev: staging is only a useful test while it matches what prod will run.
@@ -29,12 +29,12 @@ People change dev directly. Staging and prod change only through a merged pull r
 
 | Identity | Kind | Used by | Can write |
 |---|---|---|---|
-| `supply_chain_engineers` | Account group | Engineers | dev |
-| `supply_chain_analysts` | Account group | Analysts | nothing |
-| `sp_stockout_radar_staging` | Service principal | CI staging deploy, `run_as` of the staging job | staging |
-| `sp_stockout_radar_prod` | Service principal | CI prod deploy, `run_as` of the prod job; owns prod objects | prod |
-| `sp_stockout_radar_app` | Service principal | The Next.js app (OAuth M2M) | nothing; may run the prod job |
-| `mcp-stockout-context` (service principal created with the App) | Service principal | The context App in staging | `ops.context_calls` (and, through the schema grant, any table of `ops`) |
+| `<domain>_engineers` | Account group | Engineers | dev |
+| `<domain>_analysts` | Account group | Analysts | nothing |
+| `sp_<project>_staging` | Service principal | CI staging deploy, `run_as` of the staging job | staging |
+| `sp_<project>_prod` | Service principal | CI prod deploy, `run_as` of the prod job; owns prod objects | prod |
+| `sp_<project>_app` | Service principal | A consumer app (OAuth M2M), for example the example domain's Next.js app | nothing; may run the prod job |
+| `mcp-<project with dashes>-context` (service principal created with the App) | Service principal | The context App in staging | `ops.context_calls` (and, through the schema grant, any table of `ops`) |
 
 Grants go to groups and service principals, never to individual users ([NAMING.md](NAMING.md)). Service principal secrets are created by `scripts/sp_secrets.py`, never by Terraform, so they never reach Terraform state.
 
@@ -42,30 +42,30 @@ Grants go to groups and service principals, never to individual users ([NAMING.m
 
 Defined in [infra/databricks/platform/catalogs.tf](../infra/databricks/platform/catalogs.tf) (catalog level) and [infra/databricks/project/grants.tf](../infra/databricks/project/grants.tf) (schema level, one state per environment).
 
-| Who | dev_supply_chain | staging_supply_chain | prod_supply_chain |
+| Who | dev_<domain> | staging_<domain> | prod_<domain> |
 |---|---|---|---|
 | Engineers | `ALL_PRIVILEGES` | read; read/write the landing volumes | read; read/write the landing volumes |
 | Analysts | none | none | `SELECT` on each datamart and `conformed` |
-| App | none | none | `SELECT` on `stockout_risk` and `ops` (views run with their owner's rights, so not on `conformed`) |
+| App | none | none | `SELECT` on every mart of `platform.yml` and on `ops` (views run with their owner's rights, so not on `conformed`) |
 | Staging SP | none | create, modify and read every project schema | none |
 | Prod SP | none | none | create, modify and read every project schema |
-| Context App's SP | none | `USE_CATALOG`; `SELECT` on `bronze`, `silver`, `conformed`, `gold`, `stockout_risk` and `ops`; `MODIFY` on `ops` | none |
+| Context App's SP | none | `USE_CATALOG`; `SELECT` on `bronze`, `silver`, `conformed`, `gold`, every mart and `ops`; `MODIFY` on `ops` | none |
 
 Both resources are `databricks_grants`, which is **authoritative**: Terraform owns the complete list. A grant added by hand in the UI appears as drift in the next `make tf-plan-project ENV=prod` and is removed by the next apply ([RUNBOOK.md](RUNBOOK.md), "Terraform drift demo").
 
 ## The context App
 
-The MCP server `stockout-context` runs in staging only, as the Databricks App `mcp-stockout-context` ([context_app.tf](../infra/databricks/project/context_app.tf), applied by the staging deploy; DECISIONS #90). The jobs repo's `deploy.yml` deploys its code after the bundle, as the staging service principal, from that principal's own workspace folder.
+The MCP server `lakehouse-context` runs in staging only, as the Databricks App `mcp-<project with dashes>-context` ([context_app.tf](../infra/databricks/project/context_app.tf), applied by the staging deploy; DECISIONS #90). The jobs repo's `deploy.yml` deploys its code after the bundle, as the staging service principal, from that principal's own workspace folder.
 
 | Question | Answer |
 |---|---|
-| Who can use it | The group `supply_chain_engineers` (`CAN_USE`), and workspace admins. The service principal that applies the stack keeps `CAN_MANAGE`. Every call comes through the Databricks Apps proxy, which signs the caller in; the laptop bridge (`stockout-context --bridge <url>`) sends the engineer's CLI token |
-| What it can read | It queries as its own service principal, not as the caller, because the forwarded user token is refused for a bearer caller. So any engineer using it sees what that principal reads: `USE_CATALOG` on `staging_supply_chain`, `SELECT` on `bronze`, `silver`, `conformed`, `gold`, `stockout_risk` and `ops`. Engineers already read all of staging, so it shows them nothing new, but it does not narrow them either, and a future narrower group would see the same as an engineer here |
+| Who can use it | The group `<domain>_engineers` (`CAN_USE`), and workspace admins. The service principal that applies the stack keeps `CAN_MANAGE`. Every call comes through the Databricks Apps proxy, which signs the caller in; the laptop bridge (`lakehouse-context --bridge <url>`) sends the engineer's CLI token |
+| What it can read | It queries as its own service principal, not as the caller, because the forwarded user token is refused for a bearer caller. So any engineer using it sees what that principal reads: `USE_CATALOG` on `staging_<domain>`, `SELECT` on `bronze`, `silver`, `conformed`, `gold`, every mart and `ops`. Engineers already read all of staging, so it shows them nothing new, but it does not narrow them either, and a future narrower group would see the same as an engineer here |
 | What it can write | `MODIFY` on the `ops` schema, because a grant on the single table `ops.context_calls` needs that table to exist when Terraform applies, and the pipeline creates it afterwards. Its code only inserts into `ops.context_calls` |
-| What the call log records | One row per tool call in `staging_supply_chain.ops.context_calls`: when, the caller's email (the proxy header `x-forwarded-email`), the tool name, for `validate` the ids of the rules that failed, and whether the call ended in an error. Never the arguments (the files an agent sends) or the answer. A failed write logs a warning and never fails the call |
-| How admins read it | `SELECT tool, count(*) FROM staging_supply_chain.ops.context_calls GROUP BY tool`, and `explode(split(rule_ids, ','))` for the rules agents break most |
+| What the call log records | One row per tool call in `staging_<domain>.ops.context_calls`: when, the caller's email (the proxy header `x-forwarded-email`), the tool name, for `validate` the ids of the rules that failed, and whether the call ended in an error. Never the arguments (the files an agent sends) or the answer. A failed write logs a warning and never fails the call |
+| How admins read it | `SELECT tool, count(*) FROM staging_<domain>.ops.context_calls GROUP BY tool`, and `explode(split(rule_ids, ','))` for the rules agents break most |
 | What the log cannot prove | Which rules an agent read or obeyed: context lives on the client (design, non-goals). It shows who asked the platform what |
-| What stops it | A Free Edition App stops 24 hours after each start. The job `stockout_radar_context_app_restart` (Terraform, 04:00 UTC) restarts it, as the service principal that applied the stack |
+| What stops it | A Free Edition App stops 24 hours after each start. The job `<project>_context_app_restart` (Terraform, 04:00 UTC) restarts it, as the service principal that applied the stack |
 
 Two grants of this App are in stacks CI does not apply: the platform stack's authoritative catalog grants and warehouse permissions do not list the App's service principal, so its next apply would remove them (comments in [catalogs.tf](../infra/databricks/platform/catalogs.tf) and [warehouse.tf](../infra/databricks/platform/warehouse.tf)).
 
@@ -75,22 +75,22 @@ Source API keys live in one Databricks secret scope per environment, defined in 
 
 | Scope | Who can read | Who can write |
 |---|---|---|
-| `supply_chain_dev` | Engineers (dev jobs run as the engineer) | Engineers (`WRITE`), for the sources they own |
-| `supply_chain_staging` | `sp_stockout_radar_staging` | Workspace admins |
-| `supply_chain_prod` | `sp_stockout_radar_prod` | Workspace admins |
+| `<domain>_dev` | Engineers (dev jobs run as the engineer) | Engineers (`WRITE`), for the sources they own |
+| `<domain>_staging` | `sp_<project>_staging` | Workspace admins |
+| `<domain>_prod` | `sp_<project>_prod` | Workspace admins |
 
 Terraform creates the scopes and who may use them, never a value, so no key reaches Terraform state or a laptop's `.env`. The owner of a source puts its key in from a scratch notebook with the Databricks SDK (`dbutils.secrets` can only read, and the UI can't add values): the engineer in dev, a workspace admin in staging and prod, so engineers never hold production credentials ([RUNBOOK.md](RUNBOOK.md), "Set or rotate a source API key"). A job reads a key at run time with `dbutils.secrets.get`; Databricks redacts the literal value in notebook and job output (not a transformed one), and the CLI and API return values unredacted to whoever may read the scope. Never put a key in code, a committed notebook, a job parameter or a log line.
 
 ## Jobs and the code they run
 
-Defined in the [jobs repo](https://github.com/VitorHaubold/databricks-lakehouse-demo-jobs): its `databricks.yml`, `resources/stockout_radar_pipeline.job.yml` and the `jobs/<name>/` folders (their job files are generated into `resources/jobs/`). This repo holds the platform they run on: the wheel and the reusable workflows.
+Defined in the [jobs repo](https://github.com/VitorHaubold/databricks-lakehouse-demo-jobs): its `databricks.yml`, `resources/<project>_pipeline.job.yml` and the `jobs/<name>/` folders (their job files are generated into `resources/jobs/`). This repo holds the platform they run on: the wheel and the reusable workflows.
 
-There are five jobs: `m5`, `open_meteo`, `conformed_dimensions`, `stockout_risk` and the orchestrator `stockout_radar_pipeline`, which runs the other four in order and then `dq_checks`. Every job of an environment runs as that environment's identity, so a child job has the same rights as the orchestrator that starts it. The app may run the orchestrator only: it has `CAN_MANAGE_RUN` on `stockout_radar_pipeline`.
+The jobs are one job per source and mart (a source job such as `fuel_prices`, conformed dimensions, each mart) and the orchestrator `<project>_pipeline`, which runs them in order and then `dq_checks`. Every job of an environment runs as that environment's identity, so a child job has the same rights as the orchestrator that starts it. The app may run the orchestrator only: it has `CAN_MANAGE_RUN` on `<project>_pipeline`.
 
 | | dev | staging | prod |
 |---|---|---|---|
 | Bundle mode | `development`: one prefixed copy per engineer | `production` | `production` |
-| Runs as | the engineer | `sp_stockout_radar_staging` | `sp_stockout_radar_prod` |
+| Runs as | the engineer | `sp_<project>_staging` | `sp_<project>_prod` |
 | Deployed to | `/Workspace/Users/<engineer>/.bundle/…` | `/Workspace/Users/<staging SP>/.bundle/…` | `/Workspace/Users/<prod SP>/.bundle/…` |
 | Engineers on the job | `CAN_MANAGE` | `CAN_VIEW` | `CAN_VIEW` |
 | Others | none | none | app: `CAN_MANAGE_RUN` on the orchestrator |
@@ -102,7 +102,7 @@ The jobs read their SQL files and notebooks from the deployment folder at run ti
 The last task of every run fails the run, with one error that lists every problem, when:
 - a quality rule of the run failed (stale gold or a wrong risk row count fails the mart job's own `gold_checks` step);
 - a table differs from the schema the code declares (the `CREATE` statements, silver and ops specs and bronze schemas): a missing table, a missing or unexpected column, or a different type, as `schema drift <schema>.<table>: ...`. Tables the code does not declare are ignored; views are checked only through the contract;
-- a table or view the app reads lacks a column or type listed in the jobs repo's `jobs/stockout_risk/contract.json`, as `contract <schema>.<table>: ...`.
+- a table or view the app reads lacks a column or type listed in the jobs repo's `jobs/<mart>/contract.json`, as `contract <schema>.<table>: ...`.
 
 It runs in every environment, so a hand-made change to a table in staging or prod fails the next run. See [RUNBOOK.md](RUNBOOK.md), "Change a table's columns".
 
@@ -141,11 +141,11 @@ A pull request requests a review from the owners of every file it touches, never
 
 | Question | Command |
 |---|---|
-| Who has what on a catalog or schema? | `SHOW GRANTS ON CATALOG prod_supply_chain;` and `SHOW GRANTS ON SCHEMA prod_supply_chain.stockout_risk;` in the SQL editor |
+| Who has what on a catalog or schema? | `SHOW GRANTS ON CATALOG prod_<domain>;` and `SHOW GRANTS ON SCHEMA prod_<domain>.<mart>;` in the SQL editor |
 | Has anyone changed grants by hand? | `make tf-plan-project ENV=prod` (should say No changes); the last `deploy` and `release` run summaries of the jobs repo show the plan too |
 | Who can act as a service principal? | The rule set call under Known limits (read-only) |
-| Who can change what the prod job runs? | `databricks jobs get <job id>` shows each task's file path (run it for each of the five jobs); `databricks permissions get directories <object id of that folder>` lists who can write it |
-| Who can edit or run the prod job? | `databricks permissions get jobs <job id of stockout_radar_pipeline>` |
+| Who can change what the prod job runs? | `databricks jobs get <job id>` shows each task's file path (run it for each job); `databricks permissions get directories <object id of that folder>` lists who can write it |
+| Who can edit or run the prod job? | `databricks permissions get jobs <job id of the orchestrator>` |
 | Did the last prod run succeed fully? | `databricks jobs list-runs --job-id <orchestrator job id> --limit 1` and check `result_state` is `SUCCESS` |
 
 ## Found and fixed
@@ -161,7 +161,7 @@ A pull request requests a review from the owners of every file it touches, never
 - **One workspace.** Free Edition has no account console, so the three catalogs can't be bound to separate workspaces. [infra/databricks/account](../infra/databricks/account) holds that setup as code: one workspace per environment, the prod catalog bound read-only into dev, and a cluster policy. CI validates it; nobody applies it.
 - **MANAGE on the catalog is a broad right.** To update schemas and grants that Vitor created, each environment's SP holds `MANAGE` on its own catalog, which also lets it change grants there. It is limited to that catalog and exercised only by the guarded project plan. `MANAGE` is a documented catalog privilege but was not confirmed on this metastore: the first `make tf-platform` apply proves it (an error naming the privilege means the SPs need ownership of the schemas instead).
 - **The SP sees every grant of its catalog.** With `MANAGE`, CI's plan (run as the SP) sees the same grants an admin's plan does, so the earlier difference for the landing schema's engineer grant should disappear.
-- **"Nobody else can act as a service principal" is checked, not enforced.** Who may use a service principal is set by its account rule set, and Free Edition's account access-control API answers read-only checks, but Terraform doesn't manage it here. On 2026-11-30 `sp_stockout_radar_staging` had exactly one `servicePrincipal.manager` grant. Check it with the SDK, read-only: `w.account_access_control_proxy.get_rule_set(name=f"accounts/{account_id}/servicePrincipals/{application_id}/ruleSets/default", etag="")` and look for any principal besides the expected manager.
+- **"Nobody else can act as a service principal" is checked, not enforced.** Who may use a service principal is set by its account rule set, and Free Edition's account access-control API answers read-only checks, but Terraform doesn't manage it here. On 2026-11-30 `sp_<project>_staging` had exactly one `servicePrincipal.manager` grant. Check it with the SDK, read-only: `w.account_access_control_proxy.get_rule_set(name=f"accounts/{account_id}/servicePrincipals/{application_id}/ruleSets/default", etag="")` and look for any principal besides the expected manager.
 - **Analysts have no sandbox and no row filter.** The per-state row filter was cut ([DESIGN.md](DESIGN.md), cut order).
 - **No group sync from an identity provider.** The groups were created in the workspace UI ([DECISIONS #47](DECISIONS.md)). In a company they would be synced from the identity provider to both Databricks and GitHub teams.
 

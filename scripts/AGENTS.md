@@ -1,7 +1,7 @@
 # scripts
 
 ## Purpose
-Repo scripts that run on a laptop, started by Make targets (`plan_guard.py`, `sp_secrets.py` and `create_catalogs.py`). The job generator is `lakehouse.generate` (`stockout-generate`, run in the jobs repo), not a script. They are not packages: the Python packages never import them. Their tests live in `scripts/tests/`.
+Repo scripts that run on a laptop, started by Make targets (`plan_guard.py`, `sp_secrets.py` and `create_catalogs.py`). The job generator is `lakehouse.generate` (`lakehouse-generate`, run in the jobs repo), not a script. They are not packages: the Python packages never import them. Their tests live in `scripts/tests/`.
 
 ## Must not
 - Commit data. Generated files stay out of git (tests write them to a temporary folder).
