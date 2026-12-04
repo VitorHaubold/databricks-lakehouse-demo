@@ -51,7 +51,7 @@ def log_run(
 
     Call it at the end of a step: `log_run(spark, catalog, run_id, "silver", rows, started)`,
     with `started = datetime.now(UTC)` taken at the top. The environment is the catalog's prefix
-    (`dev_supply_chain` is `dev`). A step that fails never reaches this line; the job run shows it.
+    (`dev_acme` is `dev`). A step that fails never reaches this line; the job run shows it.
     """
     env = catalog.split("_", 1)[0]
     row = (run_id, task, env, rows_out, rows_out, "success", started_ts, datetime.now(UTC))

@@ -12,22 +12,21 @@ from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+from lakehouse.config import catalog_for
 from lakehouse.context import answers
-from lakehouse.context.live import STAGING
 
 log = logging.getLogger(__name__)
 
 Query = Callable[[str], list[dict]]
 Record = Callable[[str, str, list[str], bool], None]  # email, tool, failed rule ids, ok
 
-TABLE = f"{STAGING}.ops.context_calls"
 TOOL = re.compile(r"[a-z][a-z_]{0,39}")
 RULE = re.compile(r"[a-z][a-z_.]{0,59}")
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}")
 EMAIL_HEADER = "x-forwarded-email"
 
 
-def insert_sql(email: str, tool: str, rule_ids: list[str], ok: bool) -> str:
+def insert_sql(domain: str, email: str, tool: str, rule_ids: list[str], ok: bool) -> str:
     """The INSERT of one call. A value that does not match its pattern is replaced by an empty
     text (a tool name by `unknown`) and a rule id that does not match is dropped."""
     ids = ",".join(i for i in rule_ids if RULE.fullmatch(i))
@@ -37,20 +36,21 @@ def insert_sql(email: str, tool: str, rule_ids: list[str], ok: bool) -> str:
         ids,
     )
     return (
-        f"INSERT INTO {TABLE} (called_ts, user_email, tool, rule_ids, ok) "
+        f"INSERT INTO {catalog_for('staging', domain)}.ops.context_calls "
+        "(called_ts, user_email, tool, rule_ids, ok) "
         f"VALUES (current_timestamp(), '{values[0]}', '{values[1]}', '{values[2]}', "
         f"{'true' if ok else 'false'})"
     )
 
 
-def recorder(query: Query) -> Record:
+def recorder(query: Query, domain: str) -> Record:
     """A `Record` that writes each call to `ops.context_calls` on one background thread, so a
     warehouse that is still starting never delays an answer, and a failed write is a warning."""
     pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="context-calls")
 
     def insert(email: str, tool: str, rule_ids: list[str], ok: bool) -> None:
         try:
-            query(insert_sql(email, tool, rule_ids, ok))
+            query(insert_sql(domain, email, tool, rule_ids, ok))
         except Exception as error:
             reason = str(error).splitlines()[0] if str(error) else type(error).__name__
             log.warning("A tool call was not logged: %s", reason[:200])
@@ -67,7 +67,7 @@ def _is_error(result: Any) -> bool:
     return bool(getattr(result, "is_error", False))
 
 
-def _failed_rules(tool: str, arguments: Any) -> list[str]:
+def _failed_rules(tool: str, arguments: Any, domain: str) -> list[str]:
     """The rule ids `validate` reports for the files it was given; the files are read to find
     them and are never stored."""
     files = arguments.get("files") if isinstance(arguments, dict) else None
@@ -75,21 +75,23 @@ def _failed_rules(tool: str, arguments: Any) -> list[str]:
         return []
     if not all(isinstance(k, str) and isinstance(v, str) for k, v in files.items()):
         return []
-    return answers.failed_rule_ids(files)
+    return answers.failed_rule_ids(files, domain)
 
 
-def _log_call(record: Record, ctx: Any, ok: bool) -> None:
+def _log_call(record: Record, domain: str, ctx: Any, ok: bool) -> None:
     try:
         params = ctx.params or {}
         tool = str(params.get("name", ""))
         headers = getattr(ctx.request, "headers", None)
         email = str(headers.get(EMAIL_HEADER, "")) if headers is not None else ""
-        record(email, tool, _failed_rules(tool, params.get("arguments")), ok)
+        record(email, tool, _failed_rules(tool, params.get("arguments"), domain), ok)
     except Exception as error:
         log.warning("A tool call was not logged: %s", type(error).__name__)
 
 
-def middleware(record: Record) -> Callable[[Any, Callable[[Any], Awaitable[Any]]], Awaitable[Any]]:
+def middleware(
+    record: Record, domain: str
+) -> Callable[[Any, Callable[[Any], Awaitable[Any]]], Awaitable[Any]]:
     """Server middleware that calls `record` after every `tools/call`, whether it answered, ended
     in an error result or raised."""
 
@@ -102,6 +104,6 @@ def middleware(record: Record) -> Callable[[Any, Callable[[Any], Awaitable[Any]]
             ok = not _is_error(result)
             return result
         finally:
-            _log_call(record, ctx, ok)
+            _log_call(record, domain, ctx, ok)
 
     return log_tool_call

@@ -1,21 +1,21 @@
 [project]
-name = "stockout-radar"
-version = "2.1.0"
-description = "Databricks lakehouse that shows which stores risk running out of an item next week."
+name = "lakehouse-platform"
+version = "3.0.0"
+description = "A Databricks lakehouse platform: job folders, quality checks, a job graph and an agent context server."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12,<3.13"
 dependencies = ["pyyaml>=6.0.4"]
 
-# The agent context server (`stockout-context`); job runs never install it.
+# The agent context server (`lakehouse-context`); job runs never install it.
 [project.optional-dependencies]
 context = ["mcp>=2,<3", "databricks-sdk>=0.171.0"]
 
 [project.scripts]
-stockout-context = "lakehouse.context.server:main"
-stockout-generate = "lakehouse.generate:main"
-stockout-radar-task = "lakehouse.tasks:main"
-stockout-validate = "lakehouse.validate:main"
+lakehouse-context = "lakehouse.context.server:main"
+lakehouse-generate = "lakehouse.generate:main"
+lakehouse-task = "lakehouse.tasks:main"
+lakehouse-validate = "lakehouse.validate:main"
 
 [build-system]
 requires = ["uv_build>=0.8,<1"]

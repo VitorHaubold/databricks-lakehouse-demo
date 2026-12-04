@@ -6,6 +6,7 @@ import yaml
 from lakehouse.generate import main, write_all
 
 SETTINGS = "description: A test job\n"
+PLATFORM = "domain: acme\nproject: demo_project\nmarts: [fuel_prices]\n"
 
 
 def make_job(root, name, settings=SETTINGS, steps=("01_load.ipynb",), table=None):
@@ -27,6 +28,8 @@ def make_job(root, name, settings=SETTINGS, steps=("01_load.ipynb",), table=None
 
 
 def generate(root):
+    if not (root / "platform.yml").exists():
+        (root / "platform.yml").write_text(PLATFORM)
     return write_all(root, root)
 
 
@@ -38,8 +41,8 @@ def render(root, name):
 
 def pipeline_order(root):
     generate(root)
-    text = (root / "resources" / "stockout_radar_pipeline.job.yml").read_text()
-    tasks = yaml.safe_load(text)["resources"]["jobs"]["stockout_radar_pipeline"]["tasks"]
+    text = (root / "resources" / "demo_project_pipeline.job.yml").read_text()
+    tasks = yaml.safe_load(text)["resources"]["jobs"]["demo_project_pipeline"]["tasks"]
     return [task["task_key"] for task in tasks]
 
 
@@ -162,14 +165,14 @@ def test_the_pipeline_follows_run_after_and_breaks_ties_by_name(tmp_path):
 
 
 def test_the_orchestrator_name_is_taken(tmp_path):
-    make_job(tmp_path, "stockout_radar_pipeline")
-    with pytest.raises(ValueError, match="stockout_radar_pipeline"):
+    make_job(tmp_path, "demo_project_pipeline")
+    with pytest.raises(ValueError, match="demo_project_pipeline"):
         generate(tmp_path)
 
 
 def test_the_context_job_name_is_taken(tmp_path):
-    make_job(tmp_path, "stockout_radar_context")
-    with pytest.raises(ValueError, match="stockout_radar_context"):
+    make_job(tmp_path, "demo_project_context")
+    with pytest.raises(ValueError, match="demo_project_context"):
         generate(tmp_path)
 
 
@@ -189,7 +192,7 @@ def test_generating_twice_gives_the_same_files_and_names_the_generator(tmp_path)
     )
     # Every header tells how to regenerate with the command that exists in the jobs repo.
     assert all("make jobs" not in text for text in first.values())
-    assert all("stockout-generate" in text.split("resources:")[0] for text in first.values())
+    assert all("lakehouse-generate" in text.split("resources:")[0] for text in first.values())
 
 
 def test_write_all_writes_jobs_and_orchestrator_and_removes_stale_files(tmp_path):
@@ -201,11 +204,11 @@ def test_write_all_writes_jobs_and_orchestrator_and_removes_stale_files(tmp_path
     assert sorted(path.name for path in written) == [
         "a.job.yml",
         "b.job.yml",
-        "stockout_radar_context.job.yml",
-        "stockout_radar_pipeline.job.yml",
+        "demo_project_context.job.yml",
+        "demo_project_pipeline.job.yml",
     ]
     assert not (tmp_path / "resources" / "jobs" / "gone.job.yml").exists()
-    pipeline = (tmp_path / "resources" / "stockout_radar_pipeline.job.yml").read_text()
+    pipeline = (tmp_path / "resources" / "demo_project_pipeline.job.yml").read_text()
     assert pipeline.index("task_key: b") < pipeline.index("task_key: a")
     assert pipeline.index("task_key: a") < pipeline.index("task_key: dq_checks")
     assert "- task_key: a\n          depends_on:\n            - task_key: b\n" in pipeline
@@ -213,6 +216,7 @@ def test_write_all_writes_jobs_and_orchestrator_and_removes_stale_files(tmp_path
 
 def test_jobs_root_and_out_root_may_differ(tmp_path):
     (tmp_path / "in").mkdir()
+    (tmp_path / "in" / "platform.yml").write_text(PLATFORM)
     make_job(tmp_path / "in", "x")
     written = write_all(tmp_path / "in", tmp_path / "out")
     assert all(path.is_relative_to(tmp_path / "out") for path in written)
@@ -221,6 +225,7 @@ def test_jobs_root_and_out_root_may_differ(tmp_path):
 
 def test_the_command_writes_under_the_jobs_root_and_reports_a_violation(tmp_path, capsys):
     make_job(tmp_path, "x")
+    (tmp_path / "platform.yml").write_text(PLATFORM)
     assert main(["--jobs-root", str(tmp_path)]) == 0
     assert "wrote resources/jobs/x.job.yml" in capsys.readouterr().out
     assert (tmp_path / "resources" / "jobs" / "x.job.yml").is_file()
@@ -234,8 +239,8 @@ def test_the_orchestrator_runs_the_jobs_as_one_chain_and_dq_checks_last(tmp_path
     make_job(tmp_path, "x")
     make_job(tmp_path, "y")
     generate(tmp_path)
-    path = tmp_path / "resources" / "stockout_radar_pipeline.job.yml"
-    job = yaml.safe_load(path.read_text())["resources"]["jobs"]["stockout_radar_pipeline"]
+    path = tmp_path / "resources" / "demo_project_pipeline.job.yml"
+    job = yaml.safe_load(path.read_text())["resources"]["jobs"]["demo_project_pipeline"]
     first, second, final = job["tasks"]
     assert first["run_job_task"]["job_id"] == "${resources.jobs.x.id}"
     assert "depends_on" not in first
@@ -248,8 +253,8 @@ def test_the_wheel_tasks_read_the_synced_jobs_folder(tmp_path):
     make_job(tmp_path, "x")
     generate(tmp_path)
     for name, task in (
-        ("stockout_radar_pipeline", "dq_checks"),
-        ("stockout_radar_context", "context_graph"),
+        ("demo_project_pipeline", "dq_checks"),
+        ("demo_project_context", "context_graph"),
     ):
         text = (tmp_path / "resources" / f"{name}.job.yml").read_text()
         job = yaml.safe_load(text)["resources"]["jobs"][name]

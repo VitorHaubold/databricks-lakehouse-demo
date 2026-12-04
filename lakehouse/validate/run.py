@@ -26,25 +26,27 @@ def _job_folders(files: dict[str, str]) -> dict[str, dict[str, str]]:
     return folders
 
 
-def _check_step(path: str, text: str) -> tuple[list[Violation], Declared]:
+def _check_step(path: str, text: str, domain: str) -> tuple[list[Violation], Declared]:
     """The rules about the content of one step file, and the tables it creates."""
     if path.endswith(".sql"):
         cells = [Cell(None, text)]
-        violations = check_hard_coded(path, cells)
+        violations = check_hard_coded(path, cells, domain)
     else:
         try:
             cells = read_cells(text)
         except ValueError as error:
             return [found("notebook.parse", path, str(error))], {}
-        violations = check_linear(path, cells) + check_hard_coded(path, cells)
+        violations = check_linear(path, cells) + check_hard_coded(path, cells, domain)
         violations += check_create_names(path, cells)
     declared, unreadable = declared_by_file(path, text)
     return violations + unreadable, declared
 
 
-def validate(files: dict[str, str]) -> list[Violation]:
-    """Check job files against every rule. `files` maps repo paths (`jobs/m5/02_bronze.ipynb`)
-    to their text. Returns the violations, sorted; an empty list means the jobs follow the rules.
+def validate(files: dict[str, str], domain: str) -> list[Violation]:
+    """Check job files against every rule. `files` maps repo paths
+    (`jobs/fuel_prices/02_bronze.ipynb`) to their text; `domain` is the catalog name without the
+    environment (`dev_acme` is domain `acme`). Returns the violations, sorted; an empty list means
+    the jobs follow the rules.
 
     Only files directly inside a `jobs/<name>/` folder count; `_*` folders, dotfiles and
     subfolders are not read, as in the generator.
@@ -57,7 +59,7 @@ def validate(files: dict[str, str]) -> list[Violation]:
         violations += check_settings(f"{folder}/settings.yml", texts.get("settings.yml"))
         owned[folder] = {}
         for name in sorted(n for n in texts if STEP.match(n)):
-            found_here, declared = _check_step(f"{folder}/{name}", texts[name])
+            found_here, declared = _check_step(f"{folder}/{name}", texts[name], domain)
             violations += found_here
             owned[folder].update({table: f"{folder}/{name}" for table in declared})
     violations += check_one_owner(owned)

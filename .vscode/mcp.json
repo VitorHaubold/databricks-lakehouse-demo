@@ -1,9 +1,9 @@
 {
   "servers": {
-    "stockout-context": {
+    "lakehouse-context": {
       "type": "stdio",
       "command": "uv",
-      "args": ["run", "--extra", "context", "stockout-context"]
+      "args": ["run", "--extra", "context", "lakehouse-context", "--domain", "${env:LAKEHOUSE_DOMAIN}"]
     }
   }
 }

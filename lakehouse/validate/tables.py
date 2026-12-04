@@ -4,7 +4,6 @@ from lakehouse.quality import Declared, declared_from_steps
 from lakehouse.validate.notebooks import Cell, where
 from lakehouse.validate.rules import Violation, found
 
-_CATALOG = re.compile(r"\b(?:dev|staging|prod)_supply_chain(?=[./])")
 _CREATE = re.compile(
     r"CREATE\s+(?:OR\s+REPLACE\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([^\s(]+)", re.I
 )
@@ -14,13 +13,14 @@ def _is_comment(line: str) -> bool:
     return line.lstrip().startswith(("#", "--"))
 
 
-def check_hard_coded(path: str, cells: list[Cell]) -> list[Violation]:
-    """`catalog.hard_coded` for each line naming an environment's catalog; the widget's default
-    (`"dev_supply_chain"` with no schema after it) and comment lines are fine."""
+def check_hard_coded(path: str, cells: list[Cell], domain: str) -> list[Violation]:
+    """`catalog.hard_coded` for each line naming an environment's catalog (`<env>_<domain>`); the
+    widget's default (`"dev_<domain>"` with no schema after it) and comment lines are fine."""
+    pattern = re.compile(rf"\b(?:dev|staging|prod)_{re.escape(domain)}(?=[./])")
     violations = []
     for cell in cells:
         for number, line in enumerate(cell.source.split("\n"), start=1):
-            if _is_comment(line) or not _CATALOG.search(line):
+            if _is_comment(line) or not pattern.search(line):
                 continue
             message = f"{where(cell, number)}: {line.strip()}"
             violations.append(found("catalog.hard_coded", path, message, number))

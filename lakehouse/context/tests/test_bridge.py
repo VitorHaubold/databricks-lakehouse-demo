@@ -11,7 +11,7 @@ from lakehouse.context.bridge import build_bridge, cli_token
 
 def remote_app():
     """A stand-in for the App: it answers with what it received."""
-    server = MCPServer("stockout-context")
+    server = MCPServer("lakehouse-context")
 
     @server.tool()
     def ping(ctx: Context) -> str:
@@ -47,7 +47,7 @@ def test_bridge_forwards_initialize_and_tools_list(serve):
 
     name, tools = through_bridge(url, lambda: "tok", action)
 
-    assert name == "stockout-context"
+    assert name == "lakehouse-context"
     assert tools == ["ping", "files", "fails"]
 
 

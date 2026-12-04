@@ -3,10 +3,13 @@ from dataclasses import dataclass
 from lakehouse.config.constants import ENVIRONMENTS, SCHEMA_NAME
 
 
-def catalog_for(env: str) -> str:
+def catalog_for(env: str, domain: str) -> str:
+    """The catalog of `env` in `domain`: `<env>_<domain>`. Both are required."""
     if env not in ENVIRONMENTS:
         raise ValueError(f"Unknown environment {env!r}; expected one of {ENVIRONMENTS}")
-    return f"{env}_supply_chain"
+    if not SCHEMA_NAME.fullmatch(domain or ""):
+        raise ValueError(f"Invalid domain {domain!r}: use lowercase letters, digits and _")
+    return f"{env}_{domain}"
 
 
 @dataclass(frozen=True)

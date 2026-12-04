@@ -4,9 +4,7 @@ import json
 
 KINDS = ("source", "gold")
 
-WIDGET = (
-    'dbutils.widgets.text("catalog", "dev_supply_chain")\ncatalog = dbutils.widgets.get("catalog")'
-)
+WIDGET = 'dbutils.widgets.text("catalog", "dev_@domain@")\ncatalog = dbutils.widgets.get("catalog")'
 
 LANDING = """landing = f"/Volumes/{catalog}/landing/@"
 # TODO: fetch the source and write one file per window under `landing`."""
@@ -54,9 +52,10 @@ def _notebook(*cells: str) -> str:
     return json.dumps(nb, separators=(",", ":"))
 
 
-def scaffold(name: str, kind: str) -> dict[str, str]:
-    """The files of job `name` (`kind` is `source` or `gold`), keyed by repo path. `name` must be
-    a valid job name; they pass `lakehouse.validate` as written."""
+def scaffold(name: str, kind: str, domain: str) -> dict[str, str]:
+    """The files of job `name` (`kind` is `source` or `gold`), keyed by repo path; the widget
+    default catalog is `dev_<domain>`. `name` must be a valid job name; they pass
+    `lakehouse.validate` as written."""
     if kind == "source":
         settings = 'description: "TODO: what this source brings"\nlanding_volume: true\n'
         files = {
@@ -69,4 +68,7 @@ def scaffold(name: str, kind: str) -> dict[str, str]:
     else:
         settings = 'description: "TODO: what this job builds"\nrun_after:\n  - silver.items\n'
         files = {"settings.yml": settings, f"01_{name}.sql": GOLD_BUILD, "02_docs.sql": GOLD_DOCS}
-    return {f"jobs/{name}/{file}": text.replace("@", name) for file, text in files.items()}
+    return {
+        f"jobs/{name}/{file}": text.replace("@domain@", domain).replace("@", name)
+        for file, text in files.items()
+    }

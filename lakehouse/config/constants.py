@@ -8,7 +8,7 @@ ENVIRONMENTS = ("dev", "staging", "prod")
 BASE_SCHEMAS = ("landing", "bronze", "silver", "conformed", "ops", "gold")
 SCHEMA_NAME = re.compile(r"[a-z][a-z0-9_]*")
 
-# M5 day d_1184 and d_1913.
+# First and last day of the sales history the demo jobs replay.
 HISTORY_START = date(2014, 4, 26)
 REPLAY_TODAY = date(2016, 4, 24)
 
