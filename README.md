@@ -492,6 +492,8 @@ Defined in `.env` (copied from `.env.example`, never committed).
 | `AWS_PROFILE` | Profile name from `aws configure sso` (default `stockout-radar`) |
 | `AWS_REGION` | Your choice; default `us-east-1` |
 | `TF_STATE_BUCKET` | Printed by `make tf-bootstrap` |
+| `TF_VAR_domain` | The data domain in snake_case, the same as `domain` in the jobs repo's `platform.yml`; names the catalogs (`<env>_<domain>`), groups and secret scopes |
+| `TF_VAR_project` | The project name in snake_case, the same as `project` in `platform.yml`; names every AWS resource (with dashes), the service principals, the context App and its restart job |
 | `TF_VAR_alert_email` | Your email for the budget alert and job failure emails |
 | `TF_VAR_github_repository` | `<owner>/<repo>` of your copy of this (platform) repo |
 | `TF_VAR_create_github_oidc_provider` | `true`, unless section 4 step 3 found an existing provider |

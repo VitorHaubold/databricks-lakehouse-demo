@@ -5,14 +5,14 @@
 import {
   for_each = toset(["dev", "staging", "prod"])
   to       = databricks_catalog.env[each.key]
-  id       = "${each.key}_supply_chain"
+  id       = "${each.key}_${var.domain}"
 }
 
 resource "databricks_catalog" "env" {
   for_each = toset(["dev", "staging", "prod"])
 
-  name    = "${each.key}_supply_chain"
-  comment = "Supply chain domain, ${each.key} environment. Shared by several repos; managed by infra/databricks/platform."
+  name    = "${each.key}_${var.domain}"
+  comment = "${local.domain_title} domain, ${each.key} environment. Shared by several repos; managed by infra/databricks/platform."
 
   lifecycle {
     prevent_destroy = true

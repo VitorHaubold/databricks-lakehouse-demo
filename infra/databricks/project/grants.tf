@@ -2,12 +2,12 @@
 # catalog, so nothing is granted here.
 data "databricks_service_principal" "env" {
   count        = local.is_dev ? 0 : 1
-  display_name = "sp_stockout_radar_${var.env}"
+  display_name = "sp_${var.project}_${var.env}"
 }
 
 data "databricks_service_principal" "app" {
   count        = var.env == "prod" ? 1 : 0
-  display_name = "sp_stockout_radar_app"
+  display_name = "sp_${var.project}_app"
 }
 
 locals {
@@ -21,7 +21,7 @@ locals {
   read_privileges = ["USE_SCHEMA", "SELECT"]
 
   pipeline_grant = [{ principal = local.env_sp_id, privileges = local.pipeline_privileges }]
-  analysts_read  = var.env == "prod" ? [{ principal = "supply_chain_analysts", privileges = local.read_privileges }] : []
+  analysts_read  = var.env == "prod" ? [{ principal = "${var.domain}_analysts", privileges = local.read_privileges }] : []
   app_read       = var.env == "prod" ? [{ principal = local.app_sp_id, privileges = local.read_privileges }] : []
 
   # The context App (staging only) reads the schemas its tools describe and writes its call log,
@@ -32,16 +32,15 @@ locals {
   context_read   = local.has_context_app ? [{ principal = local.context_app_sp, privileges = local.read_privileges }] : []
   context_ops    = local.has_context_app ? [{ principal = local.context_app_sp, privileges = concat(local.read_privileges, ["MODIFY"]) }] : []
 
-  # The app reads these marts. Exposing a new mart to the app is a deliberate change: add its name
-  # here (every mart is readable by the analysts without a line).
-  app_marts = ["stockout_risk"]
+  # The app reads every mart listed in platform.yml (the analysts read them too).
+  app_marts = local.marts
 
   # Who else may use each schema. Views run with their owner's rights, so the app reads the
   # datamart's views without a grant on conformed.
   consumers = merge(
     {
       landing = [{
-        principal  = "supply_chain_engineers"
+        principal  = "${var.domain}_engineers"
         privileges = ["USE_SCHEMA", "READ_VOLUME", "WRITE_VOLUME"]
       }]
       bronze    = local.context_read

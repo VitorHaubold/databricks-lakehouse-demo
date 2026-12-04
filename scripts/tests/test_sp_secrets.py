@@ -15,6 +15,11 @@ APP_IDS = {
 }
 
 
+@pytest.fixture(autouse=True)
+def project(monkeypatch):
+    monkeypatch.setenv("TF_VAR_project", "stockout_radar")
+
+
 class FakeCli:
     """Stands in for the databricks and gh CLIs; records every call as (argv, stdin)."""
 
@@ -186,3 +191,22 @@ def test_default_runner_reports_stderr_only(tmp_path):
     with pytest.raises(RuntimeError, match="sh failed: oops") as err:
         sp_secrets._run_cli(["sh", "-c", "echo topsecret; echo oops >&2; exit 3"])
     assert "topsecret" not in str(err.value)
+
+
+def test_project_flag_names_the_service_principals(tmp_path):
+    cli = FakeCli(known={"sp_other_app": ("11", "app-uuid-app")})
+
+    code = main(
+        ["--targets", "env", "--project", "other", "--env-file", str(tmp_path / ".env")], run=cli
+    )
+
+    assert code == 0
+    assert "displayName eq sp_other_app" in cli.calls[0][0]
+
+
+def test_main_needs_a_project(monkeypatch, capsys):
+    monkeypatch.delenv("TF_VAR_project", raising=False)
+
+    assert main(["--targets", "env"], run=FakeCli()) == 1
+
+    assert "TF_VAR_project" in capsys.readouterr().err

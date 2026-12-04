@@ -4,11 +4,11 @@
 # jobs repo's staging deploy with `databricks apps deploy`, after the bundle deploy.
 locals {
   has_context_app  = var.env == "staging"
-  context_app_name = "mcp-stockout-context"
+  context_app_name = "mcp-${replace(var.project, "_", "-")}-context"
   has_restart_job  = local.has_context_app && var.platform_version != ""
 
   # The release asset of lakehouse/generate/jobs.py (RELEASE_WHEEL), at the version the jobs repo pins.
-  platform_wheel = "https://github.com/VitorHaubold/databricks-lakehouse-demo/releases/download/platform-v${var.platform_version}/stockout_radar-${var.platform_version}-py3-none-any.whl"
+  platform_wheel = "https://github.com/VitorHaubold/databricks-lakehouse-demo/releases/download/platform-v${var.platform_version}/lakehouse_platform-${var.platform_version}-py3-none-any.whl"
 }
 
 # The same warehouse the bundle looks up by name.
@@ -24,7 +24,7 @@ resource "databricks_app" "context" {
   count = local.has_context_app ? 1 : 0
 
   name        = local.context_app_name
-  description = "MCP server that gives coding agents the platform's rules and table graph (stockout-context)."
+  description = "MCP server that gives coding agents the platform's rules and table graph (lakehouse-context)."
 
   # app.yaml reads the warehouse id from this resource (valueFrom: sql-warehouse), which the
   # jobs-deploy workflow writes.
@@ -45,7 +45,7 @@ resource "databricks_permissions" "context_app" {
   app_name = databricks_app.context[0].name
 
   access_control {
-    group_name       = "supply_chain_engineers"
+    group_name       = "${var.domain}_engineers"
     permission_level = "CAN_USE"
   }
 
@@ -72,7 +72,7 @@ resource "databricks_grant" "context_app_catalog" {
 resource "databricks_job" "context_app_restart" {
   count = local.has_restart_job ? 1 : 0
 
-  name                = "stockout_radar_context_app_restart"
+  name                = "${var.project}_context_app_restart"
   description         = "Restarts the context App every night so its 24-hour stop never reaches it."
   max_concurrent_runs = 1
 
@@ -96,11 +96,12 @@ resource "databricks_job" "context_app_restart" {
     timeout_seconds = 1500
 
     python_wheel_task {
-      package_name = "stockout_radar"
-      entry_point  = "stockout-radar-task"
+      package_name = "lakehouse_platform"
+      entry_point  = "lakehouse-task"
       parameters = [
         "--task", "restart_context_app",
         "--env", var.env,
+        "--domain", var.domain,
         "--app-name", local.context_app_name,
         "--run-id", "{{job.run_id}}",
       ]

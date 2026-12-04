@@ -12,10 +12,14 @@ locals {
     ops       = { layer = "ops", comment = "Pipeline bookkeeping: watermarks, quarantine, quality results, reconciliation, runs" }
   }
 
-  # One gold schema per datamart (the jobs of a mart write into it). A new mart is a deliberate
-  # change here and in `BASE_SCHEMAS` of scripts/plan_guard.py (DECISIONS #82).
+  # One gold schema per datamart (the jobs of a mart write into it). The marts are listed in the
+  # jobs repo's platform.yml; scripts/plan_guard.py reads the same list (DECISIONS #82, #93).
+  marts = yamldecode(file("${local.jobs_root}/platform.yml")).marts
   mart_schemas = {
-    stockout_risk = { layer = "gold", comment = "Stockout risk datamart: facts and the views consumers read" }
+    for name in local.marts : name => {
+      layer   = "gold"
+      comment = "${upper(substr(name, 0, 1))}${replace(substr(name, 1, -1), "_", " ")} datamart: facts and the views consumers read"
+    }
   }
   schemas = merge(local.base_schemas, local.mart_schemas)
 }

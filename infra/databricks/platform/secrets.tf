@@ -1,11 +1,11 @@
-# One secret scope per environment for the supply chain domain (DECISIONS #64, #68). Terraform creates
+# One secret scope per environment for the domain (DECISIONS #64, #68). Terraform creates
 # the scopes and who may use them, never a secret value: a source's owner puts the key in from a
 # workspace notebook (ADDING_A_JOB.md). Workspace admins (and the scope's creator) can always
 # manage a scope.
 resource "databricks_secret_scope" "env" {
   for_each = toset(["dev", "staging", "prod"])
 
-  name = "supply_chain_${each.key}"
+  name = "${var.domain}_${each.key}"
 }
 
 locals {

@@ -8,8 +8,28 @@ variable "env" {
   }
 }
 
+variable "domain" {
+  type        = string
+  description = "Data domain in snake_case (Makefile: TF_VAR_domain); names the catalog, groups and scopes."
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9_]*$", var.domain))
+    error_message = "domain must be lower snake_case, for example supply_chain."
+  }
+}
+
+variable "project" {
+  type        = string
+  description = "Project name in snake_case (Makefile: TF_VAR_project); names the service principals, the context App and its restart job."
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9_]*$", var.project))
+    error_message = "project must be lower snake_case, for example stockout_radar."
+  }
+}
+
 variable "jobs_root" {
-  description = "Folder that holds jobs/<name>/settings.yml; empty means this repository's root. The jobs repo's deploy passes its own checkout."
+  description = "Folder that holds platform.yml and jobs/<name>/settings.yml; empty means this repository's root. The jobs repo's deploy passes its own checkout."
   type        = string
   default     = ""
 }
@@ -26,6 +46,6 @@ variable "platform_version" {
 }
 
 locals {
-  catalog = "${var.env}_supply_chain"
+  catalog = "${var.env}_${var.domain}"
   is_dev  = var.env == "dev"
 }

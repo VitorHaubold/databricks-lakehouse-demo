@@ -1,5 +1,5 @@
 resource "aws_sns_topic" "budget_alerts" {
-  name = "stockout-radar-budget-alerts"
+  name = "${local.slug}-budget-alerts"
 }
 
 resource "aws_sns_topic_policy" "budget_alerts" {
@@ -27,7 +27,7 @@ resource "aws_sns_topic_subscription" "budget_email" {
 }
 
 resource "aws_budgets_budget" "monthly" {
-  name         = "stockout-radar-monthly"
+  name         = "${local.slug}-monthly"
   budget_type  = "COST"
   limit_amount = "1.0"
   limit_unit   = "USD"
@@ -35,7 +35,7 @@ resource "aws_budgets_budget" "monthly" {
 
   cost_filter {
     name   = "TagKeyValue"
-    values = ["user:Project$stockout-radar"]
+    values = [format("user:Project$%s", local.slug)]
   }
 
   notification {

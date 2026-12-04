@@ -3,7 +3,7 @@
 data "aws_caller_identity" "current" {}
 
 resource "aws_s3_bucket" "state" {
-  bucket        = "stockout-radar-tfstate-${data.aws_caller_identity.current.account_id}"
+  bucket        = "${local.slug}-tfstate-${data.aws_caller_identity.current.account_id}"
   force_destroy = false
 }
 

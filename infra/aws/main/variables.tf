@@ -45,3 +45,17 @@ variable "state_bucket" {
   type        = string
   description = "Name of the Terraform state bucket (TF_STATE_BUCKET); the role may read it."
 }
+
+variable "project" {
+  type        = string
+  description = "Project name in snake_case (Makefile: TF_VAR_project); AWS names use it with dashes."
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9_]*$", var.project))
+    error_message = "project must be lower snake_case, for example stockout_radar."
+  }
+}
+
+locals {
+  slug = replace(var.project, "_", "-")
+}

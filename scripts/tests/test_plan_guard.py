@@ -1,9 +1,10 @@
 import json
+from functools import partial
 
 import plan_guard
 import pytest
-from plan_guard import check_plan
 
+check_plan = partial(plan_guard.check_plan, domain="supply_chain", project="stockout_radar")
 TAGS = {"Project": "stockout-radar", "ManagedBy": "terraform", "Repo": "x/y"}
 
 
@@ -72,14 +73,14 @@ def test_unknown_resource_type_fails():
     violations = check_plan(plan(rc("aws_vpc", ["create"], after={"tags_all": TAGS})))
     assert len(violations) == 1
     assert violations[0].startswith("aws_vpc.this")
-    assert "NAME_RULES" in violations[0]
+    assert "name_rules" in violations[0]
 
 
 def test_unknown_type_replace_reports_both_problems():
     violations = check_plan(plan(rc("aws_vpc", ["delete", "create"], after={"tags_all": TAGS})))
     assert len(violations) == 2
     assert any("replace is not allowed" in v for v in violations)
-    assert any("NAME_RULES" in v for v in violations)
+    assert any("name_rules" in v for v in violations)
 
 
 def test_missing_project_tag_fails():
@@ -102,7 +103,8 @@ def test_oidc_provider_update_fails():
     url = "https://token.actions.githubusercontent.com"
     after = {"url": url, "tags_all": TAGS}
     assert check_plan(plan(rc("aws_iam_openid_connect_provider", ["create"], after=after))) == []
-    update = rc("aws_iam_openid_connect_provider", ["update"], after=after, before=after)
+    before = {**after, "client_id_list": ["old"]}
+    update = rc("aws_iam_openid_connect_provider", ["update"], after=after, before=before)
     assert len(check_plan(plan(update))) == 1
     other = {"url": "https://evil.example.com", "tags_all": TAGS}
     assert (
@@ -129,17 +131,17 @@ def test_databricks_names():
 
 def test_the_context_app_its_restart_job_and_their_grants_pass():
     changes = [
-        rc("databricks_app", ["create"], after={"name": "mcp-stockout-context"}),
-        rc("databricks_app", ["update"], after={"name": "mcp-stockout-context"}),
+        rc("databricks_app", ["create"], after={"name": "mcp-stockout-radar-context"}),
+        rc("databricks_app", ["update"], after={"name": "mcp-stockout-radar-context"}),
         rc("databricks_job", ["create"], after={"name": "stockout_radar_context_app_restart"}),
         rc("databricks_grant", ["create"], after={"catalog": "staging_supply_chain"}),
-        rc("databricks_permissions", ["create"], after={"app_name": "mcp-stockout-context"}),
+        rc("databricks_permissions", ["create"], after={"app_name": "mcp-stockout-radar-context"}),
     ]
     assert check_plan(plan(*changes)) == []
 
 
 def test_replacing_the_context_app_is_refused():
-    app = rc("databricks_app", ["delete", "create"], after={"name": "mcp-stockout-context"})
+    app = rc("databricks_app", ["delete", "create"], after={"name": "mcp-stockout-radar-context"})
     assert len(check_plan(plan(app))) == 1
 
 
@@ -161,6 +163,7 @@ def volume(schema, name):
 
 
 def test_current_schemas_and_volumes_pass(tmp_path):
+    (tmp_path / "platform.yml").write_text("marts: [stockout_risk]\n")
     for name in ("m5", "open_meteo"):
         _job(tmp_path, name, 'description: "x"\nlanding_volume: true\n')
     changes = [
@@ -194,6 +197,15 @@ def test_a_schema_that_is_not_the_projects_or_a_volume_without_a_folder_fails(tm
 def _job(root, name, settings):
     (root / "jobs" / name).mkdir(parents=True)
     (root / "jobs" / name / "settings.yml").write_text(settings)
+
+
+def test_a_mart_schema_must_be_listed_in_platform_yml(tmp_path):
+    mart = rc("databricks_schema", ["create"], after={"name": "stockout_risk"})
+    assert len(check_plan(plan(mart), repo_root=tmp_path)) == 1
+    (tmp_path / "platform.yml").write_text("marts: [stockout_risk, other_mart]\n")
+    assert check_plan(plan(mart), repo_root=tmp_path) == []
+    other = rc("databricks_schema", ["create"], after={"name": "other_mart"})
+    assert check_plan(plan(other), repo_root=tmp_path) == []
 
 
 def test_gold_schema_passes():
@@ -250,21 +262,22 @@ def test_data_sources_and_noops_skipped():
 def test_main_exit_codes(tmp_path, capsys):
     clean = tmp_path / "clean.json"
     clean.write_text(json.dumps(plan(bucket())))
-    assert plan_guard.main([str(clean)]) == 0
+    settings = ["--domain", "supply_chain", "--project", "stockout_radar"]
+    assert plan_guard.main([str(clean), *settings]) == 0
     assert "plan guard: OK (1 resources checked)" in capsys.readouterr().out
 
     bad = tmp_path / "bad.json"
     bad.write_text(json.dumps(plan(bucket(name="other-project-data"))))
-    assert plan_guard.main([str(bad)]) == 1
+    assert plan_guard.main([str(bad), *settings]) == 1
     assert "aws_s3_bucket.this" in capsys.readouterr().out
 
     allowed = tmp_path / "delete.json"
     deletion = bucket(actions=["delete"], before={"bucket": "stockout-radar-x"})
     allowed.write_text(json.dumps(plan(deletion)))
-    assert plan_guard.main([str(allowed), "--allow-delete", "aws_s3_bucket.this"]) == 0
+    assert plan_guard.main([str(allowed), *settings, "--allow-delete", "aws_s3_bucket.this"]) == 0
 
     malformed = tmp_path / "malformed.json"
     malformed.write_text("{not json")
     with pytest.raises(SystemExit) as exit_:
-        plan_guard.main([str(malformed)])
+        plan_guard.main([str(malformed), *settings])
     assert exit_.value.code == 2

@@ -27,7 +27,7 @@ data "aws_iam_openid_connect_provider" "github" {
 }
 
 resource "aws_iam_role" "github_actions" {
-  name                 = "stockout-radar-github-actions"
+  name                 = "${local.slug}-github-actions"
   max_session_duration = 3600
 
   assume_role_policy = jsonencode({

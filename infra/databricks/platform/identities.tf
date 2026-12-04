@@ -3,8 +3,10 @@
 # groups, and on Free Edition Terraform can only create workspace-local ones (LIMITATIONS_LOG).
 # Everything below refers to the groups by name.
 locals {
-  engineers_group = "supply_chain_engineers"
-  analysts_group  = "supply_chain_analysts"
+  engineers_group = "${var.domain}_engineers"
+  analysts_group  = "${var.domain}_analysts"
+  # "supply_chain" becomes "Supply chain" in comments.
+  domain_title = "${upper(substr(var.domain, 0, 1))}${replace(substr(var.domain, 1, -1), "_", " ")}"
 }
 
 # The first apply created workspace-local groups and a membership; they are deleted in the UI and
@@ -31,19 +33,19 @@ removed {
 }
 
 resource "databricks_service_principal" "staging" {
-  display_name          = "sp_stockout_radar_staging"
+  display_name          = "sp_${var.project}_staging"
   workspace_access      = true
   databricks_sql_access = true
 }
 
 resource "databricks_service_principal" "prod" {
-  display_name          = "sp_stockout_radar_prod"
+  display_name          = "sp_${var.project}_prod"
   workspace_access      = true
   databricks_sql_access = true
 }
 
 resource "databricks_service_principal" "app" {
-  display_name          = "sp_stockout_radar_app"
+  display_name          = "sp_${var.project}_app"
   workspace_access      = true
   databricks_sql_access = true
 }
