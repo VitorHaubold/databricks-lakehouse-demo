@@ -17,9 +17,9 @@ name: jobs-release
 #     id-token: write
 #   jobs:
 #     release:
-#       uses: VitorHaubold/databricks-lakehouse-demo/.github/workflows/jobs-release.yml@platform-v2.0.0
+#       uses: VitorHaubold/databricks-lakehouse-demo/.github/workflows/jobs-release.yml@platform-v3.0.0
 #       with:
-#         platform_version: 2.0.0
+#         platform_version: 3.0.0
 #         tag: ${{ inputs.tag }}
 #       secrets: inherit
 #
@@ -120,6 +120,24 @@ jobs:
         with:
           python-version: "3.12"
           enable-cache: true
+      # domain and project come from the caller's platform.yml (APP is unused in prod).
+      - name: Read platform.yml
+        run: |
+          uv run --project .platform --frozen --no-dev python - "$GITHUB_ENV" <<'PY'
+          import sys
+          import yaml
+
+          settings = yaml.safe_load(open("platform.yml")) or {}
+          for key in ("domain", "project"):
+              if not settings.get(key):
+                  print(f"::error::platform.yml has no '{key}'")
+                  sys.exit(1)
+          app = "mcp-" + settings["project"].replace("_", "-") + "-context"
+          with open(sys.argv[1], "a") as env:
+              env.write(f"TF_VAR_domain={settings['domain']}\n")
+              env.write(f"TF_VAR_project={settings['project']}\n")
+              env.write(f"APP={app}\n")
+          PY
       - uses: databricks/setup-cli@2da6132749245fbffb3c10d57cec219de3669967 # v1.26.0
         with:
           version: 1.28.0  # the CLI version verified locally

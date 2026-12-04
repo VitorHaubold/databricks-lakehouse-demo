@@ -1,7 +1,7 @@
 name: platform-release
 
 # Publishes the platform wheel: push a tag `platform-v<version>` on main, where <version> is the one
-# in pyproject.toml (git tag platform-v2.0.0 <sha> && git push origin platform-v2.0.0). The jobs
+# in pyproject.toml (git tag platform-v3.0.0 <sha> && git push origin platform-v3.0.0). The jobs
 # repo installs the wheel from this release's asset URL and calls the reusable workflows
 # (jobs-ci.yml, jobs-deploy.yml, jobs-release.yml) at the same tag.
 on:
@@ -52,4 +52,4 @@ jobs:
         run: |
           gh release create "$TAG" dist/*.whl --verify-tag \
             --title "Platform ${TAG#platform-v}" \
-            --notes "The \`lakehouse\` wheel for the jobs repo. Install it from the asset URL; call the reusable workflows (jobs-ci, jobs-deploy, jobs-release) at \`$TAG\`."
+            --notes "The \`lakehouse-platform\` wheel for the jobs repo. Install it from the asset URL; call the reusable workflows (jobs-ci, jobs-deploy, jobs-release) at \`$TAG\`."
