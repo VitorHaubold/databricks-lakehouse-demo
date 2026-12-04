@@ -56,15 +56,18 @@ tf-check: ## terraform fmt -check and validate for every stack
 		|| exit 1; \
 	done
 
+# The settings every stack and the guard take: TF_VAR_domain and TF_VAR_project (.env). They are
+# required wherever a plan runs, because the guard checks every name against them.
+# GUARD_ARGS passes extra options to the guard, e.g. GUARD_ARGS="--allow-replace 'databricks_app.context[0]'".
 # Plan a stack, then run the plan guard on it: $(call tf-plan,<stack dir>[,<extra plan args>[,<guard args>]])
 define tf-plan
 terraform -chdir=$(1) plan -input=false $(2) -out=plan.out
 terraform -chdir=$(1) show -json plan.out > $(1)/plan.json
-uv run python scripts/plan_guard.py $(1)/plan.json $(3)
+uv run python scripts/plan_guard.py $(1)/plan.json --domain "$$TF_VAR_domain" --project "$$TF_VAR_project" $(3) $(GUARD_ARGS)
 endef
 
 tf-plan-bootstrap: ## Plan the state bucket and run the plan guard (no apply)
-	$(MAKE) require-AWS_PROFILE require-AWS_REGION require-TF_VAR_github_repository
+	$(MAKE) require-AWS_PROFILE require-AWS_REGION require-TF_VAR_github_repository require-TF_VAR_domain require-TF_VAR_project
 	terraform -chdir=$(BOOTSTRAP) init -input=false
 	$(call tf-plan,$(BOOTSTRAP))
 
@@ -74,7 +77,7 @@ tf-bootstrap: tf-plan-bootstrap ## Apply the guarded bootstrap plan (Vitor only)
 
 tf-plan-aws: export TF_VAR_state_bucket = $(TF_STATE_BUCKET)
 tf-plan-aws: ## Plan the OIDC role and budget and run the plan guard (no apply)
-	$(MAKE) require-AWS_PROFILE require-AWS_REGION require-TF_VAR_github_repository require-TF_STATE_BUCKET require-TF_VAR_alert_email
+	$(MAKE) require-AWS_PROFILE require-AWS_REGION require-TF_VAR_github_repository require-TF_STATE_BUCKET require-TF_VAR_alert_email require-TF_VAR_domain require-TF_VAR_project
 	terraform -chdir=$(AWS_MAIN) init -input=false -reconfigure \
 		-backend-config=bucket=$$TF_STATE_BUCKET -backend-config=region=$$AWS_REGION
 	$(call tf-plan,$(AWS_MAIN))
@@ -84,12 +87,12 @@ tf-aws: tf-plan-aws ## Apply the guarded aws/main plan (Vitor only)
 	@echo "Role ARN: $$(terraform -chdir=$(AWS_MAIN) output -raw role_arn) (the GitHub secret AWS_ROLE_ARN)"
 
 catalogs: ## Create the three catalogs with SQL, before tf-platform (Free Edition workaround; Vitor only)
-	$(MAKE) require-DATABRICKS_CONFIG_PROFILE require-DATABRICKS_WAREHOUSE_ID
+	$(MAKE) require-DATABRICKS_CONFIG_PROFILE require-DATABRICKS_WAREHOUSE_ID require-TF_VAR_domain
 	uv run python scripts/create_catalogs.py
 
 tf-plan-platform: export TF_VAR_warehouse_id = $(DATABRICKS_WAREHOUSE_ID)
 tf-plan-platform: ## Plan catalogs, groups, service principals and the warehouse import, then the plan guard (no apply)
-	$(MAKE) require-AWS_PROFILE require-AWS_REGION require-TF_STATE_BUCKET require-DATABRICKS_CONFIG_PROFILE require-DATABRICKS_WAREHOUSE_ID
+	$(MAKE) require-AWS_PROFILE require-AWS_REGION require-TF_STATE_BUCKET require-DATABRICKS_CONFIG_PROFILE require-DATABRICKS_WAREHOUSE_ID require-TF_VAR_domain require-TF_VAR_project
 	terraform -chdir=$(PLATFORM) init -input=false -reconfigure \
 		-backend-config=bucket=$$TF_STATE_BUCKET -backend-config=region=$$AWS_REGION
 	$(call tf-plan,$(PLATFORM))
@@ -99,7 +102,7 @@ tf-platform: tf-plan-platform ## Apply the guarded platform plan (Vitor only)
 	terraform -chdir=$(PLATFORM) apply -input=false plan.out
 	terraform -chdir=$(PLATFORM) output service_principal_application_ids
 
-# The jobs repo, checked out next to this one. The project stack reads its jobs/*/settings.yml.
+# The jobs repo, checked out next to this one. The project stack reads its platform.yml and jobs/*/settings.yml.
 JOBS_ROOT ?= ../databricks-lakehouse-demo-jobs
 
 require-jobs-root:
@@ -113,7 +116,7 @@ tf-plan-project: export TF_VAR_env = $(ENV)
 tf-plan-project: ## Plan schemas, volumes and grants for ENV=dev|staging|prod from the jobs repo (JOBS_ROOT), then the plan guard (no apply)
 	$(MAKE) require-env-value ENV=$(ENV)
 	$(MAKE) require-jobs-root JOBS_ROOT=$(JOBS_ROOT)
-	$(MAKE) require-AWS_PROFILE require-AWS_REGION require-TF_STATE_BUCKET require-DATABRICKS_CONFIG_PROFILE
+	$(MAKE) require-AWS_PROFILE require-AWS_REGION require-TF_STATE_BUCKET require-DATABRICKS_CONFIG_PROFILE require-TF_VAR_domain require-TF_VAR_project
 	terraform -chdir=$(PROJECT) init -input=false -reconfigure \
 		-backend-config=bucket=$$TF_STATE_BUCKET -backend-config=region=$$AWS_REGION \
 		-backend-config=key=databricks/project/$(ENV).tfstate
@@ -127,14 +130,14 @@ TARGETS ?= env,github
 
 # SECRETS_REPO=<owner>/<jobs repo> puts the staging and prod secrets into the jobs repo, which deploys them.
 sp-secrets: ## Create SP OAuth secrets into .env and GitHub; SECRETS_REPO= picks the repo (Vitor only)
-	$(MAKE) require-DATABRICKS_CONFIG_PROFILE $(if $(and $(findstring github,$(TARGETS)),$(if $(SECRETS_REPO),,x)),require-TF_VAR_github_repository)
+	$(MAKE) require-DATABRICKS_CONFIG_PROFILE require-TF_VAR_project $(if $(and $(findstring github,$(TARGETS)),$(if $(SECRETS_REPO),,x)),require-TF_VAR_github_repository)
 	uv run python scripts/sp_secrets.py --targets $(TARGETS) $(if $(SECRETS_REPO),--repo $(SECRETS_REPO))
 
-M5_LANDING = dbfs:/Volumes/$(ENV)_supply_chain/landing/m5
+M5_LANDING = dbfs:/Volumes/$(ENV)_$(TF_VAR_domain)/landing/m5
 
 replay: ## Release one staged weekly sales file (WEEK=1..4) into the sales_feed folder of ENV's landing volume
 	$(MAKE) require-env-value ENV=$(ENV)
-	$(MAKE) require-DATABRICKS_CONFIG_PROFILE
+	$(MAKE) require-DATABRICKS_CONFIG_PROFILE require-TF_VAR_domain
 	@case "$(WEEK)" in 1|2|3|4) ;; *) echo "WEEK must be 1, 2, 3 or 4 (got '$(WEEK)')" >&2; exit 1;; esac
 	databricks fs cp -r --overwrite "$(M5_LANDING)/_feed/week=$(WEEK)" "$(M5_LANDING)/sales_feed/week=$(WEEK)"
 
@@ -150,12 +153,12 @@ teardown: ## Destroy the three project stacks and aws/main; prints the bundle co
 		echo "Run it again with CONFIRM=yes to go ahead: make teardown CONFIRM=yes" >&2; \
 		exit 1; \
 	fi
-	$(MAKE) require-AWS_PROFILE require-AWS_REGION require-TF_STATE_BUCKET require-DATABRICKS_CONFIG_PROFILE require-TF_VAR_alert_email require-TF_VAR_github_repository
+	$(MAKE) require-AWS_PROFILE require-AWS_REGION require-TF_STATE_BUCKET require-DATABRICKS_CONFIG_PROFILE require-TF_VAR_alert_email require-TF_VAR_github_repository require-TF_VAR_domain require-TF_VAR_project
 	@echo "The bundles live in the jobs repo, so this target destroys none of them. Staging and prod were deployed by its CI as service principals."
 	@echo "Run these yourself, from the jobs repo, BEFORE the project stacks go (the staging and prod ones need the application IDs: terraform -chdir=$(PLATFORM) output service_principal_application_ids):"
 	@echo '  databricks bundle destroy -t dev --var notification_email="$$TF_VAR_alert_email" --var platform_version=<pinned in platform.yml>'
-	@echo '  databricks bundle destroy -t staging --var run_as_application_id=<application ID of sp_stockout_radar_staging> --var notification_email="$$TF_VAR_alert_email" --var platform_version=<pinned in platform.yml>'
-	@echo '  databricks bundle destroy -t prod --var run_as_application_id=<application ID of sp_stockout_radar_prod> --var app_application_id=<application ID of sp_stockout_radar_app> --var notification_email="$$TF_VAR_alert_email" --var platform_version=<pinned in platform.yml>'
+	@echo '  databricks bundle destroy -t staging --var run_as_application_id=<application ID of sp_<project>_staging> --var notification_email="$$TF_VAR_alert_email" --var platform_version=<pinned in platform.yml>'
+	@echo '  databricks bundle destroy -t prod --var run_as_application_id=<application ID of sp_<project>_prod> --var app_application_id=<application ID of sp_<project>_app> --var notification_email="$$TF_VAR_alert_email" --var platform_version=<pinned in platform.yml>'
 	@echo "If a project destroy stops because a schema still holds tables, run DROP SCHEMA ... CASCADE in the SQL editor and run make teardown CONFIRM=yes again."
 	for env in prod staging dev; do \
 		terraform -chdir=$(PROJECT) init -input=false -reconfigure \
@@ -169,4 +172,4 @@ teardown: ## Destroy the three project stacks and aws/main; prints the bundle co
 	terraform -chdir=$(AWS_MAIN) destroy -input=false -auto-approve
 	@echo "Done. Left on purpose, remove by hand if nothing else uses them:"
 	@echo "  - $(PLATFORM): the catalogs and the starter warehouse have prevent_destroy (other projects can share them)."
-	@echo "  - The state bucket stockout-radar-tfstate-<account id>: empty all object versions, then terraform -chdir=$(BOOTSTRAP) destroy."
+	@echo "  - The state bucket $(subst _,-,$(TF_VAR_project))-tfstate-<account id>: empty all object versions, then terraform -chdir=$(BOOTSTRAP) destroy."

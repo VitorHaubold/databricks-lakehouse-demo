@@ -19,7 +19,7 @@ from pathlib import Path
 Runner = Callable[[list[str], str | None], str]
 
 LIFETIME = "7776000s"  # 90 days
-APP_SP = "sp_stockout_radar_app"
+PROJECT_VARIABLE = "TF_VAR_project"
 CI_ENVIRONMENTS = ("staging", "prod")
 REPO_VARIABLE = "TF_VAR_github_repository"
 UNSAFE_VALUE = re.compile(r"[\s\"'#]")
@@ -124,17 +124,24 @@ def main(argv: Sequence[str] | None = None, *, run: Runner = _run_cli) -> int:
     parser.add_argument("--targets", default="env,github", help="comma list of: env, github")
     parser.add_argument("--env-file", type=Path, default=Path(".env"))
     parser.add_argument("--repo", default=os.environ.get(REPO_VARIABLE))
+    parser.add_argument(
+        "--project",
+        default=os.environ.get(PROJECT_VARIABLE),
+        help="project name in snake_case; the service principals are sp_<project>_<name>",
+    )
     args = parser.parse_args(argv)
     targets = {t.strip() for t in args.targets.split(",") if t.strip()}
     try:
         if not targets or targets - {"env", "github"}:
             raise RuntimeError(f"--targets must be a list of env, github (got '{args.targets}')")
+        if not args.project:
+            raise RuntimeError(f"pass --project or set {PROJECT_VARIABLE}")
         if "github" in targets and not args.repo:
             raise RuntimeError(
                 "github target needs --repo or TF_VAR_github_repository (<owner>/<repo>)"
             )
         if "env" in targets:
-            client_id, secret = create_secret(APP_SP, run)
+            client_id, secret = create_secret(f"sp_{args.project}_app", run)
             set_env_values(
                 args.env_file,
                 {"DATABRICKS_APP_CLIENT_ID": client_id, "DATABRICKS_APP_CLIENT_SECRET": secret},
@@ -143,7 +150,7 @@ def main(argv: Sequence[str] | None = None, *, run: Runner = _run_cli) -> int:
                 print(f"wrote {key} to {args.env_file}")
         if "github" in targets:
             for environment in CI_ENVIRONMENTS:
-                client_id, secret = create_secret(f"sp_stockout_radar_{environment}", run)
+                client_id, secret = create_secret(f"sp_{args.project}_{environment}", run)
                 _set_github_secret("DATABRICKS_CLIENT_ID", client_id, environment, args.repo, run)
                 _set_github_secret("DATABRICKS_CLIENT_SECRET", secret, environment, args.repo, run)
     except (RuntimeError, ValueError, KeyError, json.JSONDecodeError) as error:

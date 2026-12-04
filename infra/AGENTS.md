@@ -6,10 +6,11 @@ Terraform stacks for AWS (`aws/bootstrap`, `aws/main`) and `databricks/platform`
 ## Must not
 - Run `terraform apply`, `destroy`, `import` or any `terraform state` command. Agents run `fmt`, `validate` and `plan` only; Vitor applies.
 - Put secrets in Terraform: no secret resources, no secret variables, no outputs that contain secrets.
-- Create, read or change anything outside the `stockout-radar-` prefix. The AWS account hosts other projects.
+- Create, read or change anything outside the `<project>-` prefix (`stockout-radar-` here). The AWS account hosts other projects.
 - Put credentials, profiles or regions in provider blocks. They come from `AWS_PROFILE` and `AWS_REGION`.
 
 ## Commands
+- Every plan target needs `TF_VAR_domain` and `TF_VAR_project` (the guard checks names against them); `GUARD_ARGS=` passes extra guard options such as `--allow-replace`. The project stack reads `marts` from `<JOBS_ROOT>/platform.yml`.
 - `make tf-check`: `fmt -check`, `init -backend=false` and `validate` for every stack.
 - `make tf-plan-bootstrap`: plan for `aws/bootstrap`, then `scripts/plan_guard.py`. Agents may run it.
 - `make tf-plan-aws`: the same for `aws/main` (needs `TF_STATE_BUCKET` and `TF_VAR_alert_email`).

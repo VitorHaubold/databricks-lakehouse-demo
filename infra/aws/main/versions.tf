@@ -13,7 +13,7 @@ terraform {
 provider "aws" {
   default_tags {
     tags = {
-      Project   = "stockout-radar"
+      Project   = local.slug
       ManagedBy = "terraform"
       Repo      = var.github_repository
     }
