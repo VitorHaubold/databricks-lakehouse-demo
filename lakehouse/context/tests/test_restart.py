@@ -44,7 +44,7 @@ class FakeApps:
 def restart(apps, give_up_seconds=600):
     sleeps = []
     client = SimpleNamespace(apps=apps)
-    rows = restart_app(client, "mcp-stockout-context", give_up_seconds, sleeps.append)
+    rows = restart_app(client, "mcp-lakehouse-context", give_up_seconds, sleeps.append)
     return rows, sleeps
 
 

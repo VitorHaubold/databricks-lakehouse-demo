@@ -64,7 +64,7 @@ def call(url, tool, arguments=None, email="ana@example.com"):
 
 
 def app(statements):
-    return build_server(statements, None, record=calls.recorder(statements))
+    return build_server(statements, None, "acme", record=calls.recorder(statements, "acme"))
 
 
 def test_app_logs_each_call_without_argument_values(serve):
@@ -78,7 +78,7 @@ def test_app_logs_each_call_without_argument_values(serve):
 
     assert len(rows) == 2
     validate_row = next(r for r in rows if "'validate'" in r)
-    assert "ops.context_calls" in validate_row and "staging_supply_chain" in validate_row
+    assert "ops.context_calls" in validate_row and "staging_acme" in validate_row
     assert "'ana@example.com'" in validate_row
     assert "'step.name'" in validate_row and validate_row.endswith("true)")
     assert not any(SECRET in sql for sql in statements.sql)
@@ -121,7 +121,7 @@ def test_a_hostile_header_cannot_reach_sql(serve):
 
 def test_without_the_app_nothing_is_logged(serve):
     statements = Statements()
-    url = serve(build_server(statements, None))
+    url = serve(build_server(statements, None, "acme"))
 
     call(url, "start_here")
 
@@ -164,7 +164,7 @@ def test_http_mode_binds_the_app_port_on_every_interface(tmp_path):
     env |= {"DATABRICKS_APP_PORT": str(port), "HOME": str(tmp_path), "PYTHONPATH": str(ROOT)}
     code = "import sys; from lakehouse.context.server import main; sys.exit(main(sys.argv[1:]))"
     process = subprocess.Popen(
-        [sys.executable, "-c", code, "--transport", "http"],
+        [sys.executable, "-c", code, "--transport", "http", "--domain", "acme"],
         cwd=tmp_path,
         env=env,
         stdout=subprocess.DEVNULL,
@@ -186,7 +186,7 @@ def test_http_mode_binds_the_app_port_on_every_interface(tmp_path):
 
 
 def test_the_log_row_holds_only_values_that_match_their_pattern():
-    sql = calls.insert_sql("a@b.co", "x'); DROP", ["notebook.linear", "bad id'; --"], True)
+    sql = calls.insert_sql("acme", "a@b.co", "x'); DROP", ["notebook.linear", "bad id'; --"], True)
 
     assert sql.count("'") == 6  # three quoted values: nothing from the input closed a quote
     assert "'unknown'" in sql and "notebook.linear" in sql and "bad id" not in sql

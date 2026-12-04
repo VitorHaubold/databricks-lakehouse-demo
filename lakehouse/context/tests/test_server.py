@@ -18,11 +18,11 @@ SQL_TABLE = (
 )
 SQL_READER = SQL_TABLE + "INSERT OVERWRITE {table} SELECT a FROM silver.items;\n"
 
-# The staging graph holds the job `m5` (owns silver.items) and `marts` (reads it).
+# The staging graph holds the job `fuel` (owns silver.items) and `marts` (reads it).
 STAGING = {
     **{
-        "jobs/m5/settings.yml": SETTINGS,
-        "jobs/m5/01_items.sql": SQL_TABLE.format(schema="silver", table="items"),
+        "jobs/fuel/settings.yml": SETTINGS,
+        "jobs/fuel/01_items.sql": SQL_TABLE.format(schema="silver", table="items"),
         "jobs/marts/settings.yml": SETTINGS + "run_after:\n  - silver.items\n",
         "jobs/marts/01_fact.sql": SQL_READER.format(schema="gold", table="fact_x"),
     }
@@ -88,7 +88,7 @@ def size(answer):
 
 
 def test_start_here_lists_every_tool_and_topic():
-    server = build_server(fake_query(), None)
+    server = build_server(fake_query(), None, "acme")
     answer = ask(server, "start_here")
 
     tools = {tool.name for tool in asyncio.run(server.list_tools())}
@@ -108,7 +108,7 @@ def test_start_here_lists_every_tool_and_topic():
 
 
 def test_get_rules_returns_rule_ids():
-    server = build_server(None, None)
+    server = build_server(None, None, "acme")
 
     answer = ask(server, "get_rules", topic="settings")
 
@@ -119,11 +119,11 @@ def test_get_rules_returns_rule_ids():
 
 
 def test_describe_table_includes_owner_and_columns():
-    server = build_server(fake_query(), None)
+    server = build_server(fake_query(), None, "acme")
 
     answer = ask(server, "describe_table", name="silver.items", env="staging")
 
-    assert "owner: m5" in answer
+    assert "owner: fuel" in answer
     assert "read by: marts" in answer
     assert "a int: The a column" in answer
     assert "b string" in answer
@@ -132,7 +132,7 @@ def test_describe_table_includes_owner_and_columns():
 
 def test_table_names_are_checked_before_any_sql_is_built():
     sent = []
-    server = build_server(fake_query(log=sent), None)
+    server = build_server(fake_query(log=sent), None, "acme")
     sent.clear()
 
     for name, env in (("silver.items; DROP TABLE x", "staging"), ("silver.items", "x' OR 1=1")):
@@ -143,11 +143,11 @@ def test_table_names_are_checked_before_any_sql_is_built():
 
 
 def test_lineage_includes_a_job_from_the_working_copy(tmp_path):
-    server = build_server(fake_query(), working_copy(tmp_path))
+    server = build_server(fake_query(), working_copy(tmp_path), "acme")
 
     answer = ask(server, "lineage", name="silver.items")
 
-    assert "owned by job m5" in answer
+    assert "owned by job fuel" in answer
     assert "marts/01_fact" in answer
     assert "fuel_prices/01_prices" in answer
     assert "gold.prices" in answer
@@ -161,7 +161,7 @@ def test_lineage_leaves_ops_tables_out_of_built_from(tmp_path):
         SQL_READER.format(schema="gold", table="fact_x")
         + "SELECT rows_failed FROM ops.dq_results;\n"
     )
-    server = build_server(None, tmp_path / "jobs")
+    server = build_server(None, tmp_path / "jobs", "acme")
 
     answer = ask(server, "lineage", name="gold.fact_x")
 
@@ -170,7 +170,7 @@ def test_lineage_leaves_ops_tables_out_of_built_from(tmp_path):
 
 
 def test_job_info_lists_steps_and_tables(tmp_path):
-    server = build_server(fake_query(), working_copy(tmp_path))
+    server = build_server(fake_query(), working_copy(tmp_path), "acme")
 
     staging_job = ask(server, "job_info", name="marts")
     local_job = ask(server, "job_info", name="fuel_prices")
@@ -182,7 +182,7 @@ def test_job_info_lists_steps_and_tables(tmp_path):
 
 
 def test_validate_reports_rule_text_and_fix():
-    server = build_server(None, None)
+    server = build_server(None, None, "acme")
     files = {"jobs/x/settings.yml": SETTINGS, "jobs/x/1_bad.sql": "SELECT 1"}
 
     answer = ask(server, "validate", files=files)
@@ -198,18 +198,18 @@ def test_validate_reports_rule_text_and_fix():
 
 @pytest.mark.parametrize("kind", ["source", "gold"])
 def test_scaffold_job_output_validates_clean(kind):
-    server = build_server(None, None)
+    server = build_server(None, None, "acme")
 
     files = ask(server, "scaffold_job", name="fuel_prices", kind=kind)
 
-    assert validate(files) == []
+    assert validate(files, "acme") == []
     assert all(path.startswith("jobs/fuel_prices/") for path in files)
     assert "jobs/fuel_prices/settings.yml" in files
     assert ("landing_volume" in files["jobs/fuel_prices/settings.yml"]) == (kind == "source")
 
 
 def test_scaffold_job_refuses_a_bad_name_or_an_existing_job(tmp_path):
-    server = build_server(None, working_copy(tmp_path))
+    server = build_server(None, working_copy(tmp_path), "acme")
 
     assert "error" in ask(server, "scaffold_job", name="Bad Name", kind="gold")
     assert "error" in ask(server, "scaffold_job", name="fuel_prices", kind="gold")
@@ -217,7 +217,7 @@ def test_scaffold_job_refuses_a_bad_name_or_an_existing_job(tmp_path):
 
 
 def test_without_login_data_tools_say_how_to_log_in(tmp_path):
-    server = build_server(None, working_copy(tmp_path))
+    server = build_server(None, working_copy(tmp_path), "acme")
 
     for tool, arguments in (
         ("describe_table", {"name": "silver.items"}),
@@ -231,13 +231,13 @@ def test_without_login_data_tools_say_how_to_log_in(tmp_path):
     # What the working copy can answer still works.
     assert "01_prices.sql" in ask(server, "job_info", name="fuel_prices")
     assert "gold.prices" in ask(server, "lineage", name="gold.prices")
-    assert "jobs/" in ask(build_server(None, None), "lineage", name="gold.prices")
+    assert "jobs/" in ask(build_server(None, None, "acme"), "lineage", name="gold.prices")
 
 
 def test_job_status_and_failures_come_from_the_ops_tables():
-    server = build_server(fake_query(), None)
+    server = build_server(fake_query(), None, "acme")
 
-    status = ask(server, "job_status", name="m5")
+    status = ask(server, "job_status", name="fuel")
     failure = ask(server, "explain_failure", run_id="7")
 
     assert "failed items" in status
@@ -250,7 +250,7 @@ def test_a_failing_query_is_one_line_not_a_crash():
     def broken(sql):
         raise QueryError("TABLE_OR_VIEW_NOT_FOUND\nsecond line")
 
-    server = build_server(lambda sql: [] if "min_version" in sql else broken(sql), None)
+    server = build_server(lambda sql: [] if "min_version" in sql else broken(sql), None, "acme")
 
     answer = ask(server, "describe_table", name="silver.items")
 
@@ -260,12 +260,12 @@ def test_a_failing_query_is_one_line_not_a_crash():
 
 def test_older_than_min_version_refuses_to_start():
     with pytest.raises(VersionTooOld, match=r"9\.0\.0"):
-        build_server(fake_query(min_version="9.0.0"), None, version="0.1.0")
-    build_server(fake_query(min_version="0.1.0"), None, version="0.1.0")
+        build_server(fake_query(min_version="9.0.0"), None, "acme", version="0.1.0")
+    build_server(fake_query(min_version="0.1.0"), None, "acme", version="0.1.0")
 
 
 def test_every_tool_answer_is_under_2000_characters(tmp_path):
-    server = build_server(fake_query(), working_copy(tmp_path))
+    server = build_server(fake_query(), working_copy(tmp_path), "acme")
     calls = [
         ("start_here", {}),
         *[("get_rules", {"topic": topic}) for topic in TOPICS],
@@ -275,7 +275,7 @@ def test_every_tool_answer_is_under_2000_characters(tmp_path):
         ("scaffold_job", {"name": "fuel_prices2", "kind": "source"}),
         ("scaffold_job", {"name": "fuel_prices2", "kind": "gold"}),
         ("validate", {"files": {f"jobs/x/{n}_a.sql": "x" for n in range(30)}}),
-        ("job_status", {"name": "m5"}),
+        ("job_status", {"name": "fuel"}),
         ("explain_failure", {"run_id": "7"}),
     ]
     for tool, arguments in calls:

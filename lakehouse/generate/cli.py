@@ -6,12 +6,13 @@ from lakehouse.generate.jobs import write_all
 
 
 def main(argv: list[str] | None = None) -> int:
-    """The command `stockout-generate`: write `resources/` from the folders under `jobs/`.
+    """The command `lakehouse-generate`: write `resources/` from the folders under `jobs/`.
 
     `--jobs-root` holds `jobs/` (default: the current folder); the files go under the same root
-    unless `--out-root` says otherwise. Prints a violation of the rules, and returns 1.
+    unless `--out-root` says otherwise; `platform.yml` there gives `domain` and `project`.
+    Prints a violation of the rules, and returns 1.
     """
-    parser = argparse.ArgumentParser(prog="stockout-generate")
+    parser = argparse.ArgumentParser(prog="lakehouse-generate")
     parser.add_argument("--jobs-root", type=Path, default=Path())
     parser.add_argument("--out-root", type=Path, help="Defaults to --jobs-root")
     args = parser.parse_args(argv)

@@ -11,8 +11,9 @@ from lakehouse.validate import RULES, step_names, task_key
 
 @dataclass(frozen=True)
 class Node:
-    """`kind` is job, step, table, volume or rule; ids look like `job:m5`, `step:m5/02_bronze`,
-    `table:silver.items`, `volume:landing.m5` and `rule:notebook.linear`."""
+    """`kind` is job, step, table, volume or rule; ids look like `job:fuel_prices`,
+    `step:fuel_prices/02_bronze`, `table:silver.items`, `volume:landing.fuel_prices` and
+    `rule:notebook.linear`."""
 
     id: str
     kind: str

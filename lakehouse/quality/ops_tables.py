@@ -41,7 +41,7 @@ COMMENT 'Legacy versus lakehouse totals for the backfill; a mismatch fails the r
 """
 CREATE_CONTEXT_NODES = """
 CREATE TABLE IF NOT EXISTS {table} (
-    id STRING COMMENT 'Node id: kind and name, for example job:m5 or table:silver.items',
+    id STRING COMMENT 'Node id: kind and name, for example job:fuel_prices or table:silver.items',
     kind STRING COMMENT 'job, step, table, volume or rule',
     name STRING COMMENT 'Job, task or rule name, or schema.table',
     attrs MAP<STRING, STRING> COMMENT 'Facts about the node: owner, columns as JSON, description'

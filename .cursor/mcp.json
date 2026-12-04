@@ -1,8 +1,8 @@
 {
   "mcpServers": {
-    "stockout-context": {
+    "lakehouse-context": {
       "command": "uv",
-      "args": ["run", "--extra", "context", "stockout-context"]
+      "args": ["run", "--extra", "context", "lakehouse-context", "--domain", "${env:LAKEHOUSE_DOMAIN}"]
     }
   }
 }

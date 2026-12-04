@@ -50,10 +50,10 @@ RULES: tuple[Rule, ...] = (
     Rule(
         "catalog.hard_coded",
         "notebook_step",
-        "A step never names an environment's catalog (dev_supply_chain, staging_supply_chain, "
-        "prod_supply_chain). The catalog comes from the job, so one step runs in every "
+        "A step never names an environment's catalog (`<env>_<domain>`, such as "
+        "dev_acme). The catalog comes from the job, so one step runs in every "
         "environment.",
-        'Read it from the widget: dbutils.widgets.text("catalog", "dev_supply_chain") and '
+        'Read it from the widget: dbutils.widgets.text("catalog", "dev_<domain>") and '
         'catalog = dbutils.widgets.get("catalog"). In SQL use IDENTIFIER(:catalog || '
         "'.schema.table').",
     ),

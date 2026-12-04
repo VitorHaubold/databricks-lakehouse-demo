@@ -102,4 +102,4 @@ def test_the_registered_task_writes_the_graph_of_the_jobs_folder(spark, names, j
     nodes = {r["id"] for r in _rows(spark, names, "context_nodes")}
     assert {"job:catalog", "job:risk", "table:conformed.dim_item", "table:gold.fact_items"} <= nodes
     rows = [r for r in _rows(spark, names, "context_rules") if r["id"] == "min_version"]
-    assert [r["text"] for r in rows] == [version("stockout-radar")]
+    assert [r["text"] for r in rows] == [version("lakehouse-platform")]

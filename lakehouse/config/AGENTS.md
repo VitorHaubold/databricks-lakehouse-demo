@@ -6,10 +6,10 @@ Settings and names: environment to catalog, schema, table, volume and checkpoint
 ## Public entry
 `__init__.py` exports:
 - `catalog_for(env) -> str`: catalog name for `dev`, `staging` or `prod`; `ValueError` otherwise.
-- `Names(catalog)`: frozen dataclass with `schema(schema)`, `table(schema, name)`, `volume(schema, volume)` and `checkpoint(stream)`. A schema is `landing`, `bronze`, `silver`, `conformed`, `ops` or the name of a datamart (any lowercase identifier, `^[a-z][a-z0-9_]*$`), with no project prefix (`dev_supply_chain.silver.sales_daily`); `ValueError` for an invalid name (uppercase, dots, spaces, empty). A mistyped but valid name is not caught here: the drift check in `dq_checks` reports its table as missing at run time.
-- `WeatherLocation`, `WEATHER_LOCATIONS`: one weather location per state (used by the `m5` and `open_meteo` jobs of the jobs repo).
+- `Names(catalog)`: frozen dataclass with `schema(schema)`, `table(schema, name)`, `volume(schema, volume)` and `checkpoint(stream)`. A schema is `landing`, `bronze`, `silver`, `conformed`, `ops` or the name of a datamart (any lowercase identifier, `^[a-z][a-z0-9_]*$`), with no project prefix (`dev_acme.silver.sales_daily`); `ValueError` for an invalid name (uppercase, dots, spaces, empty). A mistyped but valid name is not caught here: the drift check in `dq_checks` reports its table as missing at run time.
+- `WeatherLocation`, `WEATHER_LOCATIONS`: one weather location per state (used by the demo jobs of the jobs repo).
 - `ENVIRONMENTS`, `BASE_SCHEMAS` (the platform's five schemas; a mart adds its own with no edit here): names and lookups.
-- `HISTORY_START`, `REPLAY_TODAY`: M5 dates for d_1184 and d_1913.
+- `HISTORY_START`, `REPLAY_TODAY`: the first and last day of the sales history the demo jobs replay.
 
 ## Depends on
 Nothing.
@@ -21,5 +21,5 @@ Nothing.
 ## Decisions
 | Date | Decision | Reason |
 |---|---|---|
-| 2026-11-28 | Weather-location coordinates are city centers. | Documented assumption from DESIGN §7: M5 gives only the state, so one city per state stands in for its stores. |
+| 2026-11-28 | Weather-location coordinates are city centers. | Documented assumption from DESIGN §7: the sales data gives only the state, so one city per state stands in for its stores. |
 | 2026-11-30 | `Names` checks a schema name with a pattern instead of a fixed list (DECISIONS #71). | A new datamart needs no edit in config; invalid names still raise, and a typo in a valid name shows up as a missing table in the drift check. |

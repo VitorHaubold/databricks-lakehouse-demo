@@ -38,8 +38,19 @@ def test_the_restart_is_recorded_in_pipeline_runs_without_a_jobs_dir(spark, name
     apps = StoppedApp()
     monkeypatch.setattr(cli, "WorkspaceClient", lambda: SimpleNamespace(apps=apps))
 
-    code = main(["--task", "restart_context_app", "--env", "dev", "--catalog", "spark_catalog"])
+    code = main(
+        [
+            "--task",
+            "restart_context_app",
+            "--env",
+            "dev",
+            "--catalog",
+            "spark_catalog",
+            "--app-name",
+            "my-app",
+        ]
+    )
 
     assert code == 0
-    assert apps.started == "mcp-stockout-context"
+    assert apps.started == "my-app"
     assert _runs(spark, names) == [("restart_context_app", "success")]

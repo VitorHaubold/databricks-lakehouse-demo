@@ -2,8 +2,10 @@ import json
 
 import pytest
 
-from lakehouse.validate import RULES, TOPICS, main, read_job_files, rules, step_names, validate
+from lakehouse.validate import RULES, TOPICS, main, read_job_files, rules, step_names
+from lakehouse.validate import validate as validate_in
 
+DOMAIN = "acme"
 SETTINGS = "description: A test job\n"
 CREATE = 'spark.sql(f"CREATE TABLE IF NOT EXISTS {t} (a INT)")'
 
@@ -22,6 +24,10 @@ def job(name="x", settings=SETTINGS, **steps):
     if settings is not None:
         files[f"jobs/{name}/settings.yml"] = settings
     return files
+
+
+def validate(files):
+    return validate_in(files, DOMAIN)
 
 
 def ids(files):
@@ -123,17 +129,15 @@ def test_settings_errors(settings, rule_id):
 
 
 def test_hard_coded_catalog():
-    cell = notebook('spark.table("dev_supply_chain.silver.x")')
+    cell = notebook('spark.table("dev_acme.silver.x")')
     [violation] = validate(job(**{"01_a.ipynb": cell}))
     assert violation.rule_id == "catalog.hard_coded"
     assert "cell 1" in violation.message
-    assert ids(job(**{"01_a.sql": "SELECT * FROM prod_supply_chain.silver.x"})) == [
-        "catalog.hard_coded"
-    ]
+    assert ids(job(**{"01_a.sql": "SELECT * FROM prod_acme.silver.x"})) == ["catalog.hard_coded"]
 
 
 def test_the_catalog_widget_default_is_allowed():
-    cell = notebook('dbutils.widgets.text("catalog", "dev_supply_chain")')
+    cell = notebook('dbutils.widgets.text("catalog", "dev_acme")')
     assert ids(job(**{"01_a.ipynb": cell})) == []
 
 
@@ -201,9 +205,17 @@ def test_main_prints_each_violation_and_exits_one(tmp_path, capsys):
     folder.mkdir(parents=True)
     (folder / "settings.yml").write_text(SETTINGS + "owner: me\n")
     (folder / "01_a.sql").write_text("SELECT 1")
-    assert main([str(tmp_path / "jobs")]) == 1
+    assert main(["--domain", DOMAIN, str(tmp_path / "jobs")]) == 1
     out = capsys.readouterr().out
     assert "jobs/x/settings.yml" in out
     assert "[settings.keys]" in out
     (folder / "settings.yml").write_text(SETTINGS)
-    assert main([str(tmp_path / "jobs")]) == 0
+    assert main(["--domain", DOMAIN, str(tmp_path / "jobs")]) == 0
+
+
+def test_main_without_a_domain_exits_2(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("LAKEHOUSE_DOMAIN", raising=False)
+    with pytest.raises(SystemExit) as exit_info:
+        main([str(tmp_path)])
+    assert exit_info.value.code == 2
+    assert "domain" in capsys.readouterr().err

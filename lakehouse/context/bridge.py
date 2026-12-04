@@ -1,4 +1,4 @@
-"""`stockout-context --bridge <url>`: a stdio MCP server on the laptop that forwards `tools/list`
+"""`lakehouse-context --bridge <url>`: a stdio MCP server on the laptop that forwards `tools/list`
 and `tools/call` to the context App's `/mcp` over streamable HTTP.
 
 Each forwarded request opens its own short session with `Authorization: Bearer <token>`, where
@@ -106,7 +106,7 @@ def build_bridge(url: str, token: Token) -> Server:
             return types.CallToolResult(content=[text], is_error=True)
 
     return Server(
-        "stockout-context",
+        "lakehouse-context",
         instructions="Call start_here first.",
         on_list_tools=list_tools,
         on_call_tool=call_tool,

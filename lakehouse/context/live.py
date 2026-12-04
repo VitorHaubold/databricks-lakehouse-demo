@@ -8,6 +8,7 @@ import json
 import re
 from collections.abc import Callable
 
+from lakehouse.config import catalog_for
 from lakehouse.context.graph import Edge, Graph, Node
 from lakehouse.context.text import clip
 from lakehouse.context.warehouse import QueryError
@@ -18,7 +19,6 @@ ENVS = ("dev", "staging", "prod")
 TABLE = re.compile(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*")
 NAME = re.compile(r"[a-z][a-z0-9_]*")
 RUN_ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
-STAGING = "staging_supply_chain"
 
 
 class VersionTooOld(RuntimeError):
@@ -34,10 +34,11 @@ def _attrs(value) -> dict[str, str]:
     return {str(k): str(v) for k, v in value.items()} if isinstance(value, dict) else {}
 
 
-def staging_graph(query: Query) -> Graph:
+def staging_graph(query: Query, domain: str) -> Graph:
     """The graph the last staging deploy wrote to `ops.context_nodes` and `ops.context_edges`."""
-    nodes = query(f"SELECT id, kind, name, attrs FROM {STAGING}.ops.context_nodes")
-    edges = query(f"SELECT src, dst, kind FROM {STAGING}.ops.context_edges")
+    staging = catalog_for("staging", domain)
+    nodes = query(f"SELECT id, kind, name, attrs FROM {staging}.ops.context_nodes")
+    edges = query(f"SELECT src, dst, kind FROM {staging}.ops.context_edges")
     return Graph(
         [Node(r["id"], r["kind"], r["name"], _attrs(r["attrs"])) for r in nodes],
         [Edge(r["src"], r["dst"], r["kind"]) for r in edges],
@@ -48,18 +49,21 @@ def _numbers(version: str) -> tuple[int, ...]:
     return tuple(int(part) for part in re.findall(r"\d+", version)[:3])
 
 
-def check_version(query: Query, installed: str) -> None:
+def check_version(query: Query, installed: str, domain: str) -> None:
     """Raise `VersionTooOld` when staging asks for a newer platform than `installed`. A table
     that cannot be read (not built yet) sets no minimum."""
     try:
-        rows = query(f"SELECT text FROM {STAGING}.ops.context_rules WHERE id = 'min_version'")
+        rows = query(
+            f"SELECT text FROM {catalog_for('staging', domain)}.ops.context_rules "
+            "WHERE id = 'min_version'"
+        )
     except QueryError:  # no minimum is known; the server still starts
         return
     if rows and _numbers(installed) < _numbers(rows[0]["text"]):
         raise VersionTooOld(
             f"This server is version {installed} and staging asks for {rows[0]['text']} or "
             "newer. Update it: `git pull`, then start it again with `uv run --extra context "
-            "stockout-context`."
+            "lakehouse-context`."
         )
 
 
@@ -73,14 +77,16 @@ def _line(sql_rows: list[dict], pattern: str) -> list[str]:
     return [pattern.format_map(_Blank({k: v or "" for k, v in row.items()})) for row in sql_rows]
 
 
-def describe(query: Query, get_graph: Callable[[], Graph | None], name: str, env: str) -> str:
+def describe(
+    query: Query, get_graph: Callable[[], Graph | None], name: str, env: str, domain: str
+) -> str:
     """Columns, comments and row count from the environment's catalog, and the owner, writers
     and readers from the graph."""
     if not TABLE.fullmatch(name):
         return "Give the table as schema.table, for example silver.items."
     if env not in ENVS:
         return f"env must be one of {', '.join(ENVS)}."
-    catalog, (schema, table) = f"{env}_supply_chain", name.split(".")
+    catalog, (schema, table) = catalog_for(env, domain), name.split(".")
     columns = query(
         "SELECT column_name, data_type, comment "
         f"FROM {catalog}.information_schema.columns "
@@ -106,13 +112,15 @@ def describe(query: Query, get_graph: Callable[[], Graph | None], name: str, env
     return clip(head + "\ncolumns:\n" + "\n".join(f"- {line[:90]}" for line in lines))
 
 
-def status(query: Query, get_graph: Callable[[], Graph | None], job: str, env: str) -> str:
+def status(
+    query: Query, get_graph: Callable[[], Graph | None], job: str, env: str, domain: str
+) -> str:
     """The latest runs and failed quality rules of a job's tables."""
     if not NAME.fullmatch(job):
-        return "Give the job name, for example m5."
+        return "Give the job name, for example fuel_prices."
     if env not in ENVS:
         return f"env must be one of {', '.join(ENVS)}."
-    catalog, graph = f"{env}_supply_chain", get_graph()
+    catalog, graph = catalog_for(env, domain), get_graph()
     tables = sorted(
         n.name.split(".")[1]
         for n in (graph.nodes if graph else [])
@@ -139,13 +147,13 @@ def status(query: Query, get_graph: Callable[[], Graph | None], job: str, env: s
     return clip("\n".join(out))
 
 
-def failure(query: Query, run_id: str, env: str) -> str:
+def failure(query: Query, run_id: str, env: str, domain: str) -> str:
     """What one run recorded: failed tasks, failed quality rules and quarantined rows."""
     if not RUN_ID.fullmatch(run_id):
         return "Give the run id as it appears in ops.pipeline_runs, for example 12345."
     if env not in ENVS:
         return f"env must be one of {', '.join(ENVS)}."
-    catalog = f"{env}_supply_chain"
+    catalog = catalog_for(env, domain)
     runs = query(
         "SELECT task_name, status, rows_out, run_id "
         f"FROM {catalog}.ops.pipeline_runs WHERE run_id = '{run_id}' AND status = 'failed'"

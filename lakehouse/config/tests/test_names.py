@@ -3,23 +3,25 @@ import pytest
 from lakehouse.config import BASE_SCHEMAS, Names, catalog_for
 
 
-def test_catalog_per_environment():
-    assert catalog_for("prod") == "prod_supply_chain"
+def test_catalog_per_environment_and_domain():
+    assert catalog_for("staging", "acme") == "staging_acme"
+    assert catalog_for("dev", "acme_eu") == "dev_acme_eu"
     with pytest.raises(ValueError):
-        catalog_for("test")
+        catalog_for("test", "acme")
+
+
+@pytest.mark.parametrize("domain", ["", "Acme", "a.b", "a b"])
+def test_catalog_needs_a_valid_domain(domain):
+    with pytest.raises(ValueError, match="domain"):
+        catalog_for("dev", domain)
 
 
 def test_fully_qualified_names():
-    n = Names("dev_supply_chain")
-    assert (
-        n.table("stockout_risk", "fact_stockout_risk")
-        == "dev_supply_chain.stockout_risk.fact_stockout_risk"
-    )
-    assert n.table("conformed", "dim_store") == "dev_supply_chain.conformed.dim_store"
-    assert n.volume("landing", "m5") == "/Volumes/dev_supply_chain/landing/m5"
-    assert (
-        n.checkpoint("m5_sales_feed") == "/Volumes/dev_supply_chain/ops/checkpoints/m5_sales_feed"
-    )
+    n = Names("dev_acme")
+    assert n.table("fuel_prices", "fact_price") == "dev_acme.fuel_prices.fact_price"
+    assert n.table("conformed", "dim_store") == "dev_acme.conformed.dim_store"
+    assert n.volume("landing", "fuel") == "/Volumes/dev_acme/landing/fuel"
+    assert n.checkpoint("price_feed") == "/Volumes/dev_acme/ops/checkpoints/price_feed"
 
 
 def test_schema_name():
