@@ -5,7 +5,7 @@
 locals {
   engineers_group = "${var.domain}_engineers"
   analysts_group  = "${var.domain}_analysts"
-  # "supply_chain" becomes "Supply chain" in comments.
+  # "acme_retail" becomes "Acme retail" in comments.
   domain_title = "${upper(substr(var.domain, 0, 1))}${replace(substr(var.domain, 1, -1), "_", " ")}"
 }
 

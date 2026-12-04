@@ -9,7 +9,7 @@ variable "domain" {
 
   validation {
     condition     = can(regex("^[a-z][a-z0-9_]*$", var.domain))
-    error_message = "domain must be lower snake_case, for example supply_chain."
+    error_message = "domain must be lower snake_case, for example acme."
   }
 }
 
@@ -19,6 +19,6 @@ variable "project" {
 
   validation {
     condition     = can(regex("^[a-z][a-z0-9_]*$", var.project))
-    error_message = "project must be lower snake_case, for example stockout_radar."
+    error_message = "project must be lower snake_case, for example fuel_tracker."
   }
 }

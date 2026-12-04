@@ -14,7 +14,7 @@ variable "project" {
 
   validation {
     condition     = can(regex("^[a-z][a-z0-9_]*$", var.project))
-    error_message = "project must be lower snake_case, for example stockout_radar."
+    error_message = "project must be lower snake_case, for example fuel_tracker."
   }
 }
 

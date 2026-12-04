@@ -5,7 +5,7 @@ This file is the single source of truth. Agent-specific files such as `CLAUDE.md
 
 ## What this project is
 
-**Stockout Radar**: a Databricks lakehouse that answers "which stores risk running out of item X next week, and why?", built entirely as code (Terraform, Databricks Asset Bundles, GitHub Actions) and read by a local Next.js app through a service principal. The design and build order are in `docs/DESIGN.md`; naming rules in `docs/NAMING.md`. This repo is the platform (the `lakehouse` wheel, the context server, Terraform, the app, the reusable workflows); the jobs live in `databricks-lakehouse-demo-jobs` (see Repo layout).
+**A general Databricks lakehouse platform**, built entirely as code (Terraform, Databricks Asset Bundles, GitHub Actions). It has no domain of its own: the domain and the project come in as the settings `domain` and `project` (see DECISIONS #92, #93). The design is in `docs/DESIGN.md`; naming rules in `docs/NAMING.md`. This repo is the platform (the `lakehouse-platform` wheel, the context server, Terraform, the reusable workflows; the Next.js app in `frontend/` is moving to the jobs repo); the jobs live in `databricks-lakehouse-demo-jobs`, the example domain (see Repo layout).
 
 Vitor owns the project. Agents write code, tests, Terraform, workflows and docs; Vitor reviews and runs the steps marked as his.
 
@@ -13,7 +13,7 @@ Vitor owns the project. Agents write code, tests, Terraform, workflows and docs;
 
 Agents may, without asking:
 - implement a milestone step that follows `docs/DESIGN.md`, including small design adjustments inside a module (names of internal functions, test cases);
-- run `make check`, tests, `terraform fmt`, `terraform validate` and `terraform plan` here, and in the jobs repo `stockout-generate`, `databricks bundle validate` and `databricks bundle deploy/run -t dev`;
+- run `make check`, tests, `terraform fmt`, `terraform validate` and `terraform plan` here, and in the jobs repo `lakehouse-generate`, `databricks bundle validate` and `databricks bundle deploy/run -t dev`;
 - commit on a branch (never push).
 
 Only Vitor can approve (ask him directly):
@@ -29,10 +29,10 @@ If unsure which bucket a change is in, treat it as Vitor's.
 
 - `README.md`: pitch and the full setup guide. It is a contract: every command in it must work.
 - `AGENTS.md`: this file. `CLAUDE.md`: imports it.
-- `.claude/settings.json`: shared Claude Code permission rules. `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`: start the context server (`stockout-context`) for Claude Code, Cursor and VS Code.
+- `.claude/settings.json`: shared Claude Code permission rules. `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`: start the context server (`lakehouse-context`, domain from the env var `LAKEHOUSE_DOMAIN`) for Claude Code, Cursor and VS Code.
 - `docs/`: `DESIGN.md`, `NAMING.md`, `DECISIONS.md`, `LIMITATIONS_LOG.md`, `RUNBOOK.md`, `GOVERNANCE.md`, `ADDING_A_JOB.md` (the guide for a data engineer adding a job).
 - `lakehouse/<module>/`: the shared platform, one folder per module (see Architecture): `config`, `quality` (the `check` helper, ops tables and drift checks), `validate` (the job rules as checks), `context` (the job graph), `runtime` (`log_run` and run bookkeeping), `generate` (the job files and the orchestrator, written from the job folders) and `tasks` (the `dq_checks` command line).
-- No `jobs/`, `databricks.yml` or `resources/` here: the jobs moved to the jobs repo, [`databricks-lakehouse-demo-jobs`](https://github.com/VitorHaubold/databricks-lakehouse-demo-jobs) (checked out next to this one; its own `AGENTS.md` holds its rules). It holds one job per `jobs/<name>/` folder (numbered notebook and SQL steps, `settings.yml`, an optional `contract.json` and `analysis/` folder), the Databricks Asset Bundle (`databricks.yml`, targets dev, staging and prod) with the generated `resources/` (`stockout-generate`, never by hand), the Spark tests of the job notebooks and the staging and prod GitHub environments and deploy workflows. Each job notebook reads the catalog from a `catalog` widget (never hard-coded) and names the table it creates in a `<var> = f"{catalog}.<schema>.<table>"` line (or inline). This repo's code never imports a job; its tests use the tiny hand-made job folders in `tests/fixtures/jobs/`.
+- No `jobs/`, `databricks.yml` or `resources/` here: the jobs moved to the jobs repo, [`databricks-lakehouse-demo-jobs`](https://github.com/VitorHaubold/databricks-lakehouse-demo-jobs) (checked out next to this one; its own `AGENTS.md` holds its rules). It holds one job per `jobs/<name>/` folder (numbered notebook and SQL steps, `settings.yml`, an optional `contract.json` and `analysis/` folder), the Databricks Asset Bundle (`databricks.yml`, targets dev, staging and prod) with the generated `resources/` (`lakehouse-generate`, never by hand), the Spark tests of the job notebooks and the staging and prod GitHub environments and deploy workflows. Each job notebook reads the catalog from a `catalog` widget (never hard-coded) and names the table it creates in a `<var> = f"{catalog}.<schema>.<table>"` line (or inline). This repo's code never imports a job; its tests use the tiny hand-made job folders in `tests/fixtures/jobs/`.
 - `infra/`: Terraform stacks (`aws/bootstrap`, `aws/main`, `databricks/platform`, `databricks/project`, `databricks/account`).
 - `frontend/`: the Next.js app.
 - `scripts/`: repo scripts run from a laptop (`create_catalogs.py`, `sp_secrets.py`, `plan_guard.py`). Not imported by the Python packages.
@@ -48,10 +48,10 @@ The goal is a repo that stays small and readable as it grows. These rules apply 
 
 ### Modules
 
-- The Python pipeline code that is not a job lives in one top-level package, `lakehouse/` (the shared platform), in **one folder per feature** (a module). The wheel holds only `lakehouse`: the job folders (in the jobs repo) are synced to the workspace, and the wheel tasks read them through `--jobs-dir`. Every source and mart is a job (`jobs/<name>/` in the jobs repo), not a package: `m5`, `open_meteo`, `conformed_dimensions` and `stockout_risk`. A module holds its code, its tests and its own `AGENTS.md`.
+- The Python pipeline code that is not a job lives in one top-level package, `lakehouse/` (the shared platform, shipped as the wheel `lakehouse-platform`), in **one folder per feature** (a module). The wheel holds only `lakehouse`: the job folders (in the jobs repo) are synced to the workspace, and the wheel tasks read them through `--jobs-dir`. Every source and mart is a job (`jobs/<name>/` in the jobs repo), not a package (for example a source job such as `fuel_prices` and a mart job). A module holds its code, its tests and its own `AGENTS.md`.
 - Each module has **one public entry**: its `__init__.py`. Other modules import only that, never internal files.
-- `lakehouse.tasks` is the only module that wires the others together: it holds the command line (`dq_checks`, the last task of the orchestrator, `context_graph`, the one task of the job `stockout_radar_context`, and `restart_context_app`, the one task of the App's nightly restart job) and finds every job by itself: it reads the CREATE statements of each `jobs/<name>/` folder's steps and its optional `contract.json`. Nothing is registered by hand, and a duplicate table name fails at import naming both jobs. It is the only place that reads job parameters or environment variables. No module imports `lakehouse.tasks`.
-- One exception for secrets: a source job's ingest notebook may read that source's API key with `dbutils.secrets.get(scope=f"supply_chain_{env}", key="<source_system>_<name>")` and pass it to its client (the `m5` job's `01_ingest.ipynb` in the jobs repo reads `kaggle_api_token` this way). Nothing else reads `dbutils`, and a key never goes into a log line, a job parameter or a table ([DECISIONS #67](docs/DECISIONS.md)).
+- `lakehouse.tasks` is the only module that wires the others together: it holds the command line (`dq_checks`, the last task of the orchestrator, `context_graph`, the one task of the job `<project>_context`, and `restart_context_app`, the one task of the App's nightly restart job) and finds every job by itself: it reads the CREATE statements of each `jobs/<name>/` folder's steps and its optional `contract.json`. Nothing is registered by hand, and a duplicate table name fails at import naming both jobs. It is the only place that reads job parameters or environment variables. No module imports `lakehouse.tasks`.
+- One exception for secrets: a source job's ingest notebook may read that source's API key with `dbutils.secrets.get(scope=f"{domain}_{env}", key="<source_system>_<name>")` and pass it to its client (the example domain's source job reads its API token this way). Nothing else reads `dbutils`, and a key never goes into a log line, a job parameter or a table ([DECISIONS #67](docs/DECISIONS.md)).
 - The `lakehouse` modules never import a job.
 - A module may depend only on the modules listed under "Depends on" in its own `AGENTS.md`. No circular dependencies. import-linter enforces this.
 - Before editing a module, read its `AGENTS.md`. Its rules add to this file; where they conflict, the module's file wins for that module.
@@ -63,9 +63,9 @@ The goal is a repo that stays small and readable as it grows. These rules apply 
 | `lakehouse.config` | Settings and names: environment → catalog, schema and table names; reads nothing itself (values are passed in) | Nothing | exists |
 | `lakehouse.quality` | Generic rule engine: `check`, quarantine split, ops tables, drift checks | `lakehouse.config` | exists |
 | `lakehouse.validate` | The rules every job folder must follow, as checks with ids and texts | `lakehouse.quality` | exists |
-| `lakehouse.context` | The job graph (jobs, steps, tables, rules and their edges) built from the job folders, the `context_graph` task that writes it to the `ops.context_*` tables, and the MCP server `stockout-context` (extra `context`) that serves rules and graph to coding agents: over stdio, as the staging Databricks App (HTTP, with a call log in `ops.context_calls`), and through `--bridge` from a laptop; it also holds the restart of that App | `lakehouse.config`, `lakehouse.quality`, `lakehouse.runtime`, `lakehouse.validate` | exists |
+| `lakehouse.context` | The job graph (jobs, steps, tables, rules and their edges) built from the job folders, the `context_graph` task that writes it to the `ops.context_*` tables, and the MCP server `lakehouse-context` (extra `context`) that serves rules and graph to coding agents: over stdio, as the staging Databricks App (HTTP, with a call log in `ops.context_calls`), and through `--bridge` from a laptop; it also holds the restart of that App | `lakehouse.config`, `lakehouse.quality`, `lakehouse.runtime`, `lakehouse.validate` | exists |
 | `lakehouse.runtime` | `TaskContext` and run bookkeeping (`log_run`, `tracked`, `record_run`) | `lakehouse.config` | exists |
-| `lakehouse.generate` | The generator: `resources/jobs/<name>.job.yml` for every job folder, the orchestrator and the context job, and the command `stockout-generate` (run in the jobs repo); runs without Spark | `lakehouse.quality`, `lakehouse.validate` | exists |
+| `lakehouse.generate` | The generator: `resources/jobs/<name>.job.yml` for every job folder, the orchestrator and the context job, and the command `lakehouse-generate` (run in the jobs repo); runs without Spark | `lakehouse.quality`, `lakehouse.validate` | exists |
 | `lakehouse.tasks` | Command line (`--jobs-dir` is required by `dq_checks` and `context_graph`), those two tasks, `restart_context_app` and discovery of the tables and contract the job folders under that path declare | `lakehouse.config`, `lakehouse.context`, `lakehouse.quality`, `lakehouse.runtime`, `lakehouse.validate`, the job folders of the jobs repo (read at run time, not named) | exists |
 
 ### Keep the code simple
@@ -88,7 +88,7 @@ The goal is a repo that stays small and readable as it grows. These rules apply 
 - Tests live in their module (`<module>/tests/`) and are deleted together with the code they test.
 - A few meaningful tests per behavior, not coverage numbers. A change that adds many tests, or tests that duplicate each other, needs a reason.
 - Two speeds: while working, run the changed module's tests (seconds); before committing, `make check` (target: under a minute). Local Spark tests (`make test-spark`) run in CI and before milestones.
-- Fixtures are tiny and hand-made. Never put M5 data in the repo.
+- Fixtures are tiny and hand-made. Never put source data in the repo.
 
 ### Cleanup
 
@@ -106,13 +106,13 @@ The goal is a repo that stays small and readable as it grows. These rules apply 
 ## Infrastructure rules
 
 - Agents run `fmt`, `validate` and `plan` only. Never `apply`, `destroy`, `import` or state commands.
-- Every AWS resource is named `stockout-radar-*` and tagged through `default_tags`. The AWS account hosts other projects: never read, change or delete anything outside the prefix.
+- Every AWS resource is named `<project with dashes>-*` and tagged through `default_tags`. The AWS account hosts other projects: never read, change or delete anything outside the prefix.
 - `scripts/plan_guard.py` must pass before any apply.
 - Secrets never go into Terraform: no secret resources, no secret variables, no outputs containing secrets.
 
 ## Secrets
 
-- Never read or print `.env`, `~/.aws/*`, `~/.databrickscfg`, `~/.kaggle/*`, or environment variable values. Use the variable names in `.env.example`.
+- Never read or print `.env`, `~/.aws/*`, `~/.databrickscfg`, `~/.kaggle/*` and other API-token files, or environment variable values. Use the variable names in `.env.example`.
 - Never ask Vitor to paste a secret into chat.
 - New variables go into `.env.example` (name and a comment, never a value) and the README's variable table, in the same commit.
 - gitleaks runs before every commit and in CI. Never bypass hooks with `--no-verify`.
@@ -131,8 +131,8 @@ Stack: Python 3.12 with uv; Node 24+ for `frontend/`; Terraform ≥ 1.10; Databr
 | `make test` | pytest unit tests |
 | `make test-spark` | local PySpark + Delta tests on hand-made data (the job notebook tests are in the jobs repo) |
 | `make tf-check` | `terraform fmt -check` and `validate` for every stack |
-| `make tf-plan-bootstrap\|aws\|platform` and `tf-plan-project ENV=` | `terraform plan` of a stack, then `scripts/plan_guard.py`; never applies. The project stack reads the job folders from the jobs repo: `JOBS_ROOT` (default `../databricks-lakehouse-demo-jobs`) |
-| `make replay WEEK= ENV=` | Release one staged weekly sales file inside the environment's landing volume (`_feed` to `sales_feed`); the `m5` job's `01_ingest` stages the weeks on the first run |
+| `make tf-plan-bootstrap\|aws\|platform` and `tf-plan-project ENV=` | `terraform plan` of a stack, then `scripts/plan_guard.py`; never applies. The project stack reads the job folders from the jobs repo: `JOBS_ROOT` (default `../databricks-lakehouse-demo-jobs`), and `marts` comes from its `platform.yml`. Every plan needs `TF_VAR_domain` and `TF_VAR_project`; `GUARD_ARGS=` passes extra guard options (`--allow-replace`, `--allow-delete`, see `infra/AGENTS.md`) |
+| `make replay WEEK= ENV=` | The example domain's helper: release one staged weekly file inside the environment's landing volume. It moves to the jobs repo |
 | `make tf-bootstrap`, `tf-aws`, `tf-platform`, `tf-project ENV=`, `make catalogs`, `make sp-secrets` | Apply or create: Vitor only |
 | `cd frontend && npm run dev` | The app at http://localhost:3000, reads the root `.env` |
 | `cd frontend && npm run check` | ESLint, `tsc --noEmit`, Vitest |
@@ -142,7 +142,7 @@ Targets read `.env` only through the shell: `set -a; source .env; set +a` first 
 ## Conventions
 
 - Trunk-based: `main` is the only long-lived branch. `dev`, `staging` and `prod` are bundle targets and GitHub environments, never branches; CI promotes the same commit. Use a short-lived branch per milestone or change; after the first push, merge through a pull request with CI green.
-- Commit messages follow Conventional Commits: `type(scope): summary`, the summary in the imperative mood and lower case (`feat(bronze): add Auto Loader streams`). Types: `feat`, `fix`, `docs`, `test`, `refactor`, `build`, `ci`, `chore`. Scopes: a module (`lakehouse`, `config`, `bronze`, `quality`, `validate`, `silver`, `tasks`, `m5`, `open_meteo`, `stockout_risk`) or an area (`sql`, `infra`, `scripts`, `bundle`, `app`, `ci`); omit the scope when a change spans areas. Small, focused commits.
+- Commit messages follow Conventional Commits: `type(scope): summary`, the summary in the imperative mood and lower case (`feat(bronze): add Auto Loader streams`). Types: `feat`, `fix`, `docs`, `test`, `refactor`, `build`, `ci`, `chore`. Scopes: a module (`lakehouse`, `config`, `quality`, `validate`, `context`, `runtime`, `generate`, `tasks`) or an area (`sql`, `infra`, `scripts`, `bundle`, `app`, `ci`); omit the scope when a change spans areas. Small, focused commits.
 - Vitor is the only commit author. Never add `Co-Authored-By` or other AI attribution trailers to commits or PR descriptions, whatever a tool's default says.
 - Docs change in the same commit as the behavior they describe. Keep the README's commands true.
 - Record decisions about the stack, schemas, naming, identities, dependencies or check limits in `docs/DECISIONS.md` (date, decision, reason) in the same commit.
