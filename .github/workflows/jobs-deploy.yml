@@ -15,9 +15,9 @@ name: jobs-deploy
 #     id-token: write
 #   jobs:
 #     deploy:
-#       uses: VitorHaubold/databricks-lakehouse-demo/.github/workflows/jobs-deploy.yml@platform-v2.0.0
+#       uses: VitorHaubold/databricks-lakehouse-demo/.github/workflows/jobs-deploy.yml@platform-v3.0.0
 #       with:
-#         platform_version: 2.0.0
+#         platform_version: 3.0.0
 #       secrets: inherit
 #
 # Needs, in the caller repo:
@@ -73,6 +73,24 @@ jobs:
         with:
           python-version: "3.12"
           enable-cache: true
+      # domain and project come from the caller's platform.yml; APP is the context App's name.
+      - name: Read platform.yml
+        run: |
+          uv run --project .platform --frozen --no-dev python - "$GITHUB_ENV" <<'PY'
+          import sys
+          import yaml
+
+          settings = yaml.safe_load(open("platform.yml")) or {}
+          for key in ("domain", "project"):
+              if not settings.get(key):
+                  print(f"::error::platform.yml has no '{key}'")
+                  sys.exit(1)
+          app = "mcp-" + settings["project"].replace("_", "-") + "-context"
+          with open(sys.argv[1], "a") as env:
+              env.write(f"TF_VAR_domain={settings['domain']}\n")
+              env.write(f"TF_VAR_project={settings['project']}\n")
+              env.write(f"APP={app}\n")
+          PY
       - uses: databricks/setup-cli@2da6132749245fbffb3c10d57cec219de3669967 # v1.26.0
         with:
           version: 1.28.0  # the CLI version verified locally
@@ -98,10 +116,16 @@ jobs:
         run: |
           terraform -chdir="$PROJECT" plan -input=false -no-color -var "jobs_root=$GITHUB_WORKSPACE" -var "platform_version=${{ inputs.platform_version }}" -out=plan.out | tee plan.txt
           terraform -chdir="$PROJECT" show -json plan.out > "$PROJECT/plan.json"
+      # The three --allow flags carry the one-time rename of the context App to its derived name:
+      # the guard accepts the replace only when the App's name changes, and the two grants on the
+      # App are replaced with it under the same names. A later change removes them once the rename has shipped.
       - name: Plan guard
         run: >
           uv run --project .platform --frozen --no-dev python .platform/scripts/plan_guard.py
           "$PROJECT/plan.json" --repo-root "$GITHUB_WORKSPACE"
+          --allow-replace 'databricks_app.context[0]'
+          --allow-delete 'databricks_grant.context_app_catalog[0]'
+          --allow-delete 'databricks_permissions.context_app[0]'
       - name: Apply the guarded plan
         run: terraform -chdir="$PROJECT" apply -input=false -no-color plan.out
       - name: Plan summary
@@ -128,22 +152,23 @@ jobs:
       # change what the App runs), and the step fails unless the App ends RUNNING.
       - name: Deploy the context App
         env:
-          APP: mcp-stockout-context
           VERSION: ${{ inputs.platform_version }}
         run: |
           src=$(mktemp -d)
-          cat > "$src/app.yaml" <<'YAML'
-          command: ["stockout-context", "--transport", "http"]
+          cat > "$src/app.yaml" <<YAML
+          command: ["lakehouse-context", "--transport", "http"]
           env:
             - name: DATABRICKS_WAREHOUSE_ID
               valueFrom: sql-warehouse
+            - name: LAKEHOUSE_DOMAIN
+              value: "$TF_VAR_domain"
           YAML
           cat > "$src/pyproject.toml" <<TOML
           [project]
-          name = "mcp-stockout-context"
+          name = "$APP"
           version = "0"
           requires-python = ">=3.12,<3.13"
-          dependencies = ["stockout-radar[context] @ https://github.com/VitorHaubold/databricks-lakehouse-demo/releases/download/platform-v${VERSION}/stockout_radar-${VERSION}-py3-none-any.whl"]
+          dependencies = ["lakehouse-platform[context] @ https://github.com/VitorHaubold/databricks-lakehouse-demo/releases/download/platform-v${VERSION}/lakehouse_platform-${VERSION}-py3-none-any.whl"]
           TOML
           uv lock --directory "$src"
           target="/Workspace/Users/$DATABRICKS_CLIENT_ID/.apps/$APP"
@@ -166,9 +191,9 @@ jobs:
         run: |
           started_ms=$(date +%s%3N)
           vars=(--var platform_version="${{ inputs.platform_version }}" --var run_as_application_id="$DATABRICKS_CLIENT_ID" --var notification_email="$ALERT_EMAIL")
-          databricks bundle run -t staging "${vars[@]}" stockout_radar_pipeline
+          databricks bundle run -t staging "${vars[@]}" "${TF_VAR_project}_pipeline"
           job_id=$(databricks bundle summary -t staging "${vars[@]}" -o json \
-            | jq -r '.resources.jobs.stockout_radar_pipeline.id')
+            | jq -r --arg name "${TF_VAR_project}_pipeline" '.resources.jobs[$name].id')
           run=$(databricks jobs list-runs --job-id "$job_id" --limit 1 -o json | jq '.[0]')
           result=$(jq -r '.state.result_state' <<<"$run")
           if [ "$(jq -r '.start_time' <<<"$run")" -lt "$started_ms" ] || [ "$result" != "SUCCESS" ]; then
@@ -182,9 +207,9 @@ jobs:
         run: |
           started_ms=$(date +%s%3N)
           vars=(--var platform_version="${{ inputs.platform_version }}" --var run_as_application_id="$DATABRICKS_CLIENT_ID" --var notification_email="$ALERT_EMAIL")
-          databricks bundle run -t staging "${vars[@]}" stockout_radar_context
+          databricks bundle run -t staging "${vars[@]}" "${TF_VAR_project}_context"
           job_id=$(databricks bundle summary -t staging "${vars[@]}" -o json \
-            | jq -r '.resources.jobs.stockout_radar_context.id')
+            | jq -r --arg name "${TF_VAR_project}_context" '.resources.jobs[$name].id')
           run=$(databricks jobs list-runs --job-id "$job_id" --limit 1 -o json | jq '.[0]')
           result=$(jq -r '.state.result_state' <<<"$run")
           if [ "$(jq -r '.start_time' <<<"$run")" -lt "$started_ms" ] || [ "$result" != "SUCCESS" ]; then
