@@ -1,8 +1,10 @@
 """Create OAuth secrets for the project's service principals and store them without printing them.
 
 `env` writes the app principal's ID and secret into `.env`; `github` sets the staging and prod
-principals' ID and secret as GitHub environment secrets. Secrets travel through the `databricks`
-and `gh` CLIs only: values go to `gh` on stdin, never in argv, and nothing secret is printed.
+principals' ID and secret as secrets of the platform repo's GitHub environments
+`<domain>-staging` and `<domain>-prod` (the repo whose workflows deploy the domain). Secrets travel
+through the `databricks` and `gh` CLIs only: values go to `gh` on stdin, never in argv, and
+nothing secret is printed.
 Run through `make sp-secrets` (each run creates a new 90-day secret; old ones expire on their own).
 """
 
@@ -16,11 +18,14 @@ import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from lakehouse.generate import read_settings
+
 Runner = Callable[[list[str], str | None], str]
 
 LIFETIME = "7776000s"  # 90 days
 PROJECT_VARIABLE = "TF_VAR_project"
-CI_ENVIRONMENTS = ("staging", "prod")
+DOMAIN_VARIABLE = "TF_VAR_domain"
+CI_STAGES = ("staging", "prod")
 REPO_VARIABLE = "TF_VAR_github_repository"
 UNSAFE_VALUE = re.compile(r"[\s\"'#]")
 
@@ -119,40 +124,73 @@ def _set_github_secret(name: str, value: str, environment: str, repo: str, run: 
     print(f"set {name} in GitHub environment {environment}")
 
 
-def main(argv: Sequence[str] | None = None, *, run: Runner = _run_cli) -> int:
+def _parse(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--targets", default="env,github", help="comma list of: env, github")
     parser.add_argument("--env-file", type=Path, default=Path(".env"))
-    parser.add_argument("--repo", default=os.environ.get(REPO_VARIABLE))
+    parser.add_argument(
+        "--repo",
+        default=os.environ.get(REPO_VARIABLE),
+        help="the platform repo, <owner>/<name>; holds the environments <domain>-staging and -prod",
+    )
+    parser.add_argument(
+        "--jobs-root", type=Path, help="a jobs repo: its platform.yml gives domain and project"
+    )
+    parser.add_argument(
+        "--domain", default=os.environ.get(DOMAIN_VARIABLE), help="the domain (github target)"
+    )
     parser.add_argument(
         "--project",
         default=os.environ.get(PROJECT_VARIABLE),
         help="project name in snake_case; the service principals are sp_<project>_<name>",
     )
     args = parser.parse_args(argv)
-    targets = {t.strip() for t in args.targets.split(",") if t.strip()}
+    args.targets = {t.strip() for t in args.targets.split(",") if t.strip()}
+    return args
+
+
+def _check(args: argparse.Namespace) -> None:
+    if not args.targets or args.targets - {"env", "github"}:
+        raise RuntimeError("--targets must be a list of env, github")
+    if args.jobs_root:
+        settings = read_settings(args.jobs_root)
+        args.domain, args.project = settings.domain, settings.project
+    if not args.project:
+        raise RuntimeError(f"pass --jobs-root or --project, or set {PROJECT_VARIABLE}")
+    if "github" in args.targets and not args.repo:
+        raise RuntimeError(
+            "github target needs --repo or TF_VAR_github_repository (<owner>/<repo>)"
+        )
+    if "github" in args.targets and not args.domain:
+        raise RuntimeError(f"github target needs --jobs-root, --domain or {DOMAIN_VARIABLE}")
+
+
+def _write_env(args: argparse.Namespace, run: Runner) -> None:
+    client_id, secret = create_secret(f"sp_{args.project}_app", run)
+    set_env_values(
+        args.env_file,
+        {"DATABRICKS_APP_CLIENT_ID": client_id, "DATABRICKS_APP_CLIENT_SECRET": secret},
+    )
+    for key in ("DATABRICKS_APP_CLIENT_ID", "DATABRICKS_APP_CLIENT_SECRET"):
+        print(f"wrote {key} to {args.env_file}")
+
+
+def _write_github(args: argparse.Namespace, run: Runner) -> None:
+    for stage in CI_STAGES:
+        client_id, secret = create_secret(f"sp_{args.project}_{stage}", run)
+        environment = f"{args.domain}-{stage}"
+        _set_github_secret("DATABRICKS_CLIENT_ID", client_id, environment, args.repo, run)
+        _set_github_secret("DATABRICKS_CLIENT_SECRET", secret, environment, args.repo, run)
+
+
+def main(argv: Sequence[str] | None = None, *, run: Runner = _run_cli) -> int:
+    args = _parse(argv)
     try:
-        if not targets or targets - {"env", "github"}:
-            raise RuntimeError(f"--targets must be a list of env, github (got '{args.targets}')")
-        if not args.project:
-            raise RuntimeError(f"pass --project or set {PROJECT_VARIABLE}")
-        if "github" in targets and not args.repo:
-            raise RuntimeError(
-                "github target needs --repo or TF_VAR_github_repository (<owner>/<repo>)"
-            )
-        if "env" in targets:
-            client_id, secret = create_secret(f"sp_{args.project}_app", run)
-            set_env_values(
-                args.env_file,
-                {"DATABRICKS_APP_CLIENT_ID": client_id, "DATABRICKS_APP_CLIENT_SECRET": secret},
-            )
-            for key in ("DATABRICKS_APP_CLIENT_ID", "DATABRICKS_APP_CLIENT_SECRET"):
-                print(f"wrote {key} to {args.env_file}")
-        if "github" in targets:
-            for environment in CI_ENVIRONMENTS:
-                client_id, secret = create_secret(f"sp_{args.project}_{environment}", run)
-                _set_github_secret("DATABRICKS_CLIENT_ID", client_id, environment, args.repo, run)
-                _set_github_secret("DATABRICKS_CLIENT_SECRET", secret, environment, args.repo, run)
+        _check(args)
+        if "env" in args.targets:
+            _write_env(args, run)
+        if "github" in args.targets:
+            _write_github(args, run)
     except (RuntimeError, ValueError, KeyError, json.JSONDecodeError) as error:
         # Messages hold names, CLI stderr or JSON positions; never a CLI stdout.
         print(f"sp_secrets: {type(error).__name__}: {error}", file=sys.stderr)

@@ -1,0 +1,160 @@
+name: domain-release
+
+# Deploys a domain's tagged release to prod, from this repo. The jobs repo's release.yml
+# dispatches it with the repo and the tag. Manual fallback:
+#   gh workflow run domain-release.yml -f repo=<owner>/<jobs repo> -f tag=<vX.Y.Z>
+# The tag's commit must be on main of the repo and the pipeline job must have ended SUCCESS in
+# staging for exactly that commit (domain-deploy.yml records it). The deploy job waits for the
+# reviewer of the `<domain>-prod` environment, deploys the bundle and runs nothing.
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: The domain's jobs repo, owner/name
+        type: string
+        required: true
+      tag:
+        description: Release tag to deploy to prod (an older tag rolls back)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: domain-release-${{ inputs.repo }}
+  cancel-in-progress: false
+
+jobs:
+  # No environment and no secret.
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      domain: ${{ steps.domain.outputs.domain }}
+      project: ${{ steps.domain-checks.outputs.project }}
+      version: ${{ steps.domain-checks.outputs.version }}
+      has_app: ${{ steps.domain-checks.outputs.has_app }}
+      sha: ${{ steps.tag.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the registered domain
+        id: domain
+        env:
+          REPO: ${{ inputs.repo }}
+          DOMAIN_REPOS: ${{ vars.DOMAIN_REPOS }}
+        run: echo "domain=$(python3 scripts/deploy_checks.py domain-for "$REPO" "$DOMAIN_REPOS")" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.repo }}
+          path: domain-repo
+          fetch-depth: 0  # all of main and the tags
+          persist-credentials: false
+      - name: Check the tag is on main
+        id: tag
+        working-directory: domain-repo
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9][0-9A-Za-z._-]*$ ]]; then
+            echo "::error::tag '$TAG' must look like v1.2.3"
+            exit 1
+          fi
+          sha=$(git rev-parse "refs/tags/$TAG^{commit}")
+          if ! git merge-base --is-ancestor "$sha" origin/main; then
+            echo "::error::$TAG ($sha) is not on main"
+            exit 1
+          fi
+          git checkout --quiet --detach "$sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - id: domain-checks
+        uses: ./.github/actions/domain-checks
+        with:
+          domain: ${{ steps.domain.outputs.domain }}
+
+  # Staging's robot reads the pipeline job's runs: the commit must have a SUCCESS run it started.
+  verify:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ needs.checks.outputs.domain }}-staging
+    env:
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+      PROJECT: ${{ needs.checks.outputs.project }}
+      SHA: ${{ needs.checks.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: databricks/setup-cli@2da6132749245fbffb3c10d57cec219de3669967 # v1.26.0
+        with:
+          version: 1.28.0  # the CLI version verified locally
+      - name: Check staging passed for the commit
+        run: |
+          robot=$(databricks service-principals list --filter "displayName eq sp_${PROJECT}_staging" -o json \
+            | jq -re 'if length == 1 then .[0].applicationId else error("expected one service principal") end')
+          job_id=$(databricks jobs list --name "${PROJECT}_pipeline" -o json | jq -re 'if length == 1 then .[0].job_id else error("expected one job") end')
+          databricks jobs list-runs --job-id "$job_id" --limit 100 -o json > "$RUNNER_TEMP/runs.json"
+          python3 scripts/deploy_checks.py staging-passed "$RUNNER_TEMP/runs.json" --sha "$SHA" --robot "$robot"
+
+  # The prod environment holds the prod robot's secrets and a required reviewer: the job waits for
+  # an approval. It deploys the bundle and runs nothing.
+  deploy:
+    needs: [checks, verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ needs.checks.outputs.domain }}-prod
+    env:
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+      ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+      PROJECT: ${{ needs.checks.outputs.project }}
+      VERSION: ${{ needs.checks.outputs.version }}
+      HAS_APP: ${{ needs.checks.outputs.has_app }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.repo }}
+          ref: ${{ needs.checks.outputs.sha }}
+          persist-credentials: false
+      - uses: databricks/setup-cli@2da6132749245fbffb3c10d57cec219de3669967 # v1.26.0
+        with:
+          version: 1.28.0  # the CLI version verified locally
+      - name: Look up the robots
+        run: |
+          lookup() {
+            databricks service-principals list --filter "displayName eq $1" -o json \
+              | jq -re 'if length == 1 then .[0].applicationId else error("expected one service principal") end'
+          }
+          echo "ROBOT=$(lookup "sp_${PROJECT}_prod")" >> "$GITHUB_ENV"
+          app=""
+          if [ "$HAS_APP" = true ]; then app=$(lookup "sp_${PROJECT}_app"); fi
+          echo "APP_ID=$app" >> "$GITHUB_ENV"
+      - name: Validate the bundle
+        run: >
+          databricks bundle validate -t prod
+          --var platform_version="$VERSION"
+          --var run_as_application_id="$ROBOT"
+          --var app_application_id="$APP_ID"
+          --var notification_email="$ALERT_EMAIL"
+      # Deploy only: prod data changes at the next prod run (the app's Run pipeline or the Jobs page).
+      - name: Deploy the bundle
+        run: >
+          databricks bundle deploy -t prod
+          --var platform_version="$VERSION"
+          --var run_as_application_id="$ROBOT"
+          --var app_application_id="$APP_ID"
+          --var notification_email="$ALERT_EMAIL"

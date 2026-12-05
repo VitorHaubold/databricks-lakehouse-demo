@@ -172,10 +172,10 @@ The MCP server `lakehouse-context` (extra `context`) gives coding agents the rul
 
 - `ci.yml` (PR and push, this repo): ruff, pytest (unit and local Spark on hand-made data), gitleaks full history, `terraform fmt -check` and `validate` for all stacks. Least `permissions`, actions pinned by SHA, concurrency groups, no secrets for fork PRs.
 - `platform-release.yml` (push of a `platform-v*` tag, this repo): builds the wheel and publishes it as a GitHub release.
-- `jobs-ci.yml`, `jobs-deploy.yml` and `jobs-release.yml` are the reusable workflows (`workflow_call`, input `platform_version`) a jobs repo calls from its `ci`, `deploy` and `release` workflows:
-  - `deploy` (push to `main`): plan the staging project stack through OIDC state access and the plan guard, apply it, deploy the bundle as `sp_<project>_staging`, run the pipeline and require `SUCCESS`, write the context graph and deploy the context App. It never deploys prod.
-  - `release` (push of a `v*` tag): check the tagged commit is on `main` and passed `deploy`, then plan, guard, apply the prod project stack and deploy the bundle as `sp_<project>_prod` through the `prod` GitHub environment. A manual run with an older tag rolls back.
-- Terraform `apply` is never run by CI, except the project stack of staging and prod, applied by the jobs repo's deploy as that environment's service principal after the plan guard.
+- `jobs-ci.yml` is the reusable workflow (`workflow_call`, input `platform_ref`) a jobs repo calls from its `ci`: validate, generate with no diff, the bundle allow-list; no secret. Deploys run in this repo (DECISIONS #98): the jobs repo's `deploy.yml` and `release.yml` dispatch:
+  - `domain-deploy.yml` (`repo`, `sha`): job `checks` (no environment, no secret) then job `staging` in the environment `<domain>-staging`: deploy the bundle as `sp_<project>_staging`, run the pipeline with `commit=<sha>` (must end `SUCCESS`), run the context job.
+  - `domain-release.yml` (`repo`, `tag`): job `checks`, job `verify` (a `SUCCESS` staging run for the commit, started by the staging robot) and job `deploy` in `<domain>-prod` (required reviewer): deploy the bundle as `sp_<project>_prod` and run nothing.
+- Terraform `apply` is never run by CI.
 
 ## 12. Make targets (the README's contract)
 

@@ -1,0 +1,87 @@
+name: domain-checks
+description: >
+  The static checks of a domain deploy, run with no environment and no secret: platform.yml names
+  the registered domain, then the job folders validate, `resources/` is current and the bundle
+  passes the allow-list. Expects the platform repo checked out at the workspace root, the domain's
+  repo at `domain-repo/` and uv set up.
+
+inputs:
+  domain:
+    description: The domain registered for the repo in DOMAIN_REPOS
+    required: true
+
+outputs:
+  domain:
+    description: The domain from platform.yml
+    value: ${{ steps.settings.outputs.domain }}
+  project:
+    description: The project from platform.yml
+    value: ${{ steps.settings.outputs.project }}
+  version:
+    description: The platform version the domain pins
+    value: ${{ steps.settings.outputs.version }}
+  has_app:
+    description: "true when platform.yml declares an app"
+    value: ${{ steps.settings.outputs.has_app }}
+
+runs:
+  using: composite
+  steps:
+    - name: Read platform.yml
+      id: settings
+      shell: bash
+      env:
+        EXPECTED: ${{ inputs.domain }}
+      run: |
+        uv run --frozen --no-dev python - "$GITHUB_OUTPUT" <<'PY'
+        import os
+        import sys
+        from pathlib import Path
+
+        from lakehouse.generate import read_settings
+
+        try:
+            settings = read_settings(Path("domain-repo"))
+        except ValueError as error:
+            print(f"::error::{error}")
+            sys.exit(1)
+        if settings.domain != os.environ["EXPECTED"]:
+            print(f"::error::platform.yml domain {settings.domain} is not the registered {os.environ['EXPECTED']}")
+            sys.exit(1)
+        if settings.version is None:
+            print("::error::platform.yml has no `version`: a deploy installs the released wheel")
+            sys.exit(1)
+        with open(sys.argv[1], "a") as out:
+            out.write(f"domain={settings.domain}\nproject={settings.project}\n")
+            out.write(f"version={settings.version}\n")
+            out.write(f"has_app={str(settings.app_marts is not None).lower()}\n")
+        PY
+    # The pinned wheel's commands check and generate the domain, as the domain's CI does.
+    - name: Install the pinned wheel
+      shell: bash
+      env:
+        VERSION: ${{ steps.settings.outputs.version }}
+      run: |
+        uv venv --quiet "$RUNNER_TEMP/domain-venv"
+        uv pip install --quiet --python "$RUNNER_TEMP/domain-venv/bin/python" \
+          "lakehouse-platform @ https://github.com/$GITHUB_REPOSITORY/releases/download/platform-v${VERSION}/lakehouse_platform-${VERSION}-py3-none-any.whl"
+        echo "$RUNNER_TEMP/domain-venv/bin" >> "$GITHUB_PATH"
+    - name: Validate the job folders
+      shell: bash
+      working-directory: domain-repo
+      run: lakehouse-validate jobs
+    - name: Check the generated resources are current
+      shell: bash
+      working-directory: domain-repo
+      run: |
+        lakehouse-generate --jobs-root .
+        if [ -n "$(git status --porcelain -- resources)" ]; then
+          git status --short -- resources
+          echo "::error::resources/ is not what lakehouse-generate writes; run it and commit the result"
+          exit 1
+        fi
+    - name: Check the bundle against the allow-list
+      shell: bash
+      env:
+        DOMAIN: ${{ steps.settings.outputs.domain }}
+      run: uv run --frozen --no-dev python scripts/bundle_guard.py files domain-repo --domain "$DOMAIN"
