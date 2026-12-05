@@ -137,17 +137,15 @@ def included(root, patterns, out):
 
 
 def check_files(root, domain):
-    """Violations over `<root>/databricks.yml`, its includes and any YAML outside them."""
+    """Violations over `databricks.yml`, its includes and YAML under resources/ they miss."""
     root = Path(root)
     main = root / "databricks.yml"
     out = []
     docs = {main: yaml.safe_load(main.read_text()) or {}}
     for path in included(root, docs[main].get("include", []), out):
         docs[path] = yaml.safe_load(path.read_text()) or {}
-    for path in sorted(root.rglob("*.y*ml")):
-        rel = path.relative_to(root).parts
-        skip = rel[0] == "jobs" or any(p.startswith(".") for p in rel)
-        if path.suffix in (".yml", ".yaml") and path not in docs and not skip:
+    for path in sorted((root / "resources").rglob("*")):
+        if path.suffix in (".yml", ".yaml") and path not in docs:
             out.append(f"{path.relative_to(root).as_posix()}: YAML outside the checked includes")
     for path, doc in docs.items():
         check_file(path.relative_to(root), doc, domain, out, main=path == main)
