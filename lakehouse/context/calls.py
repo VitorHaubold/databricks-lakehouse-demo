@@ -12,7 +12,7 @@ from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-from lakehouse.config import catalog_for
+from lakehouse.config import ops_names
 from lakehouse.context import answers
 
 log = logging.getLogger(__name__)
@@ -36,7 +36,7 @@ def insert_sql(domain: str, email: str, tool: str, rule_ids: list[str], ok: bool
         ids,
     )
     return (
-        f"INSERT INTO {catalog_for('staging', domain)}.ops.context_calls "
+        f"INSERT INTO {ops_names('staging', domain).table('context_calls')} "
         "(called_ts, user_email, tool, rule_ids, ok) "
         f"VALUES (current_timestamp(), '{values[0]}', '{values[1]}', '{values[2]}', "
         f"{'true' if ok else 'false'})"

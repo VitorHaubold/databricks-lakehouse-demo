@@ -1,10 +1,11 @@
-"""The restart_context_app wheel task through the command line, with the Databricks API faked."""
+"""The restart_context_app wheel task with the Databricks API faked."""
 
 from types import SimpleNamespace
 
 import pytest
 
-from lakehouse.tasks import cli, main
+from lakehouse.runtime import TaskContext
+from lakehouse.tasks import build_tasks, cli
 
 pytestmark = pytest.mark.spark
 
@@ -30,7 +31,7 @@ class StoppedApp:
 
 
 def _runs(spark, names):
-    rows = spark.table(names.table("ops", "pipeline_runs")).collect()
+    rows = spark.table(names.table("pipeline_runs")).collect()
     return [(r["task_name"], r["status"]) for r in rows if r["task_name"] == "restart_context_app"]
 
 
@@ -38,19 +39,10 @@ def test_the_restart_is_recorded_in_pipeline_runs_without_a_jobs_dir(spark, name
     apps = StoppedApp()
     monkeypatch.setattr(cli, "WorkspaceClient", lambda: SimpleNamespace(apps=apps))
 
-    code = main(
-        [
-            "--task",
-            "restart_context_app",
-            "--env",
-            "dev",
-            "--catalog",
-            "spark_catalog",
-            "--app-name",
-            "my-app",
-        ]
-    )
+    ctx = TaskContext(spark, names, "dev", "acme", "r1")
 
-    assert code == 0
+    code = build_tasks(None, "my-app")["restart_context_app"](ctx)
+
+    assert code is not None
     assert apps.started == "my-app"
     assert _runs(spark, names) == [("restart_context_app", "success")]

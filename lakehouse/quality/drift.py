@@ -1,9 +1,8 @@
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from pyspark.errors import AnalysisException
 from pyspark.sql import SparkSession
 
-from lakehouse.config import Names
 from lakehouse.quality.ddl import Columns, Declared, normalize_type
 
 
@@ -47,15 +46,17 @@ def schema_messages(
     return messages
 
 
-def read_columns(spark: SparkSession, names: Names, tables: list[str]) -> dict[str, Columns | None]:
-    """The actual columns of each existing table or view of `schema.table` keys.
+def read_columns(
+    spark: SparkSession, resolve: Callable[[str], str], tables: list[str]
+) -> dict[str, Columns | None]:
+    """The actual columns of each existing table or view of the table ids `tables`, whose full
+    names `resolve` gives.
 
     A view built on a column that is gone fails to resolve; it maps to `None`.
     """
     actual: dict[str, Columns | None] = {}
     for key in tables:
-        schema, table = key.split(".")
-        fqn = names.table(schema, table)
+        fqn = resolve(key)
         if not spark.catalog.tableExists(fqn):
             continue
         try:
@@ -68,10 +69,10 @@ def read_columns(spark: SparkSession, names: Names, tables: list[str]) -> dict[s
 
 
 def check_schemas(
-    spark: SparkSession, names: Names, declared: Declared, contract: Declared
+    spark: SparkSession, resolve: Callable[[str], str], declared: Declared, contract: Declared
 ) -> list[str]:
     """Messages for tables that differ from their declaration and views that break a contract."""
-    actual = read_columns(spark, names, sorted({*declared, *contract}))
+    actual = read_columns(spark, resolve, sorted({*declared, *contract}))
     return [
         *schema_messages("schema drift", declared, actual, strict=True),
         *schema_messages("contract", contract, actual),

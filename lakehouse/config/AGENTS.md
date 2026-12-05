@@ -1,14 +1,17 @@
 # lakehouse.config
 
 ## Purpose
-Settings and names: environment to catalog, schema, table, volume and checkpoint names, plus project constants (schemas, weather locations, history dates). It knows nothing about where its values come from; callers pass them in. Constants that only one source or mart uses live in that package, not here.
+Settings and names: the layer catalogs (`<env>_bronze|silver|gold|ops`), the namespaces a job gets, table ids resolved to full names, and the `ops` volume and checkpoint paths, plus project constants (weather locations, history dates). Every catalog name is built here; no other file spells a layer suffix. It knows nothing about where its values come from; callers pass them in. Constants that only one source or mart uses live in that package, not here.
 
 ## Public entry
 `__init__.py` exports:
-- `catalog_for(env) -> str`: catalog name for `dev`, `staging` or `prod`; `ValueError` otherwise.
-- `Names(catalog)`: frozen dataclass with `schema(schema)`, `table(schema, name)`, `volume(schema, volume)` and `checkpoint(stream)`. A schema is `landing`, `bronze`, `silver`, `conformed`, `ops` or the name of a datamart (any lowercase identifier, `^[a-z][a-z0-9_]*$`), with no project prefix (`dev_acme.silver.sales_daily`); `ValueError` for an invalid name (uppercase, dots, spaces, empty). A mistyped but valid name is not caught here: the drift check in `dq_checks` reports its table as missing at run time.
+- `LAYERS`: `("bronze", "silver", "gold", "ops")`. `catalog(env, layer) -> str`: `<env>_<layer>`; `ValueError` for an unknown env or layer.
+- `namespaces(env, domain, job, kind) -> dict[str, str]`: the job parameters by kind. `source`: `bronze` (`<env>_bronze.<job>`), `silver` (`<env>_silver.<domain>`), `ops` (`<env>_ops.<domain>`) and `landing` (`/Volumes/<env>_bronze/<job>/landing`). `conformed`: `silver`, `conformed` (`<env>_gold.<domain>`) and `ops`. `mart`: `silver`, `conformed`, `gold` (`<env>_gold.<job>`) and `ops`. `ValueError` for an unknown kind or an invalid domain or job.
+- `bundle_namespaces(job, kind)`: the same keys with `${var.env}` and `${var.domain}` in place of the environment and domain, for the generated bundle files.
+- `resolve(env, domain, table_id) -> str`: `silver.t` is `<env>_silver.<domain>.t`, `conformed.t` is `<env>_gold.<domain>.t`, `ops.t` is `<env>_ops.<domain>.t`, `bronze.<job>.t` and `gold.<job>.t` are in the job's schema; `ValueError` otherwise.
+- `Names(namespace)` and `ops_names(env, domain)`: `Names` wraps one `<catalog>.<schema>` with `table(name)`, `volume(name)` and `checkpoint(stream)` (`/Volumes/<env>_ops/<domain>/checkpoints/<stream>`); `ops_names` gives the `ops.<domain>` one. `ValueError` for an invalid name (uppercase, dots, spaces, empty).
 - `WeatherLocation`, `WEATHER_LOCATIONS`: one weather location per state (used by the demo jobs of the jobs repo).
-- `ENVIRONMENTS`, `BASE_SCHEMAS` (the platform's five schemas; a mart adds its own with no edit here): names and lookups.
+- `ENVIRONMENTS`, `BASE_SCHEMAS` (the v2 schema names, read only by the job graph until the v3 graph rework): names and lookups.
 - `HISTORY_START`, `REPLAY_TODAY`: the first and last day of the sales history the demo jobs replay.
 
 ## Depends on
@@ -23,3 +26,4 @@ Nothing.
 |---|---|---|
 | 2026-11-28 | Weather-location coordinates are city centers. | Documented assumption from DESIGN §7: the sales data gives only the state, so one city per state stands in for its stores. |
 | 2026-11-30 | `Names` checks a schema name with a pattern instead of a fixed list (DECISIONS #71). | A new datamart needs no edit in config; invalid names still raise, and a typo in a valid name shows up as a missing table in the drift check. |
+| 2026-12-05 | Layer catalogs replace `<env>_<domain>`; `Names` wraps one namespace and `catalog_for` is gone (DECISIONS #94). | One place spells every catalog name, including the bundle-template form, so the generator and the tasks cannot drift apart. |

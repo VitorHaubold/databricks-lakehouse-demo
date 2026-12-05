@@ -29,10 +29,10 @@ COMMENT 'One row per task execution: counts, status and timings'
 """
 
 
-def _write_run(spark: SparkSession, catalog: str, row: tuple) -> None:
+def _write_run(spark: SparkSession, ops: str, row: tuple) -> None:
     """Append one `ops.pipeline_runs` row (columns as in `RUN_COLUMNS`) and publish `rows_out`
     (the row's fifth value) as a job task value."""
-    table = Names(catalog).table("ops", "pipeline_runs")
+    table = Names(ops).table("pipeline_runs")
     spark.sql(CREATE_RUNS.format(table=table))
     spark.createDataFrame([row], RUN_COLUMNS).write.format("delta").mode("append").saveAsTable(
         table
@@ -45,17 +45,18 @@ def _write_run(spark: SparkSession, catalog: str, row: tuple) -> None:
 
 
 def log_run(
-    spark: SparkSession, catalog: str, run_id: str, task: str, rows_out: int, started_ts: datetime
+    spark: SparkSession, ops: str, run_id: str, task: str, rows_out: int, started_ts: datetime
 ) -> None:
     """Log a successful job-notebook step in `ops.pipeline_runs`.
 
-    Call it at the end of a step: `log_run(spark, catalog, run_id, "silver", rows, started)`,
-    with `started = datetime.now(UTC)` taken at the top. The environment is the catalog's prefix
-    (`dev_acme` is `dev`). A step that fails never reaches this line; the job run shows it.
+    Call it at the end of a step: `log_run(spark, ops, run_id, "silver", rows, started)`, with
+    `ops` the job's `ops` parameter (for example `<env>_ops.acme`) and
+    `started = datetime.now(UTC)` taken at the top. The environment is the catalog's prefix, the
+    part before the first `_`. A step that fails never reaches this line; the job run shows it.
     """
-    env = catalog.split("_", 1)[0]
+    env = ops.split("_", 1)[0]
     row = (run_id, task, env, rows_out, rows_out, "success", started_ts, datetime.now(UTC))
-    _write_run(spark, catalog, row)
+    _write_run(spark, ops, row)
 
 
 def record_run(
@@ -68,7 +69,7 @@ def record_run(
 ) -> None:
     """Append one row to `ops.pipeline_runs` and publish `rows_out` as a job task value."""
     row = (ctx.run_id, task_name, ctx.env, rows_in, rows_out, status, started_ts, datetime.now(UTC))
-    _write_run(ctx.spark, ctx.names.catalog, row)
+    _write_run(ctx.spark, ctx.names.namespace, row)
 
 
 def was_recorded(error: BaseException) -> bool:

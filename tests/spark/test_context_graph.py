@@ -27,17 +27,17 @@ FILES = {
 @pytest.fixture
 def run(spark, names):
     def call(files=FILES, version="2.0.0"):
-        return context_graph(TaskContext(spark, names, "dev", "r1"), files, version)
+        return context_graph(TaskContext(spark, names, "dev", "acme", "r1"), files, version)
 
     return call
 
 
 def _rows(spark, names, table):
-    return [r.asDict() for r in spark.table(names.table("ops", table)).collect()]
+    return [r.asDict() for r in spark.table(names.table(table)).collect()]
 
 
 def _counts(spark, names):
-    return [spark.table(names.table("ops", t)).count() for t in ("context_nodes", "context_edges")]
+    return [spark.table(names.table(t)).count() for t in ("context_nodes", "context_edges")]
 
 
 def test_the_three_tables_hold_the_graph_and_the_rules(spark, names, run):
@@ -61,7 +61,7 @@ def test_context_tables_have_the_declared_columns(spark, names, run):
 
     # context_calls is written by the App, but the task creates it so the App finds it.
     for table in ("context_nodes", "context_edges", "context_rules", "context_calls"):
-        actual = {f.name for f in spark.table(names.table("ops", table)).schema.fields}
+        actual = {f.name for f in spark.table(names.table(table)).schema.fields}
         assert actual == set(ops_declared()[f"ops.{table}"])
 
 
@@ -92,12 +92,12 @@ def test_the_run_is_recorded_and_succeeds_without_lineage_access(spark, names, r
     # Local Spark has no system.access.table_lineage; the task still succeeds.
     run()
 
-    runs = spark.table(names.table("ops", "pipeline_runs")).where("task_name = 'context_graph'")
+    runs = spark.table(names.table("pipeline_runs")).where("task_name = 'context_graph'")
     assert [r["status"] for r in runs.collect()][-1] == "success"
 
 
 def test_the_registered_task_writes_the_graph_of_the_jobs_folder(spark, names, jobs_dir):
-    build_tasks(jobs_dir)["context_graph"](TaskContext(spark, names, "dev", "r1"))
+    build_tasks(jobs_dir)["context_graph"](TaskContext(spark, names, "dev", "acme", "r1"))
 
     nodes = {r["id"] for r in _rows(spark, names, "context_nodes")}
     assert {"job:catalog", "job:risk", "table:conformed.dim_item", "table:gold.fact_items"} <= nodes

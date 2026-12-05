@@ -8,7 +8,7 @@ from pathlib import Path
 from databricks.sdk import WorkspaceClient
 from pyspark.sql import SparkSession
 
-from lakehouse.config import ENVIRONMENTS, Names, catalog_for
+from lakehouse.config import ENVIRONMENTS, ops_names, resolve
 from lakehouse.context.restart import restart_app
 from lakehouse.context.task import context_graph
 from lakehouse.runtime import TaskContext, record_run, tracked, was_recorded
@@ -26,7 +26,12 @@ def _dq_checks(jobs_dir: Path) -> Callable[[TaskContext], int]:
 
     def run(ctx: TaskContext) -> int:
         found = discover(jobs_dir, base=platform_declared())
-        return dq_checks(ctx, found.declared, found.contract)
+        return dq_checks(
+            ctx,
+            found.declared,
+            found.contract,
+            lambda table_id: resolve(ctx.env, ctx.domain, table_id),
+        )
 
     return run
 
@@ -76,8 +81,9 @@ def _parser() -> argparse.ArgumentParser:
         "--jobs-dir", type=Path, help=f"The folder holding the jobs (required by {JOBS_TASKS})"
     )
     parser.add_argument("--app-name", help="The App restart_context_app restarts (required by it)")
-    parser.add_argument("--catalog", help="The catalog; or pass --domain for <env>_<domain>")
-    parser.add_argument("--domain", help="With --env, gives the catalog when --catalog is absent")
+    parser.add_argument(
+        "--domain", required=True, help="The domain: names the silver, conformed and ops schemas"
+    )
     parser.add_argument("--run-id", default="local")
     return parser
 
@@ -94,15 +100,14 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"argument --jobs-dir is required for --task {args.task}")
     if args.task == "restart_context_app" and args.app_name is None:
         parser.error("argument --app-name is required for --task restart_context_app")
-    if not (args.catalog or args.domain):
-        parser.error("a catalog is required: pass --catalog, or --domain for <env>_<domain>")
     tasks = build_tasks(args.jobs_dir, args.app_name)
     if args.task not in tasks:
         parser.error(f"argument --task: invalid choice: {args.task!r} ({sorted(tasks)})")
     ctx = TaskContext(
         spark=SparkSession.builder.getOrCreate(),
-        names=Names(args.catalog or catalog_for(args.env, args.domain)),
+        names=ops_names(args.env, args.domain),
         env=args.env,
+        domain=args.domain,
         run_id=args.run_id,
     )
     started = datetime.now(UTC)

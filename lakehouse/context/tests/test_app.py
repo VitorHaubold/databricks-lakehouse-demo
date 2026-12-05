@@ -78,7 +78,7 @@ def test_app_logs_each_call_without_argument_values(serve):
 
     assert len(rows) == 2
     validate_row = next(r for r in rows if "'validate'" in r)
-    assert "ops.context_calls" in validate_row and "staging_acme" in validate_row
+    assert "staging_ops.acme.context_calls" in validate_row
     assert "'ana@example.com'" in validate_row
     assert "'step.name'" in validate_row and validate_row.endswith("true)")
     assert not any(SECRET in sql for sql in statements.sql)

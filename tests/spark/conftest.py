@@ -34,7 +34,14 @@ def spark(tmp_path_factory):
 
 @pytest.fixture
 def names(spark) -> Names:
-    return Names("spark_catalog")
+    """The ops namespace of the local session: `spark_catalog.ops`."""
+    return Names("spark_catalog.ops")
+
+
+@pytest.fixture
+def resolve():
+    """Table id to full name in the local session (it has one catalog)."""
+    return lambda table_id: f"spark_catalog.{table_id}"
 
 
 @pytest.fixture
