@@ -1,0 +1,24 @@
+targets:
+  staging:
+    resources:
+      schemas:
+        silver_sample_retail:
+          catalog_name: staging_silver
+          name: sample_retail
+          lifecycle:
+            prevent_destroy: true
+      volumes:
+        checkpoints:
+          catalog_name: staging_ops
+          schema_name: sample_retail
+          name: checkpoints
+          lifecycle:
+            prevent_destroy: true
+  prod:
+    resources:
+      schemas:
+        silver_sample_retail:
+          catalog_name: prod_silver
+          name: sample_retail
+          lifecycle:
+            prevent_destroy: true

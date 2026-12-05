@@ -1,0 +1,66 @@
+bundle:
+  name: sample_stockout
+
+include:
+  - resources/*.yml
+  - resources/jobs/*.yml
+
+sync:
+  paths:
+    - jobs
+  exclude:
+    - "**/__pycache__"
+
+variables:
+  platform_version:
+    description: Version of the lakehouse-platform wheel.
+  env:
+    description: Environment name.
+  domain:
+    default: sample_retail
+  warehouse_id:
+    lookup:
+      warehouse: sample_retail_warehouse
+  run_as_application_id:
+    description: Application id of the deploy service principal.
+  app_application_id:
+    description: Application id of the app service principal.
+  notification_email:
+    default: team@example.com
+  schedule_pause_status:
+    default: PAUSED
+
+targets:
+  dev:
+    mode: development
+    default: true
+    variables:
+      env: dev
+    permissions:
+      - user_name: ${workspace.current_user.userName}
+        level: CAN_MANAGE
+      - group_name: sample_retail_engineers
+        level: CAN_MANAGE
+  staging:
+    mode: production
+    workspace:
+      root_path: /Workspace/Users/${var.run_as_application_id}/.bundle/${bundle.name}/${bundle.target}
+    variables:
+      env: staging
+    run_as:
+      service_principal_name: ${var.run_as_application_id}
+    permissions:
+      - group_name: sample_retail_engineers
+        level: CAN_VIEW
+  prod:
+    mode: production
+    workspace:
+      root_path: /Workspace/Users/${var.run_as_application_id}/.bundle/${bundle.name}/${bundle.target}
+    variables:
+      env: prod
+      schedule_pause_status: UNPAUSED
+    run_as:
+      service_principal_name: ${var.run_as_application_id}
+    permissions:
+      - group_name: sample_retail_engineers
+        level: CAN_VIEW
