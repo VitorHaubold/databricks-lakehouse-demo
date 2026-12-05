@@ -32,42 +32,9 @@ def test_jobs_dir_is_required():
     assert exit_info.value.code == 2
 
 
-def test_the_wheel_tasks_are_dq_checks_context_graph_and_restart_context_app(tmp_path):
-    assert set(build_tasks(tmp_path, "my-app")) == {
-        "dq_checks",
-        "context_graph",
-        "restart_context_app",
-    }
-
-
-def test_only_the_tasks_that_read_the_job_folders_need_jobs_dir():
-    assert set(build_tasks(None, "my-app")) == {"restart_context_app"}
-
-
-def test_a_failed_restart_is_recorded_and_needs_no_jobs_dir(monkeypatch):
-    class Apps:
-        def get(self, name):
-            raise RuntimeError(f"App {name} does not exist")
-
-    seen = []
-    monkeypatch.setattr(cli, "WorkspaceClient", lambda: SimpleNamespace(apps=Apps()))
-    monkeypatch.setattr(cli, "record_run", lambda *args: seen.append(args))
-
-    with pytest.raises(RuntimeError, match="App my-app does not exist"):
-        main(
-            [
-                "--task",
-                "restart_context_app",
-                "--env",
-                "staging",
-                "--app-name",
-                "my-app",
-                "--domain",
-                "acme",
-            ]
-        )
-
-    assert [(r[1], r[4]) for r in seen] == [("restart_context_app", "failed")]
+def test_the_wheel_tasks_are_dq_checks_and_context_graph(tmp_path):
+    assert set(build_tasks(tmp_path)) == {"dq_checks", "context_graph"}
+    assert build_tasks(None) == {}
 
 
 @pytest.mark.parametrize("task", ["dq_checks", "context_graph"])
@@ -86,7 +53,7 @@ def test_the_ops_namespace_comes_from_the_domain_and_env(monkeypatch, jobs):
     monkeypatch.setattr(
         cli,
         "build_tasks",
-        lambda jobs_dir, app_name: {"recording": lambda ctx: seen.append(ctx) or 0},
+        lambda jobs_dir: {"recording": lambda ctx: seen.append(ctx) or 0},
     )
 
     assert main(["--task", "recording", "--env", "staging", *jobs]) == 0
@@ -103,7 +70,7 @@ def test_task_failure_propagates(monkeypatch, jobs):
         raise RuntimeError("boom")
 
     recorded = []
-    monkeypatch.setattr(cli, "build_tasks", lambda jobs_dir, app_name: {"failing": failing})
+    monkeypatch.setattr(cli, "build_tasks", lambda jobs_dir: {"failing": failing})
     monkeypatch.setattr(cli, "record_run", lambda *args: recorded.append(args))
 
     with pytest.raises(RuntimeError, match="boom"):
@@ -121,8 +88,8 @@ def test_without_a_domain_the_task_exits_2_naming_it(tmp_path, capsys):
     assert "--domain" in capsys.readouterr().err
 
 
-def test_restart_needs_an_app_name(capsys):
+@pytest.mark.parametrize("extra", [[], ["--app-name", "my-app"]])
+def test_tasks_reject_restart(extra):
     with pytest.raises(SystemExit) as exit_info:
-        main(["--task", "restart_context_app", "--env", "dev", "--domain", "acme"])
+        main(["--task", "restart_context_app", "--env", "dev", "--domain", "acme", *extra])
     assert exit_info.value.code == 2
-    assert "--app-name" in capsys.readouterr().err

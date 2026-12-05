@@ -65,16 +65,6 @@ CREATE TABLE IF NOT EXISTS {table} (
 ) USING DELTA
 COMMENT 'The job rules and the minimum platform version; rewritten each run'
 """
-CREATE_CONTEXT_CALLS = """
-CREATE TABLE IF NOT EXISTS {table} (
-    called_ts TIMESTAMP COMMENT 'When the tool call finished',
-    user_email STRING COMMENT 'Caller email (App proxy header x-forwarded-email), or empty',
-    tool STRING COMMENT 'Tool name, for example validate or lineage; never its arguments',
-    rule_ids STRING COMMENT 'For validate: failed rule ids, comma-separated; otherwise empty',
-    ok BOOLEAN COMMENT 'FALSE when the tool call ended in an error'
-) USING DELTA
-COMMENT 'One row per tool call served by the context App (HTTP mode); no arguments, no answers'
-"""
 DQ_COLUMNS = (
     "run_id STRING, table_name STRING, rule_name STRING, rows_checked BIGINT, "
     "rows_failed BIGINT, passed BOOLEAN"
@@ -91,7 +81,6 @@ OPS_TABLES = (
     ("context_nodes", CREATE_CONTEXT_NODES),
     ("context_edges", CREATE_CONTEXT_EDGES),
     ("context_rules", CREATE_CONTEXT_RULES),
-    ("context_calls", CREATE_CONTEXT_CALLS),
 )
 
 

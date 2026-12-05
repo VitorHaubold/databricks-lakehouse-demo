@@ -7,7 +7,7 @@ A general Databricks platform, built entirely as code, that any domain can run i
 - **Governance:** Unity Catalog with one catalog per environment (dev, staging, prod), schema-level grants, groups, service principals and secret scopes, all defined in code ([docs/GOVERNANCE.md](docs/GOVERNANCE.md)).
 - **Compute:** serverless Databricks jobs, one per source or mart, generated from job folders of numbered notebook and SQL steps plus a tiny `settings.yml` ([docs/ADDING_A_JOB.md](docs/ADDING_A_JOB.md)).
 - **Shared code:** the `lakehouse-platform` wheel: quality checks with quarantine, ops tables, run bookkeeping, schema drift and consumer contract checks, the job generator and the job rules.
-- **Agent context layer:** an MCP server (`lakehouse-context`) that gives coding agents the rules and the job graph, locally or as a Databricks App with a call log.
+- **Agent context layer:** an MCP server (`lakehouse-context`) that gives coding agents the rules and the job graph, locally over stdio.
 - **Documentation:** design, naming, decisions, limits, runbook and governance in [docs/](docs/).
 
 This is a live project, in two repositories:
@@ -98,7 +98,7 @@ The full model, and how each rule is enforced, is in [docs/GOVERNANCE.md](docs/G
 
 | Folder | What it holds |
 |---|---|
-| `lakehouse/` | The shared platform the notebooks import: `config`, `quality` (the `check` helper and the ops tables), `runtime` (`log_run`), `tasks` (table discovery, the `dq_checks` task and the App restart task), `validate` and `context` (the job rules and the graph, with the agent server `lakehouse-context`, its App mode and the `--bridge` client) and `generate` (the job files) |
+| `lakehouse/` | The shared platform the notebooks import: `config`, `quality` (the `check` helper and the ops tables), `runtime` (`log_run`), `tasks` (table discovery, the `dq_checks` task), `validate` and `context` (the job rules and the graph, with the agent server `lakehouse-context`) and `generate` (the job files) |
 | `.github/workflows/` | `ci.yml`, `platform-release.yml` (publishes the wheel on a `platform-v*` tag) and the reusable `jobs-ci.yml`, `jobs-deploy.yml`, `jobs-release.yml` that the jobs repo calls |
 | `infra/`, `frontend/`, `scripts/`, `tests/`, `docs/` | Terraform, the example domain's Next.js app (moving to the jobs repo), laptop scripts, cross-module tests (with two tiny fixture job folders), documentation |
 
@@ -288,16 +288,7 @@ Coding agents (Claude Code, Cursor, VS Code) can ask the repo's rules and the ta
 
 The config files `.mcp.json` (Claude Code), `.cursor/mcp.json` and `.vscode/mcp.json` are in both repos. In the jobs repo, where the jobs are written, each starts the server from the pinned platform wheel; here, each starts `uv run --extra context lakehouse-context --domain ${LAKEHOUSE_DOMAIN}` from source, for work on the server itself, so set `LAKEHOUSE_DOMAIN` (it is in `.env.example`). To connect (in the jobs repo for job work): run `databricks auth login` for your profile, set `DATABRICKS_CONFIG_PROFILE` (and `DATABRICKS_WAREHOUSE_ID` if the workspace has more than one SQL warehouse), open the repo in the agent and approve the server. The agent should call `start_here` first.
 
-**Through the App (staging).** The same server runs as the Databricks App `mcp-<project with dashes>-context`, restarted every night at 04:00 UTC (a Free Edition App stops after 24 hours), so one version serves everyone and admins can see which tools agents call. It queries staging as its own service principal, not as you, and logs each call (who, which tool, which rules failed; never the files) to `staging_<domain>.ops.context_calls`. Connect with the bridge, which sends your Databricks CLI login to the App:
-
-```bash
-APP_URL=$(databricks apps get "mcp-${TF_VAR_project//_/-}-context" -o json | jq -r .url)
-uv run --extra context lakehouse-context --bridge "$APP_URL" --profile "$DATABRICKS_CONFIG_PROFILE"
-```
-
-In an agent's config file that is the same command (`--bridge <the App url>`, no other options); the jobs repo's config files use the pinned wheel instead of `uv run`. The URL must be an https `*.databricksapps.com` address, because your token goes there. The App's tools do not see your working copy: `validate` takes the files you send, but `lineage` and `job_info` show `main` only. Without the App, the local server above stays the fallback.
-
-It reads `staging` as you, with your own grants (the graph comes from `staging_<domain>.ops.context_*`, written by every staging deploy), and merges the `jobs/` folder of your working copy (the jobs repo) over it, so a job you have not merged yet shows up. Without a login it still starts: the rules, `validate`, `scaffold_job` and the working copy's graph work, and the tools that read the warehouse say to log in. It refuses to start when it is older than the minimum version staging stores.
+It reads `staging` as you, with your own grants (the graph comes from `staging_ops.<domain>.context_*`, written by every staging deploy), and merges the `jobs/` folder of your working copy (the jobs repo) over it, so a job you have not merged yet shows up. Without a login it still starts: the rules, `validate`, `scaffold_job` and the working copy's graph work, and the tools that read the warehouse say to log in. It refuses to start when it is older than the minimum version staging stores.
 
 ### 6. GitHub and CI/CD
 

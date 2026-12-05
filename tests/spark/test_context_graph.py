@@ -58,8 +58,7 @@ def test_the_three_tables_hold_the_graph_and_the_rules(spark, names, run):
 def test_context_tables_have_the_declared_columns(spark, names, run):
     run()
 
-    # context_calls is written by the App, but the task creates it so the App finds it.
-    for table in ("context_nodes", "context_edges", "context_rules", "context_calls"):
+    for table in ("context_nodes", "context_edges", "context_rules"):
         actual = {f.name for f in spark.table(names.table(table)).schema.fields}
         assert actual == set(ops_declared()[f"ops.{table}"])
 
