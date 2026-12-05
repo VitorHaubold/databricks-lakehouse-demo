@@ -4,7 +4,8 @@ and resources/<project>_context.job.yml, the job that writes the context graph.
 Every `jobs/<name>/` folder is a job (folders starting with `_` are skipped). The tasks run as one
 chain, the jobs in `run_after` order, and `dq_checks` runs last, after every job. The context job
 is one wheel task, `context_graph`, with no schedule and no trigger: the deploy runs it after the
-pipeline. Run `lakehouse-generate` (in the jobs repo) after adding or removing a job.
+pipeline. The orchestrator's `commit` parameter (default empty) lets a deploy tag a run with the
+commit it shipped. Run `lakehouse-generate` (in the jobs repo) after adding or removing a job.
 """
 
 from pathlib import Path
@@ -56,6 +57,8 @@ resources:
           default: ""
         - name: run_id
           default: "{{{{job.run_id}}}}"
+        - name: commit
+          default: ""
       environments:
         - environment_key: default
           spec:
@@ -109,10 +112,10 @@ resources:
             parameters:
               - --task
               - context_graph
-              - --catalog
-              - ${{var.catalog}}
               - --env
               - ${{var.env}}
+              - --domain
+              - ${{var.domain}}
               - --run-id
               - "{{{{job.parameters.run_id}}}}"
               - --jobs-dir
@@ -131,10 +134,10 @@ DQ_TASK = """\
             parameters:
               - --task
               - dq_checks
-              - --catalog
-              - ${{var.catalog}}
               - --env
               - ${{var.env}}
+              - --domain
+              - ${{var.domain}}
               - --run-id
               - "{{{{job.parameters.run_id}}}}"
               - --jobs-dir

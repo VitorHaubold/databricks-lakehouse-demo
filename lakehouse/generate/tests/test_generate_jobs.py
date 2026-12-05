@@ -5,13 +5,13 @@ import yaml
 
 from lakehouse.generate import main, write_all
 
-SETTINGS = "description: A test job\n"
-PLATFORM = "domain: acme\nproject: demo_project\nmarts: [fuel_prices]\n"
+SETTINGS = "description: A test job\nkind: source\n"
+PLATFORM = "domain: acme\nproject: demo_project\n"
 
 
 def make_job(root, name, settings=SETTINGS, steps=("01_load.ipynb",), table=None):
     """A job folder in a temporary repo; step files are minimal. `table` (`silver.a`) adds a SQL
-    step that creates it."""
+    step that creates it through its parameter."""
     folder = root / "jobs" / name
     folder.mkdir(parents=True)
     (folder / "settings.yml").write_text(settings)
@@ -19,10 +19,9 @@ def make_job(root, name, settings=SETTINGS, steps=("01_load.ipynb",), table=None
         body = json.dumps({"cells": []}) if step.endswith(".ipynb") else "SELECT 1"
         (folder / step).write_text(body)
     if table:
-        schema, _, bare = table.partition(".")
+        param, _, bare = table.partition(".")
         (folder / "09_create.sql").write_text(
-            f"USE IDENTIFIER(:catalog || '.{schema}');\n"
-            f"CREATE TABLE IF NOT EXISTS {bare} (id INT) USING DELTA;\n"
+            f"CREATE TABLE IF NOT EXISTS IDENTIFIER(:{param} || '.{bare}') (id INT) USING DELTA;\n"
         )
     return folder
 
@@ -50,18 +49,13 @@ def test_a_job_folder_becomes_one_task_per_step_in_order(tmp_path):
     make_job(tmp_path, "x", steps=["01_ingest_x.ipynb", "02_silver_x.sql"])
     tasks = render(tmp_path, "x")["tasks"]
     assert [task["task_key"] for task in tasks] == ["ingest_x", "silver_x"]
-    assert tasks[0]["notebook_task"]["notebook_path"] == "../../jobs/x/01_ingest_x.ipynb"
-    assert tasks[0]["notebook_task"]["base_parameters"] == {
-        "catalog": "${var.catalog}",
-        "env": "${var.env}",
-    }
+    assert tasks[0]["notebook_task"] == {"notebook_path": "../../jobs/x/01_ingest_x.ipynb"}
     assert "depends_on" not in tasks[0]
     assert tasks[1]["depends_on"] == [{"task_key": "ingest_x"}]
     assert tasks[1]["sql_task"]["file"]["path"] == "../../jobs/x/02_silver_x.sql"
-    assert tasks[1]["sql_task"]["parameters"] == {
-        "catalog": "${var.catalog}",
-        "as_of_date": "{{job.parameters.as_of_date}}",
-    }
+    sql_parameters = tasks[1]["sql_task"]["parameters"]
+    assert sql_parameters["silver"] == "{{job.parameters.silver}}"
+    assert sql_parameters["as_of_date"] == "{{job.parameters.as_of_date}}"
     assert all(task["timeout_seconds"] == 900 and task["max_retries"] == 1 for task in tasks)
 
 
@@ -77,10 +71,34 @@ def test_schedule_and_run_after_render(tmp_path):
     }
     assert b["trigger"] == {
         "pause_status": "${var.schedule_pause_status}",
-        "table_update": {"table_names": ["${var.catalog}.silver.a"], "condition": "ANY_UPDATED"},
+        "table_update": {
+            "table_names": ["${var.env}_silver.${var.domain}.a"],
+            "condition": "ANY_UPDATED",
+        },
     }
     assert "schedule" not in c and "trigger" not in c
-    assert [p["name"] for p in c["parameters"]] == ["as_of_date", "run_id"]
+
+
+def test_job_gets_namespaces_of_its_kind(tmp_path):
+    make_job(tmp_path, "feed")
+    make_job(tmp_path, "risk", "description: A mart\nkind: mart\n")
+    feed, risk = (
+        {p["name"]: p["default"] for p in render(tmp_path, name)["parameters"]}
+        for name in ("feed", "risk")
+    )
+    assert feed == {
+        "as_of_date": "",
+        "run_id": "{{job.run_id}}",
+        "env": "${var.env}",
+        "domain": "${var.domain}",
+        "bronze": "${var.env}_bronze.feed",
+        "silver": "${var.env}_silver.${var.domain}",
+        "ops": "${var.env}_ops.${var.domain}",
+        "landing": "/Volumes/${var.env}_bronze/feed/landing",
+    }
+    assert risk["gold"] == "${var.env}_gold.risk"
+    assert risk["conformed"] == "${var.env}_gold.${var.domain}"
+    assert "bronze" not in risk and "landing" not in risk
 
 
 @pytest.mark.parametrize(
@@ -124,7 +142,7 @@ def test_readme_dotfiles_and_subfolders_are_ignored(tmp_path):
         SETTINGS + "schedule: '0 0 5 * * ?'\nrun_after: [silver.a]\n",
         SETTINGS + "colour: red\n",
         SETTINGS + "run_after: [silver]\n",
-        SETTINGS + "landing_volume: maybe\n",
+        "description: x\nkind: gold\n",
     ],
 )
 def test_settings_errors(tmp_path, settings):
@@ -206,6 +224,8 @@ def test_write_all_writes_jobs_and_orchestrator_and_removes_stale_files(tmp_path
         "b.job.yml",
         "demo_project_context.job.yml",
         "demo_project_pipeline.job.yml",
+        "dev_house.sql",
+        "house.yml",
     ]
     assert not (tmp_path / "resources" / "jobs" / "gone.job.yml").exists()
     pipeline = (tmp_path / "resources" / "demo_project_pipeline.job.yml").read_text()

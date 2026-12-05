@@ -2,11 +2,10 @@ import json
 
 import pytest
 
-from lakehouse.validate import RULES, TOPICS, main, read_job_files, rules, step_names
-from lakehouse.validate import validate as validate_in
+from lakehouse.validate import RULES, TOPICS, main, read_job_files, rules, step_names, validate
 
-DOMAIN = "acme"
-SETTINGS = "description: A test job\n"
+SETTINGS = "description: A test job\nkind: source\n"
+MART = "description: A mart\nkind: mart\n"
 CREATE = 'spark.sql(f"CREATE TABLE IF NOT EXISTS {t} (a INT)")'
 
 
@@ -15,7 +14,9 @@ def notebook(*cells):
 
 
 def table_notebook(table):
-    return notebook(f't = f"{{catalog}}.{table}"\n{CREATE}')
+    """A notebook that creates `table`, given as `<param>.<name>` (`silver.a`)."""
+    param, name = table.split(".")
+    return notebook(f't = f"{{{param}}}.{name}"\n{CREATE}')
 
 
 def job(name="x", settings=SETTINGS, **steps):
@@ -24,10 +25,6 @@ def job(name="x", settings=SETTINGS, **steps):
     if settings is not None:
         files[f"jobs/{name}/settings.yml"] = settings
     return files
-
-
-def validate(files):
-    return validate_in(files, DOMAIN)
 
 
 def ids(files):
@@ -105,7 +102,7 @@ def test_readme_contract_dotfiles_and_underscore_folders_are_not_steps():
 def test_unknown_settings_key():
     [violation] = validate(job(settings=SETTINGS + "owner: me\n", **{"01_a.sql": "SELECT 1"}))
     assert violation.rule_id == "settings.keys"
-    for key in ("description", "schedule", "run_after", "landing_volume"):
+    for key in ("description", "kind", "schedule", "run_after"):
         assert key in violation.fix
 
 
@@ -115,11 +112,11 @@ def test_unknown_settings_key():
         (None, "settings.missing"),
         ("a: [", "settings.format"),
         ("- a\n", "settings.format"),
-        ("schedule: '0 0 5 * * ?'\n", "settings.description"),
+        ("kind: source\nschedule: '0 0 5 * * ?'\n", "settings.description"),
         (SETTINGS + "schedule: '0 0 5 * * ?'\nrun_after: [silver.a]\n", "settings.trigger"),
         (SETTINGS + "schedule: 5\n", "settings.schedule"),
         (SETTINGS + "run_after: [silver]\n", "settings.run_after"),
-        (SETTINGS + "landing_volume: maybe\n", "settings.landing_volume"),
+        (SETTINGS + "run_after: [gold.x.t]\n", "settings.run_after"),
     ],
 )
 def test_settings_errors(settings, rule_id):
@@ -128,27 +125,79 @@ def test_settings_errors(settings, rule_id):
     assert all(v.path.startswith("jobs/x") for v in validate(files))
 
 
-def test_hard_coded_catalog():
-    cell = notebook('spark.table("dev_acme.silver.x")')
+def test_kind_required():
+    assert ids(job(settings="description: x\n", **{"01_a.sql": "SELECT 1"})) == ["settings.kind"]
+    bad = job(settings="description: x\nkind: gold\n", **{"01_a.sql": "SELECT 1"})
+    [violation] = validate(bad)
+    assert violation.rule_id == "settings.kind"
+    assert "source" in violation.fix and "mart" in violation.fix
+
+
+def test_rejects_layer_catalog_literal():
+    cell = notebook('spark.table("dev_silver.acme.x")')
     [violation] = validate(job(**{"01_a.ipynb": cell}))
     assert violation.rule_id == "catalog.hard_coded"
     assert "cell 1" in violation.message
-    assert ids(job(**{"01_a.sql": "SELECT * FROM prod_acme.silver.x"})) == ["catalog.hard_coded"]
+    assert ids(job(**{"01_a.sql": "SELECT 'staging_ops' AS name;"})) == ["catalog.hard_coded"]
+    assert ids(job(**{"01_a.sql": "-- dev_silver is only named in a comment\nSELECT 1"})) == []
 
 
-def test_the_catalog_widget_default_is_allowed():
-    cell = notebook('dbutils.widgets.text("catalog", "dev_acme")')
-    assert ids(job(**{"01_a.ipynb": cell})) == []
+def test_rejects_param_outside_kind():
+    gold_in_source = notebook('gold = dbutils.widgets.get("gold")\nx = spark.table(f"{gold}.m")')
+    [violation] = validate(job(**{"01_a.ipynb": gold_in_source}))
+    assert violation.rule_id == "table.kind_param"
+    assert "gold" in violation.message and "source" in violation.message
+    sql = "SELECT * FROM IDENTIFIER(:bronze || '.raw');"
+    assert ids(job(settings=MART, **{"01_a.sql": sql})) == ["table.kind_param"]
+    old = notebook('catalog = dbutils.widgets.get("catalog")')
+    assert ids(job(**{"01_a.ipynb": old})) == ["table.kind_param"]
 
 
-def test_create_without_catalog_variable():
+def test_accepts_identifier_sql():
+    sql = (
+        "CREATE TABLE IF NOT EXISTS IDENTIFIER(:gold || '.fact') (a INT) USING DELTA\n"
+        "COMMENT 'Read from the API, joined into one table';\n"
+        "WITH recent AS (SELECT * FROM IDENTIFIER(:silver || '.sales'))\n"
+        "INSERT OVERWRITE IDENTIFIER(:gold || '.fact')\n"
+        "SELECT EXTRACT(DAY FROM r.d) FROM recent r\n"
+        "JOIN IDENTIFIER(:conformed || '.dim_store') s ON s.a = r.a;\n"
+    )
+    use = "USE IDENTIFIER(:gold);\nCREATE TABLE IF NOT EXISTS m (a INT);\nSELECT * FROM m;"
+    assert validate(job(settings=MART, **{"01_a.sql": sql, "02_b.sql": use})) == []
+    nb = notebook(
+        'silver = dbutils.widgets.get("silver")\n'
+        "from pyspark.sql import functions as F\n"
+        'df = spark.sql(f"SELECT * FROM {silver}.items i JOIN tmp t ON 1 = 1")'
+    )
+    assert validate(job(**{"01_a.ipynb": nb})) == []
+
+
+def test_rejects_bare_layer_table_read():
+    sql = "USE IDENTIFIER(:silver);\nSELECT * FROM silver.stores;"
+    [violation] = validate(job(**{"01_a.sql": sql}))
+    assert violation.rule_id == "table.param"
+    assert "silver.stores" in violation.message
+    assert ids(job(**{"01_a.sql": "USE silver;\nSELECT * FROM stores;"})) == [
+        "table.param",
+        "table.param",
+    ]
+    assert ids(job(**{"01_a.sql": "SELECT * FROM stores;"})) == ["table.param"]
+    assert ids(job(**{"01_a.ipynb": notebook('spark.table("silver.stores")')})) == ["table.param"]
+
+
+def test_run_after_layer_prefix():
+    ok = SETTINGS + "run_after: [silver.a, conformed.b, ops.c]\n"
+    assert ids(job(settings=ok, **{"01_a.sql": "SELECT 1"})) == []
+    for bad in ("gold.a", "bronze.a", "silver.a.b", "a"):
+        settings = SETTINGS + f"run_after: [{bad}]\n"
+        assert ids(job(settings=settings, **{"01_a.sql": "SELECT 1"})) == ["settings.run_after"]
+
+
+def test_create_without_parameter():
     cell = notebook('spark.sql("CREATE TABLE IF NOT EXISTS silver.x (a INT)")')
     [violation] = validate(job(**{"01_a.ipynb": cell}))
-    assert violation.rule_id == "table.create_catalog"
+    assert violation.rule_id == "table.param"
     assert violation.path == "jobs/x/01_a.ipynb"
-    assert ids(job(**{"01_a.sql": "CREATE TABLE IF NOT EXISTS x (a INT)"})) == [
-        "table.create_catalog"
-    ]
 
 
 def test_two_jobs_create_the_same_table():
@@ -205,17 +254,9 @@ def test_main_prints_each_violation_and_exits_one(tmp_path, capsys):
     folder.mkdir(parents=True)
     (folder / "settings.yml").write_text(SETTINGS + "owner: me\n")
     (folder / "01_a.sql").write_text("SELECT 1")
-    assert main(["--domain", DOMAIN, str(tmp_path / "jobs")]) == 1
+    assert main([str(tmp_path / "jobs")]) == 1
     out = capsys.readouterr().out
     assert "jobs/x/settings.yml" in out
     assert "[settings.keys]" in out
     (folder / "settings.yml").write_text(SETTINGS)
-    assert main(["--domain", DOMAIN, str(tmp_path / "jobs")]) == 0
-
-
-def test_main_without_a_domain_exits_2(tmp_path, monkeypatch, capsys):
-    monkeypatch.delenv("LAKEHOUSE_DOMAIN", raising=False)
-    with pytest.raises(SystemExit) as exit_info:
-        main([str(tmp_path)])
-    assert exit_info.value.code == 2
-    assert "domain" in capsys.readouterr().err
+    assert main([str(tmp_path / "jobs")]) == 0

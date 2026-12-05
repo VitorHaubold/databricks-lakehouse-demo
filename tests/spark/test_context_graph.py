@@ -14,13 +14,12 @@ from lakehouse.validate import RULES
 pytestmark = pytest.mark.spark
 
 FILES = {
-    "jobs/a/settings.yml": "description: Job a\n",
+    "jobs/a/settings.yml": "description: Job a\nkind: source\n",
     "jobs/a/01_x.sql": (
-        "USE IDENTIFIER(:catalog || '.silver');\n"
-        "CREATE TABLE IF NOT EXISTS items (item_id STRING) USING DELTA;\n"
+        "USE IDENTIFIER(:silver);\nCREATE TABLE IF NOT EXISTS items (item_id STRING) USING DELTA;\n"
     ),
-    "jobs/b/settings.yml": "description: Job b\nrun_after:\n  - silver.items\n",
-    "jobs/b/01_y.sql": "SELECT * FROM silver.items;",
+    "jobs/b/settings.yml": "description: Job b\nkind: mart\nrun_after:\n  - silver.items\n",
+    "jobs/b/01_y.sql": "SELECT * FROM IDENTIFIER(:silver || '.items');",
 }
 
 
@@ -82,7 +81,7 @@ def test_running_twice_overwrites_instead_of_appending(spark, names, run):
 
 def test_a_changed_job_replaces_the_old_graph(spark, names, run):
     run()
-    run({"jobs/a/settings.yml": "description: Only a\n"})
+    run({"jobs/a/settings.yml": "description: Only a\nkind: source\n"})
 
     ids = {r["id"] for r in _rows(spark, names, "context_nodes")}
     assert "job:b" not in ids and "job:a" in ids
@@ -100,6 +99,6 @@ def test_the_registered_task_writes_the_graph_of_the_jobs_folder(spark, names, j
     build_tasks(jobs_dir)["context_graph"](TaskContext(spark, names, "dev", "acme", "r1"))
 
     nodes = {r["id"] for r in _rows(spark, names, "context_nodes")}
-    assert {"job:catalog", "job:risk", "table:conformed.dim_item", "table:gold.fact_items"} <= nodes
+    assert {"job:items", "job:risk", "table:silver.dim_item", "table:gold.risk.fact_items"} <= nodes
     rows = [r for r in _rows(spark, names, "context_rules") if r["id"] == "min_version"]
     assert [r["text"] for r in rows] == [version("lakehouse-platform")]

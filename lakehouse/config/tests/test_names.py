@@ -4,12 +4,16 @@ from pathlib import Path
 import pytest
 
 from lakehouse.config import (
+    KINDS,
     LAYERS,
     bundle_namespaces,
+    bundle_resolve,
     catalog,
+    kind_parameters,
     namespaces,
     ops_names,
     resolve,
+    table_id,
 )
 
 PLATFORM = Path(__file__).resolve().parents[2]
@@ -70,6 +74,27 @@ def test_a_domain_or_job_must_be_a_valid_name(domain):
         namespaces("dev", "acme", domain, "mart")
 
 
+def test_kind_parameters_are_the_namespace_keys():
+    assert KINDS == ("source", "conformed", "mart")
+    for kind in KINDS:
+        assert kind_parameters(kind) == tuple(namespaces("dev", "acme", "job", kind))
+    with pytest.raises(ValueError, match="kind"):
+        kind_parameters("gold")
+
+
+def test_table_id_of_a_parameter_and_a_table():
+    assert table_id("silver", "fuel", "items") == "silver.items"
+    assert table_id("conformed", "fuel", "dim") == "conformed.dim"
+    assert table_id("ops", "fuel", "runs") == "ops.runs"
+    assert table_id("bronze", "fuel", "raw") == "bronze.fuel.raw"
+    assert table_id("gold", "risk", "fact") == "gold.risk.fact"
+    for parameter in ("landing", "catalog"):
+        with pytest.raises(ValueError, match=parameter):
+            table_id(parameter, "fuel", "t")
+    with pytest.raises(ValueError):
+        table_id("silver", "fuel", "Bad")
+
+
 def test_ops_names_and_checkpoint_path():
     ops = ops_names("prod", "acme")
     assert ops.table("pipeline_runs") == "prod_ops.acme.pipeline_runs"
@@ -86,6 +111,14 @@ def test_resolve_a_table_id():
     for bad in ("items", "silver.a.b", "landing.x", "bronze.x", "Silver.x"):
         with pytest.raises(ValueError):
             resolve("dev", "acme", bad)
+
+
+def test_bundle_resolve_uses_the_bundle_variables():
+    assert bundle_resolve("silver.items") == "${var.env}_silver.${var.domain}.items"
+    assert bundle_resolve("conformed.dim") == "${var.env}_gold.${var.domain}.dim"
+    assert bundle_resolve("gold.mart.fact") == "${var.env}_gold.mart.fact"
+    with pytest.raises(ValueError):
+        bundle_resolve("silver")
 
 
 def test_no_layer_catalog_literals_outside_config():

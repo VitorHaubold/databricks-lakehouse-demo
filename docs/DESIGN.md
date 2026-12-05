@@ -133,7 +133,7 @@ One wheel, `lakehouse-platform`, holds the package `lakehouse` (module map in `A
 
 - `config`: names from `domain` and `env` (`catalog_for(env, domain)`);
 - `quality`: the `check` helper, quarantine split, ops tables, drift and contract checks;
-- `validate`: the rules every job folder must follow, as checks with ids and texts (`lakehouse-validate --domain <domain> <jobs dir>`);
+- `validate`: the rules every job folder must follow, as checks with ids and texts (`lakehouse-validate <jobs dir>`);
 - `runtime`: `log_run` and run bookkeeping;
 - `generate`: `resources/jobs/<name>.job.yml` for every job folder, the orchestrator `<project>_pipeline` and the context job `<project>_context`, written from the jobs repo's `platform.yml` and job folders (`lakehouse-generate`);
 - `context`: the job graph and the MCP server `lakehouse-context`;

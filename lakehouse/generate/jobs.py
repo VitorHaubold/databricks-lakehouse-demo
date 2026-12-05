@@ -1,33 +1,26 @@
-"""Write the bundle jobs of every `jobs/<name>/` folder, and the orchestrator that runs them.
+"""Render the bundle job of every `jobs/<name>/` folder, in `run_after` order.
 
 A job folder holds numbered steps (`NN_<what>.ipynb` or `.sql`, run in number order), a
-`settings.yml` (`description`, then `schedule` or `run_after`, and optionally `landing_volume`) and
-optionally a `README.md` and a `contract.json` (the columns a consumer reads, checked by
-`dq_checks`). Dotfiles and subfolders are ignored, so an engineer may keep scratch work
-or tests in a subfolder. Folders starting with `_` are not jobs. In the jobs repo, run
-`lakehouse-generate`, or Run all in `jobs/_generate`, after adding, renaming or removing a step or
-a job.
+`settings.yml` (`description`, `kind`, then `schedule` or `run_after`) and optionally a
+`README.md` and a `contract.json` (the columns a consumer reads, checked by `dq_checks`).
+Dotfiles and subfolders are ignored, so an engineer may keep scratch work or tests in a
+subfolder. Folders starting with `_` are not jobs. In the jobs repo, run `lakehouse-generate`, or
+Run all in `jobs/_generate`, after adding, renaming or removing a step or a job.
 """
 
 import json
-import re
 from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
 
+from lakehouse.config import bundle_namespaces, bundle_resolve
 from lakehouse.generate import orchestrator
 from lakehouse.quality import declared_from_job_folder
 from lakehouse.validate import Violation, read_job_files, step_names, task_key, validate
 
-IDENTIFIER = re.compile(r"[a-z][a-z0-9_]*")
 JOBS_DIR = Path("jobs")
 OUTPUT_DIR = Path("resources/jobs")
-# A jobs repo names its platform in `platform.yml`: `domain` (the catalogs are `<env>_<domain>`),
-# `project` (the orchestrator jobs are `<project>_pipeline` and `<project>_context`), `marts` (the
-# datamart schemas, read by the jobs repo) and optionally `version` (`2.0.0`): its jobs then install
-# the wheel of that platform release instead of a wheel built from this repository.
-PLATFORM_FILE = "platform.yml"
 LOCAL_WHEELS = ("../../dist/*.whl", "../dist/*.whl")
 RELEASE_WHEEL = (
     "https://github.com/VitorHaubold/databricks-lakehouse-demo/releases/download/"
@@ -44,10 +37,10 @@ HEADER = (
 @dataclass(frozen=True)
 class Job:
     name: str
+    kind: str
     description: str
     schedule: str | None
     run_after: tuple[str, ...]
-    landing_volume: bool
     steps: tuple[str, ...]
 
 
@@ -63,11 +56,11 @@ def _violations(violations: list[Violation]) -> str:
     )
 
 
-def load(jobs_root: Path, domain: str, project: str) -> list[Job]:
+def load(jobs_root: Path, project: str) -> list[Job]:
     """Every `jobs/*/settings.yml`, sorted by name. Raises `ValueError` naming each violation of
     the rules in `lakehouse.validate`, or a job name that is taken."""
     files = read_job_files(jobs_root / JOBS_DIR)
-    if violations := validate(files, domain):
+    if violations := validate(files):
         raise ValueError(_violations(violations))
     jobs = []
     for name in sorted({path.split("/")[1] for path in files}):
@@ -78,27 +71,25 @@ def load(jobs_root: Path, domain: str, project: str) -> list[Job]:
         jobs.append(
             Job(
                 name=name,
+                kind=data["kind"],
                 description=data["description"].strip(),
                 schedule=data.get("schedule"),
                 run_after=tuple(data.get("run_after", [])),
-                landing_volume=data.get("landing_volume", False),
                 steps=step_names(texts),
             )
         )
     return jobs
 
 
-def _declared_by(jobs_root: Path, jobs: list[Job]) -> dict[str, str]:
-    """`schema.table` -> job name for every table a job creates; read only when a job has a
+def owners(jobs_root: Path, jobs: list[Job]) -> dict[str, str]:
+    """Table id -> job name for every table a job creates; read only when a job has a
     `run_after`, because only that needs it."""
     if not any(job.run_after for job in jobs):
         return {}
     return {
         table: job.name
         for job in jobs
-        for table in declared_from_job_folder(
-            f"jobs.{job.name}", str(jobs_root / JOBS_DIR / job.name)
-        )
+        for table in declared_from_job_folder(jobs_root / JOBS_DIR / job.name)
     }
 
 
@@ -127,12 +118,7 @@ def ordered(jobs: list[Job], declared_by: dict[str, str]) -> list[Job]:
     return result
 
 
-PARAMETERS = """\
-      parameters:
-        - name: as_of_date
-          default: ""
-        - name: run_id
-          default: "{{job.run_id}}"
+ENVIRONMENT = """\
       environments:
         - environment_key: default
           spec:
@@ -145,9 +131,6 @@ NOTEBOOK_TASK = """\
           environment_key: default
           notebook_task:
             notebook_path: ../../jobs/{name}/{file}
-            base_parameters:
-              catalog: ${{var.catalog}}
-              env: ${{var.env}}
 """
 
 SQL_TASK = """\
@@ -156,9 +139,27 @@ SQL_TASK = """\
               path: ../../jobs/{name}/{file}
             warehouse_id: ${{var.warehouse_id}}
             parameters:
-              catalog: ${{var.catalog}}
-              as_of_date: "{{{{job.parameters.as_of_date}}}}"
 """
+
+
+def parameters(job: Job) -> dict[str, str]:
+    """The job parameters and their defaults: `as_of_date`, `run_id`, `env`, `domain` and the
+    namespaces of the job's kind, written with the bundle variables `${var.env}` and
+    `${var.domain}`."""
+    return {
+        "as_of_date": "",
+        "run_id": "{{job.run_id}}",
+        "env": "${var.env}",
+        "domain": "${var.domain}",
+        **bundle_namespaces(job.name, job.kind),
+    }
+
+
+def _parameters(job: Job) -> str:
+    lines = [
+        f"        - name: {k}\n          default: {_quote(v)}\n" for k, v in parameters(job).items()
+    ]
+    return "      parameters:\n" + "".join(lines)
 
 
 def _trigger(job: Job) -> str:
@@ -170,7 +171,7 @@ def _trigger(job: Job) -> str:
             "        pause_status: ${var.schedule_pause_status}\n"
         )
     if job.run_after:
-        tables = ", ".join(_quote(f"${{var.catalog}}.{table}") for table in job.run_after)
+        tables = ", ".join(_quote(bundle_resolve(table)) for table in job.run_after)
         return (
             "      trigger:\n"
             "        pause_status: ${var.schedule_pause_status}\n"
@@ -186,9 +187,12 @@ def _task(job: Job, index: int) -> str:
     text = f"        - task_key: {task_key(step)}\n"
     if index:
         text += f"          depends_on:\n            - task_key: {task_key(job.steps[index - 1])}\n"
-    template = NOTEBOOK_TASK if step.endswith(".ipynb") else SQL_TASK
     text += "          timeout_seconds: 900\n          max_retries: 1\n"
-    return text + template.format(name=job.name, file=step)
+    if step.endswith(".ipynb"):
+        return text + NOTEBOOK_TASK.format(name=job.name, file=step)
+    names = [name for name in parameters(job) if name != "run_id"]
+    values = "".join(f'              {n}: "{{{{job.parameters.{n}}}}}"\n' for n in names)
+    return text + SQL_TASK.format(name=job.name, file=step) + values
 
 
 def render_job(job: Job) -> str:
@@ -199,74 +203,20 @@ def render_job(job: Job) -> str:
         + f"      description: {_quote(job.description)}\n"
         + "      max_concurrent_runs: 1\n"
         + _trigger(job)
-        + PARAMETERS
+        + _parameters(job)
+        + ENVIRONMENT
         + "      tasks:\n"
     )
     return head + "".join(_task(job, index) for index in range(len(job.steps)))
 
 
-def _read_platform(jobs_root: Path) -> dict:
-    path = jobs_root / PLATFORM_FILE
-    if not path.is_file():
-        raise ValueError(
-            f"{PLATFORM_FILE}: not found in {jobs_root}; it needs `domain` and `project`"
-        )
-    data = yaml.safe_load(path.read_text())
-    return data if isinstance(data, dict) else {}
+def wheel(version: str | None) -> str | None:
+    """The release wheel URL of a pinned platform `version`, or None to keep the local build."""
+    return RELEASE_WHEEL.format(version=version) if version else None
 
 
-def _name(data: dict, key: str) -> str:
-    """The identifier under `key` in `platform.yml`; `ValueError` naming the key when it is
-    missing or not a lowercase identifier."""
-    value = data.get(key)
-    if value is None:
-        raise ValueError(f"{PLATFORM_FILE}: `{key}` is missing")
-    if not isinstance(value, str) or not IDENTIFIER.fullmatch(value):
-        raise ValueError(f"{PLATFORM_FILE}: `{key}` must be lowercase letters, digits and _")
-    return value
-
-
-def _wheel(data: dict) -> str | None:
-    """The release wheel URL pinned by `version` in `platform.yml`, or None to keep the local
-    build."""
-    if "version" not in data:
-        return None
-    version = str(data["version"])
-    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
-        raise ValueError(f"{PLATFORM_FILE}: `version` must be <major>.<minor>.<patch>")
-    return RELEASE_WHEEL.format(version=version)
-
-
-def _with_wheel(text: str, wheel: str | None) -> str:
-    if wheel:
+def with_wheel(text: str, url: str | None) -> str:
+    if url:
         for local in LOCAL_WHEELS:
-            text = text.replace(f"- {local}\n", f"- {wheel}\n")
+            text = text.replace(f"- {local}\n", f"- {url}\n")
     return text
-
-
-def write_all(jobs_root: Path, out_root: Path) -> list[Path]:
-    """Read `jobs_root/jobs`; write the job files, the orchestrator and the context job under
-    `out_root/resources`; drop stale job files; return the paths written. `jobs_root/platform.yml`
-    must give `domain` and `project`; with a `version`, every job installs that platform
-    release's wheel."""
-    data = _read_platform(jobs_root)
-    domain, project = _name(data, "domain"), _name(data, "project")
-    wheel = _wheel(data)
-    jobs = load(jobs_root, domain, project)
-    ordered_jobs = ordered(jobs, _declared_by(jobs_root, jobs))
-    out = out_root / OUTPUT_DIR
-    out.mkdir(parents=True, exist_ok=True)
-    wanted = {f"{job.name}.job.yml" for job in jobs}
-    for stale in out.glob("*.job.yml"):
-        if stale.name not in wanted:
-            stale.unlink()
-    written = [out / f"{job.name}.job.yml" for job in jobs]
-    for job, path in zip(jobs, written, strict=True):
-        path.write_text(_with_wheel(render_job(job), wheel))
-    pipeline = out_root / orchestrator.output(project)
-    pipeline.write_text(
-        _with_wheel(orchestrator.render(project, [job.name for job in ordered_jobs]), wheel)
-    )
-    context = out_root / orchestrator.context_output(project)
-    context.write_text(_with_wheel(orchestrator.render_context(project), wheel))
-    return [*written, pipeline, context]

@@ -18,14 +18,11 @@ LINEAGE_DAYS = 30
 
 
 def _table_ids(env: str, domain: str, graph: Graph) -> dict[str, str]:
-    """Full name to node id of the graph's tables that have a table id (`config.resolve`)."""
-    ids = {}
-    for node in (n for n in graph.nodes if n.kind == "table"):
-        try:
-            ids[resolve(env, domain, node.name)] = node.id
-        except ValueError:
-            continue  # a name that is not a table id
-    return ids
+    """Full name to node id of the graph's tables. Every table node is named by a table id, so
+    `config.resolve` raises rather than drop one it cannot resolve."""
+    return {
+        resolve(env, domain, node.name): node.id for node in graph.nodes if node.kind == "table"
+    }
 
 
 def _lineage_reads(spark: SparkSession, env: str, domain: str, graph: Graph) -> list[Edge]:

@@ -390,7 +390,7 @@ Defined in `.env` (copied from `.env.example`, never committed).
 | `AWS_PROFILE` | Profile name you chose in `aws configure sso --profile <name>` |
 | `AWS_REGION` | Your choice; default `us-east-1` |
 | `TF_STATE_BUCKET` | Printed by `make tf-bootstrap` |
-| `LAKEHOUSE_DOMAIN` | The same value as `TF_VAR_domain`; the context server and `lakehouse-validate` read it, and so do this repo's MCP config files |
+| `LAKEHOUSE_DOMAIN` | The same value as `TF_VAR_domain`; the context server reads it, and so do this repo's MCP config files |
 | `TF_VAR_domain` | The data domain in snake_case, the same as `domain` in the jobs repo's `platform.yml`; names the catalogs (`<env>_<domain>`), groups and secret scopes |
 | `TF_VAR_project` | The project name in snake_case, the same as `project` in `platform.yml`; names every AWS resource (with dashes), the service principals, the context App and its restart job |
 | `TF_VAR_alert_email` | Your email for the budget alert and job failure emails |

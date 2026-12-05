@@ -1,11 +1,13 @@
-USE IDENTIFIER(:catalog || '.gold');
+USE IDENTIFIER(:gold);
 
 CREATE TABLE IF NOT EXISTS fact_items (
   item_id STRING,
+  dept_id STRING,
   units INT
 ) USING DELTA;
 
+INSERT OVERWRITE fact_items
+SELECT item_id, dept_id, 1 FROM IDENTIFIER(:silver || '.dim_item');
+
 CREATE OR REPLACE VIEW vw_items AS
-SELECT d.item_id, d.dept_id, f.units
-FROM IDENTIFIER(:catalog || '.conformed.dim_item') d
-JOIN fact_items f ON f.item_id = d.item_id;
+SELECT item_id, dept_id, units FROM fact_items;

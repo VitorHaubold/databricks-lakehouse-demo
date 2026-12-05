@@ -20,7 +20,9 @@ jobs/
     01_land.ipynb              download the files
     02_bronze.ipynb            load them as they are
     03_silver.ipynb            clean and type them
-    04_gold.sql                aggregate them
+  fuel_prices_monthly/
+    settings.yml
+    01_monthly.sql             aggregate them
 ```
 
 | Where | What it is |
@@ -30,34 +32,48 @@ jobs/
 | `jobs/_generate.ipynb` | Writes the job definition for you |
 | `resources/jobs/` | The generated job definitions. Never edit these by hand |
 
-A job may have one step or ten. It may go from a download to a gold table, or do only one layer. Subfolders and files starting with a dot are ignored, so you can keep scratch work in a subfolder.
+A job may have one step or ten. Its `kind` says which layers it writes (next section): a `source` job goes from a download to silver, a `mart` job builds one gold schema. Subfolders and files starting with a dot are ignored, so you can keep scratch work in a subfolder.
 
 ## 2. `settings.yml`
 
 | Key | Required | Rule |
 |---|---|---|
-| `description` | yes | Text. It is the job's description and the comment of its landing volume |
+| `description` | yes | Text. It is the job's description and the comment of its schema |
+| `kind` | yes | `source`, `conformed` or `mart`: which namespaces the job gets (below) |
 | `schedule` | no | A Quartz cron string, in UTC. Not together with `run_after` |
-| `run_after` | no | A list of `schema.table` names, without the catalog. Not together with `schedule` |
-| `landing_volume` | no | `true` creates a volume `landing.<job>` for downloaded files. Default `false` |
+| `run_after` | no | A list of table ids `<layer>.<table>`, where layer is `silver`, `conformed` or `ops`. Not together with `schedule` |
 
-Any other key is an error (rules `settings.keys`, `settings.description`, `settings.trigger`, `settings.schedule`, `settings.run_after`, `settings.landing_volume`). A job with neither `schedule` nor `run_after` runs only when you start it by hand.
+Any other key is an error (rules `settings.keys`, `settings.kind`, `settings.description`, `settings.trigger`, `settings.schedule`, `settings.run_after`).
 
-A job that runs every Monday at 06:00 and keeps files:
+The job gets each namespace it may use as a job parameter (a widget in a notebook, a `:name` parameter in SQL). The catalogs are per layer and environment (`<env>_bronze`, `<env>_silver`, `<env>_gold`, `<env>_ops`), so the values below change with the environment and the step never does:
+
+| Parameter | Value | Who gets it |
+|---|---|---|
+| `bronze` | `<env>_bronze.<job>` | `source` jobs |
+| `silver` | `<env>_silver.<domain>` | every job |
+| `conformed` | `<env>_gold.<domain>` | `conformed` and `mart` jobs |
+| `gold` | `<env>_gold.<job>` | `mart` jobs |
+| `ops` | `<env>_ops.<domain>` | every job |
+| `landing` | `/Volumes/<env>_bronze/<job>/landing` | `source` jobs |
+
+Every job also gets `env`, `domain`, `as_of_date` and `run_id`. A step that reads a parameter its kind does not get fails the rule `table.kind_param`. A source job has its own bronze schema with a `landing` volume; a mart job has its own gold schema. A job with neither `schedule` nor `run_after` runs only when you start it by hand.
+
+A source job that runs every Monday at 06:00:
 
 ```yaml
 description: EIA weekly U.S. retail fuel prices
+kind: source
 schedule: "0 0 6 ? * MON"
-landing_volume: true
 ```
 
-A job that runs when the silver tables it reads change:
+A mart that runs when the tables it reads change:
 
 ```yaml
 description: Weekly sales joined with fuel prices
+kind: mart
 run_after:
   - silver.sales_daily
-  - silver.fuel_prices_weekly
+  - conformed.dim_store
 ```
 
 `run_after` starts the job when any listed table changes. On Free Edition it starts a few minutes after the change (a probe measured about 8 minutes on 2026-11-30).
@@ -74,26 +90,27 @@ A notebook is a script that reads top to bottom, like the worked example in sect
 - No `class`, no decorator and no helper function. If two cells need the same code, write it twice. The only functions allowed are the two that Spark calls for you: `merge_batch(batch, batch_id)` for `foreachBatch` and `simulate_series(pdf)` for `applyInPandas`. Define one in the cell that uses it.
 - Use a loop when the same step runs for a list (`for location in LOCATIONS:`, `for attempt in range(3):`) and keep the body inline.
 - Raise `RuntimeError(f"...")` with a message that says what to check. Never put a secret in it.
-- CI fails a notebook that breaks these rules (rule `notebook.linear`, checked by `lakehouse.validate`; run `uvx --from "lakehouse-platform @ <wheel URL in the jobs repo's pyproject.toml>" lakehouse-validate --domain <domain> jobs` in the jobs repo on a laptop). `jobs/_generate.ipynb` is platform code and is excluded.
+- CI fails a notebook that breaks these rules (rule `notebook.linear`, checked by `lakehouse.validate`; run `uvx --from "lakehouse-platform @ <wheel URL in the jobs repo's pyproject.toml>" lakehouse-validate jobs` in the jobs repo on a laptop). `jobs/_generate.ipynb` is platform code and is excluded.
 
 ### Notebooks
 
 - Save every notebook as Jupyter (`.ipynb`). This is the default format for new notebooks in the workspace, so you normally do nothing. If a notebook was created in source format (a `.py` file), the generator rejects it with "save it as Jupyter (.ipynb)". Create a new notebook in your Git folder and paste the cells into it. You can change your own default under your profile, **Settings**, **Developer**.
-- Read the catalog and the environment from widgets, with a dev default. Never hard-code a catalog (rule `catalog.hard_coded`):
+- Read the namespaces you use from their widgets, with an empty default. The job passes the values; never write a catalog name, not even as a default (rule `catalog.hard_coded`):
 
   ```python
-  dbutils.widgets.text("catalog", "dev_acme")
-  dbutils.widgets.text("env", "dev")
-  catalog = dbutils.widgets.get("catalog")
+  dbutils.widgets.text("silver", "")
+  dbutils.widgets.text("env", "")
+  silver = dbutils.widgets.get("silver")
   env = dbutils.widgets.get("env")
   ```
 
-- Create each table you write in the step that writes it, with `CREATE TABLE IF NOT EXISTS`, every column and a comment (rule `table.create_catalog`). Set the table name from the catalog in a variable (any name works), or write it inline:
+- Name every table you read or write through its namespace, kept in a variable named after its parameter: `f"{silver}.fuel_prices_weekly"`. A bare `silver.fuel_prices_weekly` is refused (rule `table.param`): with a catalog per layer it would resolve in the wrong catalog. A temporary view may be named bare.
+- Create each table you write in the step that writes it, with `CREATE TABLE IF NOT EXISTS`, every column and a comment (rule `table.param`). Set the table name in a variable (any name works), or write it inline:
 
   ```python
-  silver = f"{catalog}.silver.fuel_prices_weekly"
+  weekly = f"{silver}.fuel_prices_weekly"
   spark.sql(f"""
-  CREATE TABLE IF NOT EXISTS {silver} (
+  CREATE TABLE IF NOT EXISTS {weekly} (
     week_start_date DATE NOT NULL COMMENT 'Monday the EIA week starts on',
     ...
   ) COMMENT '...'
@@ -106,26 +123,29 @@ A notebook is a script that reads top to bottom, like the worked example in sect
 
 ### SQL steps
 
-Start the file with `USE IDENTIFIER(:catalog || '.<schema>')`. The job passes `catalog` as the parameter `:catalog`. Then name tables without a schema:
+Name each table through its namespace parameter, `IDENTIFIER(:silver || '.fuel_prices_weekly')`, or start the file with `USE IDENTIFIER(:gold)` and name the tables of that namespace bare:
 
 ```sql
-USE IDENTIFIER(:catalog || '.gold');
+USE IDENTIFIER(:gold);
 
 CREATE TABLE IF NOT EXISTS fuel_prices_monthly (...);
+INSERT OVERWRITE fuel_prices_monthly
+SELECT ... FROM IDENTIFIER(:silver || '.fuel_prices_weekly');
 ```
 
-To read a table from another schema, use `IDENTIFIER(:catalog || '.silver.fuel_prices_weekly')`.
+A bare `silver.fuel_prices_weekly`, a `USE` of anything but a parameter, or a bare name with no such `USE` is refused (rule `table.param`). A view's query cannot read a parameter: a view reads the tables of its own namespace bare, after the `USE`.
 
 ### Which schema
 
-| Schema | What goes in it |
+| Namespace | What goes in it |
 |---|---|
-| `landing` | Files in volumes. Your volume is `landing.<job>` (`landing_volume: true`). In staging and prod Terraform creates it, so no step ever writes `CREATE VOLUME`; in dev you create it once by hand (see "Run it in dev") |
-| `bronze` | What landed, as it came, plus `_ingest_ts`, `_ingest_date` and `_source_file` |
-| `silver` | Typed, de-duplicated rows, merged by key |
-| `gold` | Aggregates and facts for consumers. Name the table after your job, for example `gold.fuel_prices_monthly` |
+| `landing` | Files, in the source job's volume. Staging and prod get it from the bundle, dev from `resources/dev_house.sql`, so no step ever writes `CREATE VOLUME` |
+| `bronze` | What landed, as it came, plus `_ingest_ts`, `_ingest_date` and `_source_file`. Only the source job reads it |
+| `silver` | Typed, de-duplicated rows, merged by key. Shared by the domain |
+| `conformed` | Dimensions and facts shared by the marts, built by `conformed` jobs |
+| `gold` | One schema per mart: aggregates and facts for consumers |
 
-All jobs share these schemas, so each table has exactly one owner (see the rules below). Other names follow [NAMING.md](NAMING.md).
+`silver` and `conformed` are shared by every job of the domain, so each table has exactly one owner (see the rules below). Other names follow [NAMING.md](NAMING.md).
 
 
 ### Quality rules
@@ -138,13 +158,15 @@ from lakehouse.quality import check
 from lakehouse.runtime import log_run
 
 started = datetime.now(UTC)
-good = check(spark, catalog, "silver.fuel_prices_weekly", df, {
+good = check(spark, ops, "silver.fuel_prices_weekly", df, {
     "price_positive": "price > 0",
     "week_not_null": "week_start_date IS NOT NULL",
 }, run_id)
 # ... MERGE `good` into the table ...
-log_run(spark, catalog, run_id, "silver", good.count(), started)
+log_run(spark, ops, run_id, "silver", good.count(), started)
 ```
+
+`ops` is the job's `ops` widget (`ops = dbutils.widgets.get("ops")`).
 
 `check` returns only the rows that pass every rule. Each bad row goes to `ops.quarantine` with the first rule it failed, and the counts of every rule go to `ops.dq_results`. A rule is a SQL condition that is true for a good row; NULL counts as bad. `log_run` adds one row to `ops.pipeline_runs`.
 
@@ -156,16 +178,16 @@ A big silver table should check and merge only the bronze rows that are new sinc
 def merge_batch(batch, batch_id):
     session = batch.sparkSession
     rows = batch.select(...)  # type the batch, as in any other step
-    good = check(session, catalog, "silver.weather_daily", rows, rules, run_id)
+    good = check(session, ops, "silver.weather_daily", rows, rules, run_id)
     ...  # latest row per key, then MERGE into the silver table
 
 
 (spark.readStream.table(bronze)
-    .writeStream.option("checkpointLocation", f"/Volumes/{catalog}/ops/checkpoints/<name>")
+    .writeStream.option("checkpointLocation", f"/Volumes/{ops.replace('.', '/')}/checkpoints/<name>")
     .trigger(availableNow=True).foreachBatch(merge_batch).start().awaitTermination())
 ```
 
-Why: only new bronze rows are checked and merged, so a run with nothing new costs almost nothing. The checkpoint lives in `ops/checkpoints/<name>`; deleting that folder reprocesses all of bronze. The jobs repo's example jobs have full versions, including two streams into one table. A small table needs no stream: read bronze, transform, `check`, and `MERGE` the rows that changed, one cell per table.
+Why: only new bronze rows are checked and merged, so a run with nothing new costs almost nothing. The checkpoint lives in the `checkpoints` volume of `ops`, under `<name>`; deleting that folder reprocesses all of bronze. The jobs repo's example jobs have full versions, including two streams into one table. A small table needs no stream: read bronze, transform, `check`, and `MERGE` the rows that changed, one cell per table.
 
 ## 4. Credentials
 
@@ -181,13 +203,13 @@ Never commit notebook output. The Git folder's default is to not commit it.
 
 ## 5. Run it in dev
 
-Dev is free. In `dev_<domain>` you can create, change and drop what you like, by hand or in code. Staging and prod get only what your committed code creates.
+Dev is free. In the `dev_*` catalogs you can create, change and drop what you like, by hand or in code. Staging and prod get only what your committed code creates.
 
 1. In the workspace, create a Git folder from the jobs repo and a branch from `main` (**Git** next to the folder name, **Create Branch**).
 2. Write your steps and `settings.yml` in `jobs/<name>/`.
-3. If your job has `landing_volume: true`, the dev volume does not exist yet. Create it once in a scratch cell: `CREATE VOLUME IF NOT EXISTS dev_<domain>.landing.<name>`. Never put this in a step. In staging and prod CI creates the volume.
-4. Run your notebooks and SQL one at a time, as you would anywhere.
-5. Open `jobs/_generate` and click **Run all**. It writes the job definition under `resources/jobs/`. Do this each time you add, rename or remove a step or a job.
+3. Open `jobs/_generate` and click **Run all**. It writes the job definition under `resources/jobs/`, and `resources/dev_house.sql`. Open that file in the SQL editor and run it once: it creates your job's dev schemas and volumes, and running it again changes nothing. Never put a `CREATE SCHEMA` or `CREATE VOLUME` in a step. In staging and prod the deploy creates them.
+4. Run your notebooks and SQL one at a time. Run by hand, a step has no job parameters: type each namespace into its widget or SQL parameter (for example `silver` is `dev_silver.<domain>`).
+5. Run `jobs/_generate` again each time you add, rename or remove a step or a job.
 6. In the Git dialog, **Commit & Push**.
 7. Open `databricks.yml` and the **Deployments** panel, choose the target **dev**, and click **Deploy**. Then open **Jobs** and run `[dev <your user>] <name>`. Never deploy to `staging` or `prod` from here.
 
@@ -210,7 +232,7 @@ Nobody runs anything as the staging or prod service principals. See [GOVERNANCE.
 
 ## 8. Worked example: fuel prices
 
-A job that downloads the weekly U.S. retail gasoline and diesel prices from Kaggle and builds a monthly table. The dataset is public: no Kaggle key is needed.
+Two jobs: a source job that downloads the weekly U.S. retail gasoline and diesel prices from Kaggle into bronze and silver, and a mart that builds a monthly table from them. The dataset is public: no Kaggle key is needed.
 
 In the repo each notebook below is an `.ipynb` file. They are shown here as Python with `# cell` between cells. Create one notebook cell per block.
 
@@ -218,8 +240,8 @@ In the repo each notebook below is an `.ipynb` file. They are shown here as Pyth
 
 ```yaml
 description: EIA weekly U.S. retail gasoline and diesel prices from Kaggle
+kind: source
 schedule: "0 0 6 ? * MON"
-landing_volume: true
 ```
 
 ### `jobs/fuel_prices/01_land.ipynb`
@@ -227,15 +249,13 @@ landing_volume: true
 ```python
 %pip install kagglehub
 # cell
-dbutils.widgets.text("catalog", "dev_acme")
-catalog = dbutils.widgets.get("catalog")
+dbutils.widgets.text("landing", "")
+target_dir = dbutils.widgets.get("landing")
 # cell
 import os
 import shutil
 
 import kagglehub
-
-target_dir = f"/Volumes/{catalog}/landing/fuel_prices"
 
 # Download to the local cache, then copy each CSV into the volume.
 path = kagglehub.dataset_download("mruanova/us-gasoline-and-diesel-retail-prices-19952021")
@@ -250,15 +270,16 @@ display(dbutils.fs.ls(target_dir))
 ### `jobs/fuel_prices/02_bronze.ipynb`
 
 ```python
-dbutils.widgets.text("catalog", "dev_acme")
-catalog = dbutils.widgets.get("catalog")
+dbutils.widgets.text("bronze", "")
+dbutils.widgets.text("landing", "")
+target_dir = dbutils.widgets.get("landing")
 # cell
-bronze = f"{catalog}.bronze.fuel_prices_weekly"
-target_dir = f"/Volumes/{catalog}/landing/fuel_prices"
+bronze = dbutils.widgets.get("bronze")
+raw = f"{bronze}.fuel_prices_weekly"
 PRICE_COLUMNS = ["A1", "A2", "A3", "R1", "R2", "R3", "M1", "M2", "M3", "P1", "P2", "P3", "D1"]
 
 spark.sql(f"""
-CREATE TABLE IF NOT EXISTS {bronze} (
+CREATE TABLE IF NOT EXISTS {raw} (
   Date STRING COMMENT 'Week start as MM/dd/yyyy, as published',
   A1 STRING, A2 STRING, A3 STRING, R1 STRING, R2 STRING, R3 STRING,
   M1 STRING, M2 STRING, M3 STRING, P1 STRING, P2 STRING, P3 STRING, D1 STRING,
@@ -284,30 +305,32 @@ landed = (
 )
 
 # Files already in bronze are not loaded again.
-loaded = spark.table(bronze).select("_source_file").distinct()
+loaded = spark.table(raw).select("_source_file").distinct()
 new_rows = landed.join(loaded, "_source_file", "left_anti")
 count = new_rows.count()  # before the write, which makes the anti-join empty
 
 (
-    new_rows.select(spark.table(bronze).columns)
+    new_rows.select(spark.table(raw).columns)
     .write.mode("append")
     .partitionBy("_ingest_date")
-    .saveAsTable(bronze)
+    .saveAsTable(raw)
 )
-print(f"loaded {count:,} new rows into {bronze}")
+print(f"loaded {count:,} new rows into {raw}")
 ```
 
 ### `jobs/fuel_prices/03_silver.ipynb`
 
 ```python
-dbutils.widgets.text("catalog", "dev_acme")
-catalog = dbutils.widgets.get("catalog")
+dbutils.widgets.text("bronze", "")
+dbutils.widgets.text("silver", "")
+bronze = dbutils.widgets.get("bronze")
+silver = dbutils.widgets.get("silver")
 # cell
-bronze = f"{catalog}.bronze.fuel_prices_weekly"
-silver = f"{catalog}.silver.fuel_prices_weekly"
+raw = f"{bronze}.fuel_prices_weekly"
+weekly_table = f"{silver}.fuel_prices_weekly"
 
 spark.sql(f"""
-CREATE TABLE IF NOT EXISTS {silver} (
+CREATE TABLE IF NOT EXISTS {weekly_table} (
   week_start_date DATE NOT NULL COMMENT 'Monday the EIA week starts on',
   gasoline_all_usd_per_gallon DECIMAL(6, 3) COMMENT 'All grades (EIA A1), USD per gallon',
   gasoline_regular_usd_per_gallon DECIMAL(6, 3) COMMENT 'Regular (EIA R1), USD per gallon',
@@ -325,7 +348,7 @@ PRICE = "decimal(6,3)"
 # The latest load of each week wins; text becomes typed values.
 latest_first = Window.partitionBy("Date").orderBy(F.col("_ingest_ts").desc())
 weekly = (
-    spark.table(bronze)
+    spark.table(raw)
     .withColumn("_rank", F.row_number().over(latest_first))
     .filter("_rank = 1")
     .select(
@@ -342,7 +365,7 @@ VALUES = ["gasoline_all_usd_per_gallon", "gasoline_regular_usd_per_gallon", "die
 changed = " OR ".join(f"t.{c} IS DISTINCT FROM s.{c}" for c in VALUES)
 
 (
-    DeltaTable.forName(spark, silver).alias("t")
+    DeltaTable.forName(spark, weekly_table).alias("t")
     .merge(weekly.alias("s"), "t.week_start_date = s.week_start_date")
     .whenMatchedUpdate(
         condition=changed,
@@ -351,15 +374,24 @@ changed = " OR ".join(f"t.{c} IS DISTINCT FROM s.{c}" for c in VALUES)
     .whenNotMatchedInsertAll()
     .execute()
 )
-display(spark.sql(f"SELECT count(*) AS weeks, min(week_start_date), max(week_start_date) FROM {silver}"))
+display(spark.sql(f"SELECT count(*) AS weeks, min(week_start_date), max(week_start_date) FROM {weekly_table}"))
 ```
 
-### `jobs/fuel_prices/04_gold.sql`
+### `jobs/fuel_prices_monthly/settings.yml`
 
-This step is SQL, to show the other kind of step. It does the same job as the monthly aggregate of the notebook it came from.
+```yaml
+description: EIA U.S. retail fuel prices by month
+kind: mart
+run_after:
+  - silver.fuel_prices_weekly
+```
+
+### `jobs/fuel_prices_monthly/01_monthly.sql`
+
+This step is SQL, to show the other kind of step. The mart's own gold schema is `:gold`; it reads the source's silver table through `:silver`.
 
 ```sql
-USE IDENTIFIER(:catalog || '.gold');
+USE IDENTIFIER(:gold);
 
 CREATE TABLE IF NOT EXISTS fuel_prices_monthly (
   month_start_date DATE NOT NULL COMMENT 'First day of the month',
@@ -385,7 +417,7 @@ USING (
       CAST(avg(gasoline_regular_usd_per_gallon) AS DECIMAL(6, 3)) AS gasoline_regular_avg_usd,
       CAST(avg(diesel_usd_per_gallon) AS DECIMAL(6, 3)) AS diesel_avg_usd,
       CAST(count(*) AS INT) AS weeks
-    FROM IDENTIFIER(:catalog || '.silver.fuel_prices_weekly')
+    FROM IDENTIFIER(:silver || '.fuel_prices_weekly')
     GROUP BY 1
   )
 ) AS s
@@ -406,17 +438,17 @@ WHEN NOT MATCHED THEN INSERT *;
 
 ### The steps
 
-1. **Build it.** In your Git folder, on a new branch, create `jobs/fuel_prices/` with the five files above.
-2. **Dev volume.** Run `CREATE VOLUME IF NOT EXISTS dev_<domain>.landing.fuel_prices` once in a scratch cell.
-3. **Run it in dev.** Run the four steps one at a time and check each table. Then open `jobs/_generate` and click **Run all**.
-4. **Commit & Push.** Use the Git dialog, in the Git folder of the jobs repo. The commit holds your five files and the generated files under `resources/jobs/`.
-5. **Deploy and run in dev.** **Deployments**, target **dev**, **Deploy**. Run `[dev <your user>] fuel_prices` from **Jobs**. It must end `SUCCESS`.
+1. **Build it.** In your Git folder, on a new branch, create `jobs/fuel_prices/` and `jobs/fuel_prices_monthly/` with the six files above.
+2. **Dev house.** Open `jobs/_generate` and click **Run all**, then run the generated `resources/dev_house.sql` once in the SQL editor. It creates `dev_bronze.fuel_prices` with its `landing` volume and `dev_gold.fuel_prices_monthly`.
+3. **Run it in dev.** Run the steps one at a time and check each table.
+4. **Commit & Push.** Use the Git dialog, in the Git folder of the jobs repo. The commit holds your six files and the generated files under `resources/`.
+5. **Deploy and run in dev.** **Deployments**, target **dev**, **Deploy**. Run `[dev <your user>] fuel_prices`, then `fuel_prices_monthly`, from **Jobs**. Each must end `SUCCESS`.
 6. **Pull request.** Open it on GitHub, in the jobs repo. Wait for its CI and the review.
-7. **Merge.** The jobs repo's deploy creates the volume `landing.fuel_prices` in staging, deploys, and runs the pipeline including `fuel_prices`. It must end `SUCCESS`.
-8. **Tag and approve.** The release tag goes on the commit, and Vitor approves the prod deploy. From then on the job runs every Monday at 06:00 UTC in prod, and `gold.fuel_prices_monthly` fills.
+7. **Merge.** The jobs repo's deploy creates the schemas and the `landing` volume in staging, deploys, and runs the pipeline including both jobs. It must end `SUCCESS`.
+8. **Tag and approve.** The release tag goes on the commit, and Vitor approves the prod deploy. From then on `fuel_prices` runs every Monday at 06:00 UTC in prod, `fuel_prices_monthly` runs after it, and `prod_gold.fuel_prices_monthly.fuel_prices_monthly` fills.
 
 ## 9. Existing jobs
 
 Read them as examples: the jobs repo's `jobs/` folder holds a source job with a download and a secret, a bronze load of several tables, incremental silver and a reconciliation step; one with an API client and an incremental silver stream; conformed dimensions as plain SQL steps with `run_after` on the silver tables they read; and a datamart with a simulation notebook, SQL facts and a view, a gold checks step that fails the job on stale gold, a `contract.json` for the consumer app and an `analysis/` folder of example queries.
 
-Two things beyond a plain job: a job folder may hold a `contract.json` (a table or view to the columns and types a consumer reads; the pipeline's last task, `dq_checks`, fails when one is missing or retyped), and every SQL step receives the job parameter `as_of_date` next to `catalog` (a notebook reads it as a widget).
+Two things beyond a plain job: a job folder may hold a `contract.json` (a table or view to the columns and types a consumer reads; the pipeline's last task, `dq_checks`, fails when one is missing or retyped), and every step receives the job parameter `as_of_date` next to the namespaces (a notebook reads it as a widget).

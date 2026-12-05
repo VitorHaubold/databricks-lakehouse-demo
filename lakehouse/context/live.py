@@ -16,7 +16,8 @@ from lakehouse.context.warehouse import QueryError
 Query = Callable[[str], list[dict]]
 
 ENVS = ("dev", "staging", "prod")
-TABLE = re.compile(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*")
+# A table id: `silver.t`, `conformed.t`, `ops.t`, `bronze.<job>.t` or `gold.<job>.t`.
+TABLE = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*){1,2}")
 NAME = re.compile(r"[a-z][a-z0-9_]*")
 RUN_ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 
@@ -83,7 +84,7 @@ def describe(
     """Columns, comments and row count from the environment's catalog, and the owner, writers
     and readers from the graph."""
     if not TABLE.fullmatch(name):
-        return "Give the table as schema.table, for example silver.items."
+        return "Give the table id, for example silver.items or gold.<job>.<table>."
     if env not in ENVS:
         return f"env must be one of {', '.join(ENVS)}."
     try:

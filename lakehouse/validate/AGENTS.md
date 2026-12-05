@@ -10,17 +10,19 @@ The rules every job folder must follow, as checks. Each rule has a stable id, a 
 - `Rule(id, topic, text, fix)`, `RULES`, `TOPICS` and `rules(topic=None) -> list[Rule]`: the registry. Topics: `notebook_step`, `sql_step`, `settings` (the whole job folder: name, step file names, `settings.yml`), `quality`, `incremental_silver`, `ownership`.
 - `read_job_files(jobs_dir) -> dict[str, str]`: the files directly inside each job folder, keyed `jobs/<name>/<file>` (relative to the parent of `jobs_dir`).
 - `step_names(names) -> tuple[str, ...]` and `task_key(step) -> str`: the step files among some names in number order, and the task name of a step; the generator uses them.
-- `main(argv=None) -> int`: the command `lakehouse-validate --domain <d> <jobs_dir>`; prints `path:line [rule_id] message (fix)` per violation and returns 1 when there are any.
+- `main(argv=None) -> int`: the command `lakehouse-validate <jobs_dir>`; prints `path:line [rule_id] message (fix)` per violation and returns 1 when there are any.
 
 Rules (the id is what a message shows):
 - `notebook.linear`: no class, decorator or helper function in a notebook (`merge_batch` and `simulate_series` are allowed). `notebook.parse`: a notebook that is not Jupyter or has a cell that is not Python.
 - `step.name`, `step.number`, `step.task`, `step.none`, `step.ipynb`: step file names. `job.name`: the folder name.
-- `settings.missing`, `settings.format`, `settings.keys`, `settings.description`, `settings.trigger`, `settings.schedule`, `settings.run_after`, `settings.landing_volume`: `settings.yml`.
-- `catalog.hard_coded`: no `dev_<domain>.`-style catalog in a step (the domain is the one given to `validate`). `table.create_catalog`: every CREATE names the table from `{catalog}` and can be read by `lakehouse.quality`.
+- `settings.missing`, `settings.format`, `settings.keys`, `settings.kind` (`source`, `conformed` or `mart`), `settings.description`, `settings.trigger`, `settings.schedule`, `settings.run_after` (`<layer>.<table>` with layer `silver`, `conformed` or `ops`): `settings.yml`.
+- `catalog.hard_coded`: no layer catalog literal (`<env>_<layer>` for the three environments and four layers) outside a comment line, widget defaults included.
+- `table.param`: every table is named through a namespace parameter: `f"{<param>}.<table>"` (a variable named after the parameter) in a notebook, `IDENTIFIER(:<param> || '.<table>')` or a bare name after `USE IDENTIFIER(:<param>)` in SQL. A bare `layer.table` is refused everywhere; in SQL also a `USE` of anything else and a bare name without such a `USE` (CTEs and temporary views aside); a notebook may name a temporary view bare. A CREATE that `lakehouse.quality` cannot read is reported here too.
+- `table.kind_param`: a step reads only the parameters of its job's kind (`lakehouse.config.kind_parameters`): a notebook's widgets, a SQL file's `:name` markers; `catalog` is no parameter any more.
 - `ownership.one_owner`: one job creates each table.
 
 ## Depends on
-`lakehouse.quality` (the CREATE parsing, `declared_from_steps`). `pyyaml` for `settings.yml`.
+`lakehouse.config` (`KINDS`, `kind_parameters`, `ENVIRONMENTS`, `LAYERS`: what a kind gets and what a catalog literal looks like), `lakehouse.quality` (the CREATE parsing, `declared_from_steps`). `pyyaml` for `settings.yml`.
 
 ## Must not
 - Import `lakehouse.tasks`, `lakehouse.runtime` or `pyspark` itself, read environment variables, files outside `read_job_files`, or the network.
@@ -33,3 +35,4 @@ Rules (the id is what a message shows):
 | 2026-12-01 | `validate` takes `{path: text}`, not paths. | The same call works for a laptop folder, a CI checkout and, later, an agent's working copy sent over MCP. |
 | 2026-12-01 | A notebook cell that starts with `%sql`, `%md`, `%sh`, `%scala` or `%r` is skipped by the Python parse; other `%` and `!` lines are blanked. | Magic cells must never make a valid notebook fail to parse. |
 | 2026-12-01 | An empty job folder is not a job (git does not track it), so `validate` of files cannot report it. | A file dict has no empty folders. |
+| 2026-12-05 | Platform v3 job contract (DECISIONS #95): `kind` is required, tables are named through namespace parameters, `validate(files)` takes no domain (`catalog.hard_coded` now matches layer catalogs), and `landing_volume` is gone (every source job has a landing volume). Rule ids `catalog.hard_coded` and the topics stay; `table.create_catalog` and `settings.landing_volume` are replaced by `table.param`, `table.kind_param` and `settings.kind`. | Under layer catalogs a bare `layer.table` resolves in the wrong catalog, and a job must not reach another job's bronze or gold. |

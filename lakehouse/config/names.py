@@ -3,6 +3,11 @@ from dataclasses import dataclass
 from lakehouse.config.constants import ENVIRONMENTS, LAYERS, SCHEMA_NAME
 
 KINDS = ("source", "conformed", "mart")
+# A table id names the table through the parameter that holds its namespace: `silver.t`,
+# `conformed.t` and `ops.t` are shared by the domain; `bronze.<job>.t` and `gold.<job>.t` belong
+# to one job.
+_DOMAIN_LAYERS = {"silver": "silver", "conformed": "gold", "ops": "ops"}
+_JOB_LAYERS = ("bronze", "gold")
 # The bundle-template form of the environment and the domain (see `bundle_namespaces`).
 _BUNDLE = {"env": "${var.env}", "domain": "${var.domain}"}
 
@@ -50,28 +55,53 @@ def namespaces(env: str, domain: str, job: str, kind: str) -> dict[str, str]:
     return _namespaces(env, _name("domain", domain), _name("job", job), kind)
 
 
+def kind_parameters(kind: str) -> tuple[str, ...]:
+    """The names of the job parameters a job of `kind` gets (the keys of `namespaces`)."""
+    return tuple(_namespaces("env", "domain", "job", kind))
+
+
+def table_id(parameter: str, job: str, table: str) -> str:
+    """The id of `table` named through `parameter` in job `job`: `silver.t`, `conformed.t` and
+    `ops.t`, or `bronze.<job>.t` and `gold.<job>.t`. `ValueError` for another parameter."""
+    if parameter in _DOMAIN_LAYERS:
+        return f"{parameter}.{_name('table', table)}"
+    if parameter in _JOB_LAYERS:
+        return f"{parameter}.{_name('job', job)}.{_name('table', table)}"
+    raise ValueError(f"{parameter!r} does not name a table namespace")
+
+
 def bundle_namespaces(job: str, kind: str) -> dict[str, str]:
     """`namespaces` with `${var.env}` and `${var.domain}` in place of the environment and domain,
     for the generated bundle files."""
     return _namespaces(_BUNDLE["env"], _BUNDLE["domain"], _name("job", job), kind)
 
 
-def resolve(env: str, domain: str, table_id: str) -> str:
-    """The full name of a table id: `silver.t` and `conformed.t` and `ops.t` in the domain's
-    schemas, `bronze.<job>.t` and `gold.<job>.t` in the job's schema. `ValueError` otherwise."""
+def _resolve(env: str, domain: str, table_id: str) -> str:
     layer, *rest = table_id.split(".")
-    domain_layers = {"silver": "silver", "conformed": "gold", "ops": "ops"}
-    if layer in domain_layers and len(rest) == 1:
-        schema, (table,) = _name("domain", domain), rest
-        layer = domain_layers[layer]
-    elif layer in ("bronze", "gold") and len(rest) == len(("job", "table")):
-        schema, table = rest
+    if layer in _DOMAIN_LAYERS and len(rest) == 1:
+        schema, (table,) = domain, rest
+        layer = _DOMAIN_LAYERS[layer]
+    elif layer in _JOB_LAYERS and len(rest) == len(("job", "table")):
+        schema, table = _name("schema", rest[0]), rest[1]
     else:
         raise ValueError(
             f"Invalid table id {table_id!r}: use silver.t, conformed.t, ops.t, "
             "bronze.<job>.t or gold.<job>.t"
         )
-    return f"{catalog(env, layer)}.{_name('schema', schema)}.{_name('table', table)}"
+    return f"{env}_{layer}.{schema}.{_name('table', table)}"
+
+
+def resolve(env: str, domain: str, table_id: str) -> str:
+    """The full name of a table id: `silver.t` and `conformed.t` and `ops.t` in the domain's
+    schemas, `bronze.<job>.t` and `gold.<job>.t` in the job's schema. `ValueError` otherwise."""
+    catalog(env, "ops")
+    return _resolve(env, _name("domain", domain), table_id)
+
+
+def bundle_resolve(table_id: str) -> str:
+    """`resolve` with `${var.env}` and `${var.domain}` in place of the environment and domain,
+    for the generated bundle files."""
+    return _resolve(_BUNDLE["env"], _BUNDLE["domain"], table_id)
 
 
 @dataclass(frozen=True)

@@ -19,10 +19,10 @@ MAP = """Lakehouse context server (start_here is this map). A job is a folder jo
 with numbered steps (01_x.ipynb or 01_x.sql) and settings.yml. Ask before you write:
 - get_rules(topic): the rules with ids. Topics: {topics}.
 - scaffold_job(name, kind): the files of a new job; kind is source (landing, bronze, silver) \
-or gold (SQL only).
+or mart (SQL only).
 - validate(files): check {{path: text}}; each violation comes with its fix.
-- lineage(table), job_info(job): what writes, reads and waits for what. Tables are schema.table \
-(silver.fuel_prices). Jobs only on your disk are included.
+- lineage(table), job_info(job): what writes, reads and waits for what. Tables are ids: \
+silver.t, conformed.t, ops.t, bronze.<job>.t, gold.<job>.t. Jobs only on your disk are included.
 - describe_table(name, env): columns, comments, owner, row count. env: dev, staging (default), prod.
 - job_status(name, env), explain_failure(run_id, env): latest runs and failed rules.
 Login: {login}"""
@@ -49,19 +49,19 @@ def _job_file_count(files: dict[str, str]) -> int:
     return sum(1 for path in files if path.startswith("jobs/") and path.count("/") == JOB_FILE)
 
 
-def failed_rule_ids(files: dict[str, str], domain: str) -> list[str]:
+def failed_rule_ids(files: dict[str, str]) -> list[str]:
     """The ids of the rules `check_files` reports for `files`, sorted, each once."""
     if _job_file_count(files) == 0:
         return []
-    return sorted({v.rule_id for v in validate(files, domain)})
+    return sorted({v.rule_id for v in validate(files)})
 
 
-def check_files(files: dict[str, str], domain: str) -> str:
+def check_files(files: dict[str, str]) -> str:
     """The validator on file contents keyed by repo path."""
     counted = _job_file_count(files)
     if counted == 0:
         return "No file under jobs/<name>/ was given: pass {path: text} with such paths."
-    violations = validate(files, domain)
+    violations = validate(files)
     if not violations:
         return f"No violations in {counted} job files."
     lines = [
@@ -71,15 +71,13 @@ def check_files(files: dict[str, str], domain: str) -> str:
     return f"{len(violations)} violations:\n" + fit(lines, lambda n: f"... and {n} more.")
 
 
-def scaffold_job(
-    get_graph: Callable[[], Graph | None], name: str, kind: str, domain: str
-) -> dict[str, str]:
+def scaffold_job(get_graph: Callable[[], Graph | None], name: str, kind: str) -> dict[str, str]:
     """The files of a new job, or {"error": ...} for a bad name or kind or a job that exists."""
     if not NAME.fullmatch(name) or kind not in KINDS:
         return {"error": f"name is a lower-case identifier; kind is one of {', '.join(KINDS)}."}
     if (graph := get_graph()) and any(n.id == f"job:{name}" for n in graph.nodes):
         return {"error": f"job {name} exists: read it with job_info instead."}
-    return scaffold(name, kind, domain)
+    return scaffold(name, kind)
 
 
 def _tables(graph: Graph, src: str, kind: str) -> list[str]:
@@ -94,13 +92,13 @@ def _step(step_id: str) -> str:
 
 def lineage(get_graph: Callable[[], Graph | None], name: str) -> str:
     if not TABLE.fullmatch(name):
-        return "Give the table as schema.table, for example silver.fuel_prices."
+        return "Give the table id, for example silver.fuel_prices or gold.<job>.<table>."
     if (graph := get_graph()) is None:
         return NO_GRAPH
     node = next((n for n in graph.nodes if n.id == f"table:{name}"), None)
     if node is None:
         like = sorted(
-            n.name for n in graph.nodes if n.kind == "table" and name.split(".")[1] in n.name
+            n.name for n in graph.nodes if n.kind == "table" and name.rpartition(".")[2] in n.name
         )
         return f"{name} is not in the graph." + (
             f" Similar: {', '.join(like[:6])}." if like else ""

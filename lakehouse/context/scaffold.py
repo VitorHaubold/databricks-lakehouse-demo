@@ -2,37 +2,38 @@
 
 import json
 
-KINDS = ("source", "gold")
+KINDS = ("source", "mart")
 
-WIDGET = 'dbutils.widgets.text("catalog", "dev_@domain@")\ncatalog = dbutils.widgets.get("catalog")'
 
-LANDING = """landing = f"/Volumes/{catalog}/landing/@"
-# TODO: fetch the source and write one file per window under `landing`."""
+def _widgets(*names: str) -> str:
+    """Read the job parameters `names`; the job passes them, so the widgets default to empty."""
+    return "\n".join(
+        f'dbutils.widgets.text("{n}", "")\n{n} = dbutils.widgets.get("{n}")' for n in names
+    )
 
-BRONZE = """bronze = f"{catalog}.bronze.@"
-spark.sql(f\"\"\"CREATE TABLE IF NOT EXISTS {bronze} (
+
+LANDING = """# TODO: fetch the source and write one file per window under `landing`."""
+
+BRONZE = """raw = f"{bronze}.@"
+spark.sql(f\"\"\"CREATE TABLE IF NOT EXISTS {raw} (
   id STRING COMMENT 'TODO: the key',
   _ingest_ts TIMESTAMP COMMENT 'When the row was loaded'
 ) USING DELTA COMMENT 'TODO: one row is'\"\"\")
 # TODO: read the landed files and append the new rows."""
 
-SILVER = """silver = f"{catalog}.silver.@"
-spark.sql(f\"\"\"CREATE TABLE IF NOT EXISTS {silver} (
+SILVER = """clean = f"{silver}.@"
+spark.sql(f\"\"\"CREATE TABLE IF NOT EXISTS {clean} (
   id STRING COMMENT 'TODO: key of the record'
 ) USING DELTA COMMENT 'TODO: one row is'\"\"\")
 rules = {"id_not_null": "id IS NOT NULL"}
 # TODO: transform bronze into `df`, then keep the valid rows with lakehouse.quality.check."""
 
-TAGS = "ALTER TABLE {table} SET TAGS ('layer' = '{layer}', 'source' = '@', 'simulated' = 'false');"
+TAGS = "ALTER TABLE IDENTIFIER(:{param} || '.@') SET TAGS ('layer' = '{layer}', 'source' = '@');"
 SOURCE_DOCS = (
-    "USE IDENTIFIER(:catalog || '.bronze');\n\n"
-    + TAGS.format(table="bronze.@", layer="bronze")
-    + "\n"
-    + TAGS.format(table="silver.@", layer="silver")
-    + "\n"
+    TAGS.format(param="bronze", layer="bronze") + "\n" + TAGS.format(param="silver", layer="silver")
 )
 
-GOLD_BUILD = """USE IDENTIFIER(:catalog || '.gold');
+MART_BUILD = """USE IDENTIFIER(:gold);
 
 CREATE TABLE IF NOT EXISTS @ (
     id STRING COMMENT 'TODO: key of the record'
@@ -40,9 +41,9 @@ CREATE TABLE IF NOT EXISTS @ (
 COMMENT 'TODO: one row is';
 
 INSERT OVERWRITE @
-SELECT id FROM silver.items;  -- TODO: the real query
+SELECT id FROM IDENTIFIER(:silver || '.items');  -- TODO: the real query
 """
-GOLD_DOCS = f"USE IDENTIFIER(:catalog || '.gold');\n\n{TAGS.format(table='gold.@', layer='gold')}\n"
+MART_DOCS = TAGS.format(param="gold", layer="gold") + "\n"
 
 
 def _notebook(*cells: str) -> str:
@@ -52,23 +53,21 @@ def _notebook(*cells: str) -> str:
     return json.dumps(nb, separators=(",", ":"))
 
 
-def scaffold(name: str, kind: str, domain: str) -> dict[str, str]:
-    """The files of job `name` (`kind` is `source` or `gold`), keyed by repo path; the widget
-    default catalog is `dev_<domain>`. `name` must be a valid job name; they pass
-    `lakehouse.validate` as written."""
+def scaffold(name: str, kind: str) -> dict[str, str]:
+    """The files of job `name` (`kind` is `source` or `mart`), keyed by repo path. `name` must be
+    a valid job name; the files pass `lakehouse.validate` as written."""
     if kind == "source":
-        settings = 'description: "TODO: what this source brings"\nlanding_volume: true\n'
+        settings = 'description: "TODO: what this source brings"\nkind: source\n'
         files = {
             "settings.yml": settings,
-            "01_ingest.ipynb": _notebook(f"{WIDGET}\n{LANDING}"),
-            "02_bronze.ipynb": _notebook(f"{WIDGET}\n{BRONZE}"),
-            "03_silver.ipynb": _notebook(f"{WIDGET}\n{SILVER}"),
-            "04_docs.sql": SOURCE_DOCS,
+            "01_ingest.ipynb": _notebook(f"{_widgets('landing')}\n{LANDING}"),
+            "02_bronze.ipynb": _notebook(f"{_widgets('bronze')}\n{BRONZE}"),
+            "03_silver.ipynb": _notebook(f"{_widgets('bronze', 'silver', 'ops')}\n{SILVER}"),
+            "04_docs.sql": SOURCE_DOCS + "\n",
         }
     else:
-        settings = 'description: "TODO: what this job builds"\nrun_after:\n  - silver.items\n'
-        files = {"settings.yml": settings, f"01_{name}.sql": GOLD_BUILD, "02_docs.sql": GOLD_DOCS}
-    return {
-        f"jobs/{name}/{file}": text.replace("@domain@", domain).replace("@", name)
-        for file, text in files.items()
-    }
+        settings = (
+            'description: "TODO: what this job builds"\nkind: mart\nrun_after:\n  - silver.items\n'
+        )
+        files = {"settings.yml": settings, f"01_{name}.sql": MART_BUILD, "02_docs.sql": MART_DOCS}
+    return {f"jobs/{name}/{file}": text.replace("@", name) for file, text in files.items()}

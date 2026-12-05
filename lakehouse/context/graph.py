@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 
 import yaml
 
-from lakehouse.config import BASE_SCHEMAS
+from lakehouse.config import table_id
 from lakehouse.quality import Declared, declared_from_steps
 from lakehouse.validate import RULES, step_names, task_key
 
@@ -12,7 +12,8 @@ from lakehouse.validate import RULES, step_names, task_key
 @dataclass(frozen=True)
 class Node:
     """`kind` is job, step, table, volume or rule; ids look like `job:fuel_prices`,
-    `step:fuel_prices/02_bronze`, `table:silver.items`, `volume:landing.fuel_prices` and
+    `step:fuel_prices/02_bronze`, `table:silver.items` (a table id: `silver.t`, `conformed.t`,
+    `ops.t`, `bronze.<job>.t`, `gold.<job>.t`), `volume:landing.fuel_prices` and
     `rule:notebook.linear`."""
 
     id: str
@@ -36,21 +37,23 @@ class Graph:
     edges: list[Edge]
 
 
-# A reference to a table inside a step: SQL (`FROM silver.items`, `FROM {catalog}.silver.items`)
-# or a notebook (`spark.table(f"{catalog}.silver.items")`). A name with three parts is skipped.
+# A read inside a step, named through a parameter: SQL (`FROM IDENTIFIER(:silver || '.items')`,
+# or `FROM items` after `USE IDENTIFIER(:silver)`) or a notebook (`spark.table(f"{silver}.items")`,
+# `FROM {silver}.items`, or a variable set as `items = f"{silver}.items"`).
 _SQL_COMMENT = re.compile(r"--[^\n]*")
 _CTE = re.compile(r"\b(\w+)\s+AS\s*\(", re.I)
-_FROM = re.compile(
-    r"\b(?:FROM|JOIN)\s+(?:\$?\{catalog\}\.)?([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)?)(?![\w.(])", re.I
+_IDENTIFIER_READ = re.compile(
+    r"\b(?:FROM|JOIN|USING)\s+IDENTIFIER\(\s*:(\w+)\s*\|\|\s*'\.(\w+)'\s*\)", re.I
 )
-_FROM_VARIABLE = re.compile(r"\b(?:FROM|JOIN)\s+\{(\w+)\}", re.I)
-_VARIABLE = re.compile(r'^\s*(\w+)\s*=\s*f"\{catalog\}\.(\w+\.\w+)"', re.M)
+_BARE_READ = re.compile(r"\b(?:FROM|JOIN)\s+([A-Za-z_]\w*)(?![\w.(])", re.I)
+_USE = re.compile(r"USE\s+IDENTIFIER\(\s*:(\w+)\s*\)", re.I)
+_VARIABLE = re.compile(r'^\s*(\w+)\s*=\s*f"\{(\w+)\}\.(\w+)"', re.M)
+_PARAMETER_READ = re.compile(r"\b(?:FROM|JOIN)\s+\{(\w+)\}\.(\w+)", re.I)
+_VARIABLE_READ = re.compile(r"\b(?:FROM|JOIN)\s+\{(\w+)\}(?!\.)", re.I)
 _SPARK_TABLE = re.compile(
     r"\b(?:spark|session)\.(?:read\.|readStream\.)?table\("
-    r'\s*(?:f"\{catalog\}\.(\w+\.\w+)"|(\w+))\s*\)'
+    r'\s*(?:f"\{(\w+)\}\.(\w+)"|(\w+))\s*\)'
 )
-_USE = re.compile(r"USE\s+IDENTIFIER\(\s*:catalog\s*\|\|\s*'\.(\w+)'\s*\)", re.I)
-_NOTEBOOK_SQL = re.compile(r"\b(?:FROM|JOIN)\s+\$?\{catalog\}\.(\w+\.\w+)", re.I)
 
 
 def _code_of(text: str) -> str:
@@ -61,26 +64,43 @@ def _code_of(text: str) -> str:
         return ""
 
 
-def _sql_reads(text: str, schemas: set[str], known: set[str]) -> set[str]:
+def _ids(job: str, pairs: list[tuple[str, str]]) -> set[str]:
+    """The table ids of `(parameter, table)` pairs; a pair that names no table namespace (an
+    unknown parameter) is the validator's to report."""
+    ids = set()
+    for parameter, table in pairs:
+        try:
+            ids.add(table_id(parameter, job, table))
+        except ValueError:
+            continue
+    return ids
+
+
+def _sql_reads(job: str, text: str, known: set[str]) -> set[str]:
     sql = _SQL_COMMENT.sub("", text)
-    use = _USE.search(sql)
-    ctes = {name.lower() for name in _CTE.findall(sql)}
-    reads = set()
-    for name in _FROM.findall(sql):
-        if "." in name and name.split(".")[0] in schemas:
-            reads.add(name)
-        elif "." not in name and name.lower() not in ctes and use and f"{use[1]}.{name}" in known:
-            reads.add(f"{use[1]}.{name}")
+    reads = _ids(job, _IDENTIFIER_READ.findall(sql))
+    if use := _USE.search(sql):
+        ctes = {name.lower() for name in _CTE.findall(sql)}
+        bare = [name for name in _BARE_READ.findall(sql) if name.lower() not in ctes]
+        reads |= _ids(job, [(use[1], name) for name in bare]) & known
     return reads
 
 
-def _notebook_reads(text: str) -> set[str]:
+def _notebook_reads(job: str, text: str) -> set[str]:
     code = _code_of(text)
-    variables = dict(_VARIABLE.findall(code))
-    reads = {direct or variables.get(name, "") for direct, name in _SPARK_TABLE.findall(code)}
-    reads |= {variables.get(name, "") for name in _FROM_VARIABLE.findall(code)}
-    reads |= set(_NOTEBOOK_SQL.findall(code))
-    return reads - {""}
+    variables = {name: (param, table) for name, param, table in _VARIABLE.findall(code)}
+    pairs = _PARAMETER_READ.findall(code)
+    for param, table, name in _SPARK_TABLE.findall(code):
+        pairs.append((param, table) if param else variables.get(name, ("", "")))
+    pairs += [variables.get(name, ("", "")) for name in _VARIABLE_READ.findall(code)]
+    return _ids(job, pairs)
+
+
+def _run_after(job: str, tables: object) -> list[str]:
+    """The `run_after` entries that are table ids of the domain (`silver.t`, `conformed.t`,
+    `ops.t`); others are the validator's to report."""
+    entries = [str(t) for t in tables] if isinstance(tables, list) else []
+    return [t for t in entries if "." in t and t in _ids(job, [tuple(t.split(".", 1))])]
 
 
 def _settings(text: str | None) -> dict:
@@ -94,7 +114,7 @@ def _settings(text: str | None) -> dict:
 def _created(job: str, name: str, text: str) -> Declared:
     """The tables a step creates; a step that cannot be read is the validator's to report."""
     try:
-        return declared_from_steps(f"jobs.{job}", {name: text})
+        return declared_from_steps(job, {name: text})
     except (ValueError, KeyError, TypeError):
         return {}
 
@@ -148,14 +168,15 @@ def _add_job(job: str, texts: dict[str, str], parts: Parts) -> None:
     settings = _settings(texts.get("settings.yml"))
     job_id = f"job:{job}"
     attrs = {"description": str(settings.get("description", "")).strip()}
-    if settings.get("schedule"):
-        attrs["schedule"] = str(settings["schedule"])
+    for key in ("kind", "schedule"):
+        if settings.get(key):
+            attrs[key] = str(settings[key])
     nodes[job_id] = Node(job_id, "job", job, attrs)
-    if settings.get("landing_volume") is True:
+    if settings.get("kind") == "source":
         volume_id = f"volume:landing.{job}"
         nodes[volume_id] = Node(volume_id, "volume", job, {"owner": job})
         edges[Edge(job_id, volume_id, "OWNS")] = None
-    for table in settings.get("run_after") or []:
+    for table in _run_after(job, settings.get("run_after")):
         edges[Edge(job_id, f"table:{table}", "RUNS_AFTER")] = None
 
 
@@ -188,15 +209,14 @@ def build_graph(files: dict[str, str]) -> Graph:
         for name in step_names(texts)
     }
     known = {table for tables in made.values() for table in tables}
-    schemas = {*BASE_SCHEMAS, *(table.split(".")[0] for table in known)}
     parts: Parts = ({}, {})
     for job, texts in folders.items():
         _add_job(job, texts, parts)
         for name in step_names(texts):
             if name.endswith(".sql"):
-                found = _sql_reads(texts[name], schemas, known)
+                found = _sql_reads(job, texts[name], known)
             else:
-                found = _notebook_reads(texts[name])
+                found = _notebook_reads(job, texts[name])
             _add_step(job, name, texts[name], parts, found, made[job, name])
     _add_rules(parts)
     return _ordered(*parts)

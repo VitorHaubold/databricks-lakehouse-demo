@@ -70,9 +70,7 @@ def needs_sql(query: Query | None):
     return decorate
 
 
-def _add_offline_tools(
-    server: MCPServer, logged_in: bool, graph: Callable[[], Graph | None], domain: str
-):
+def _add_offline_tools(server: MCPServer, logged_in: bool, graph: Callable[[], Graph | None]):
     """The tools that answer from the rules and the graph, with or without a login."""
 
     @server.tool()
@@ -87,7 +85,8 @@ def _add_offline_tools(
 
     @server.tool()
     def lineage(name: str) -> str:
-        """Who writes schema.table, what it is built from, who reads it and who waits for it."""
+        """Who writes a table id (silver.t, gold.<job>.t), what it is built from, who reads it
+        and who waits for it."""
         return answers.lineage(graph, name)
 
     @server.tool()
@@ -97,13 +96,13 @@ def _add_offline_tools(
 
     @server.tool()
     def scaffold_job(name: str, kind: str) -> dict[str, str]:
-        """The files of a new job folder, correct by construction: kind is source or gold."""
-        return answers.scaffold_job(graph, name, kind, domain)
+        """The files of a new job folder, correct by construction: kind is source or mart."""
+        return answers.scaffold_job(graph, name, kind)
 
     @server.tool(name="validate")
     def validate_files(files: dict[str, str]) -> str:
         """Check files ({repo path: text}, such as jobs/x/01_a.sql) against every rule."""
-        return answers.check_files(files, domain)
+        return answers.check_files(files)
 
 
 def _add_live_tools(
@@ -115,7 +114,7 @@ def _add_live_tools(
     @server.tool()
     @sql
     def describe_table(name: str, env: str = "staging") -> str:
-        """Columns, types, comments, owner, readers and row count of schema.table in env."""
+        """Columns, types, comments, owner, readers and row count of a table id in env."""
         return describe(query, graph, name, env, domain)
 
     @server.tool()
@@ -149,13 +148,13 @@ def build_server(
     server = MCPServer(
         "lakehouse-context",
         instructions="Call start_here first.",
-        middleware=[calls.middleware(record, domain)] if record else None,
+        middleware=[calls.middleware(record)] if record else None,
     )
 
     def graph() -> Graph | None:
         return load_graph(query, jobs_dir, domain)
 
-    _add_offline_tools(server, query is not None, graph, domain)
+    _add_offline_tools(server, query is not None, graph)
     _add_live_tools(server, query, graph, domain)
     return server
 

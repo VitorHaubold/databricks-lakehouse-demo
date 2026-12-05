@@ -67,7 +67,7 @@ def _is_error(result: Any) -> bool:
     return bool(getattr(result, "is_error", False))
 
 
-def _failed_rules(tool: str, arguments: Any, domain: str) -> list[str]:
+def _failed_rules(tool: str, arguments: Any) -> list[str]:
     """The rule ids `validate` reports for the files it was given; the files are read to find
     them and are never stored."""
     files = arguments.get("files") if isinstance(arguments, dict) else None
@@ -75,23 +75,21 @@ def _failed_rules(tool: str, arguments: Any, domain: str) -> list[str]:
         return []
     if not all(isinstance(k, str) and isinstance(v, str) for k, v in files.items()):
         return []
-    return answers.failed_rule_ids(files, domain)
+    return answers.failed_rule_ids(files)
 
 
-def _log_call(record: Record, domain: str, ctx: Any, ok: bool) -> None:
+def _log_call(record: Record, ctx: Any, ok: bool) -> None:
     try:
         params = ctx.params or {}
         tool = str(params.get("name", ""))
         headers = getattr(ctx.request, "headers", None)
         email = str(headers.get(EMAIL_HEADER, "")) if headers is not None else ""
-        record(email, tool, _failed_rules(tool, params.get("arguments"), domain), ok)
+        record(email, tool, _failed_rules(tool, params.get("arguments")), ok)
     except Exception as error:
         log.warning("A tool call was not logged: %s", type(error).__name__)
 
 
-def middleware(
-    record: Record, domain: str
-) -> Callable[[Any, Callable[[Any], Awaitable[Any]]], Awaitable[Any]]:
+def middleware(record: Record) -> Callable[[Any, Callable[[Any], Awaitable[Any]]], Awaitable[Any]]:
     """Server middleware that calls `record` after every `tools/call`, whether it answered, ended
     in an error result or raised."""
 
@@ -104,6 +102,6 @@ def middleware(
             ok = not _is_error(result)
             return result
         finally:
-            _log_call(record, domain, ctx, ok)
+            _log_call(record, ctx, ok)
 
     return log_tool_call
