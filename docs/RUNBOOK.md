@@ -127,7 +127,37 @@ A person changed access by hand, and Terraform has to deal with it. The case: an
    - The access was a mistake: apply (`make tf-shared`, Vitor) and let the apply revert it.
 4. **When to `import`.** Only for an object Terraform should own that exists outside its state (the catalogs and the starter warehouse in the shared stack are imported this way). For an entry inside an authoritative list there is nothing to import: change the code or let the apply revert it.
 
-Run the exercise once after the first build and paste the real output of steps 1 and 2 under this heading in the same commit.
+### Captured output (first build, 2026-12-05)
+
+Run after the first `make tf-shared`. An admin gave `sample_retail_viewers` `CAN_USE` on the warehouse by hand (the analysts already had it in code, so the viewers stood in for them). Application ids and the warehouse id are replaced by placeholders.
+
+Step 1, `plan -refresh-only` (excerpt; the provider prints the whole list again, so the real change is the one new entry):
+
+```text
+Note: Objects have changed outside of Terraform
+
+  # databricks_permissions.warehouse has changed
+  ~ resource "databricks_permissions" "warehouse" {
+      + access_control {
+          + group_name             = "sample_retail_viewers"
+          + permission_level       = "CAN_USE"
+        }
+    }
+
+This is a refresh-only plan, so Terraform will not take any actions to undo
+these.
+```
+
+Step 2, `make tf-plan-shared`:
+
+```text
+  # databricks_permissions.warehouse will be updated in-place
+          - group_name             = "sample_retail_viewers" -> null
+Plan: 0 to add, 1 to change, 0 to destroy.
+plan guard: OK (14 resources checked)
+```
+
+The access was not wanted, so `make tf-shared` reverted it (`Apply complete! Resources: 0 added, 1 changed, 0 destroyed.`), and the next `make tf-plan-shared` said `No changes. Your infrastructure matches the configuration.`
 
 ## Rotate service principal secrets
 
