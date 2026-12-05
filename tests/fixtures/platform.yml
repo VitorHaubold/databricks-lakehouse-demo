@@ -1,0 +1,7 @@
+# Fixture: the platform.yml of a jobs root (tests/fixtures holds its jobs/ folders).
+version: 3.0.0
+domain: sample_retail
+project: sample_stockout
+warehouse_groups:
+  engineers: CAN_USE
+  analysts: CAN_USE

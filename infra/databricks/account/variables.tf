@@ -19,12 +19,7 @@ variable "workspace_urls" {
   type        = map(string)
 }
 
-variable "domain" {
+variable "platform_name" {
   type        = string
-  description = "Data domain in snake_case; the catalogs are <env>_<domain>."
-}
-
-variable "project" {
-  type        = string
-  description = "Project name in snake_case; the cluster policy and its tag use it with dashes."
+  description = "Platform name in snake_case; the cluster policy and its tag use it with dashes."
 }

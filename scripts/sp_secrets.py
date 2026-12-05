@@ -96,7 +96,7 @@ def create_secret(display_name: str, run: Runner = _run_cli) -> tuple[str, str]:
     if len(found) != 1:
         raise RuntimeError(
             f"expected one service principal named {display_name}, found {len(found)}; "
-            "run make tf-platform first"
+            "run make tf-domain first"
         )
     created = run(
         [
