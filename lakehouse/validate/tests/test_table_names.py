@@ -33,6 +33,9 @@ def test_rejects_a_bare_table_name_in_a_notebook():
     for code in (
         'df.write.saveAsTable("items")',
         'x = spark.table("items")',
+        'x = spark.table(f"silver.items")',
+        'x = spark.table(f"items")',
+        'df.write.saveAsTable(f"silver.items")',
         'df.write.insertInto("items")',
         'spark.sql("INSERT INTO items SELECT 1")',
     ):

@@ -103,7 +103,7 @@ require-jobs-root:
 
 # Fails unless ENV is dev, staging or prod.
 require-env-value:
-	@case "$(ENV)" in dev|staging|prod) ;; *) echo "ENV must be dev, staging or prod (got '$(ENV)'). Example: make replay ENV=dev WEEK=1" >&2; exit 1;; esac
+	@case "$(ENV)" in dev|staging|prod) ;; *) echo "ENV must be dev, staging or prod (got '$(ENV)'). Example: make replay SOURCE=m5 ENV=dev WEEK=1" >&2; exit 1;; esac
 
 tf-plan-domain: ## Plan a domain's service principals, catalog grants and secret scopes from JOBS_ROOT's platform.yml, then the plan guard (no apply)
 	$(MAKE) require-jobs-root JOBS_ROOT=$(JOBS_ROOT)
@@ -141,13 +141,12 @@ sp-secrets: ## Create SP OAuth secrets into .env and the platform repo's GitHub 
 	$(MAKE) require-DATABRICKS_CONFIG_PROFILE $(if $(and $(findstring github,$(TARGETS)),$(if $(REPO),,x)),require-TF_VAR_github_repository)
 	uv run python scripts/sp_secrets.py --jobs-root "$(JOBS_ROOT)" --targets $(TARGETS) $(if $(REPO),--repo $(REPO))
 
-replay: ## Release one staged weekly sales file (WEEK=1..4) into the sales_feed folder of ENV's landing volume (domain from JOBS_ROOT)
+replay: ## Release one staged weekly file (SOURCE=<source job> WEEK=1..4 ENV=) in ENV_bronze's landing volume; the _feed/sales_feed layout is the sample domain's; moves to the jobs repo after v3
 	$(MAKE) require-env-value ENV=$(ENV)
-	$(MAKE) require-jobs-root JOBS_ROOT=$(JOBS_ROOT)
+	@test -n "$(SOURCE)" || { echo "SOURCE is empty. Example: make replay SOURCE=m5 ENV=dev WEEK=1" >&2; exit 1; }
 	$(MAKE) require-DATABRICKS_CONFIG_PROFILE
 	@case "$(WEEK)" in 1|2|3|4) ;; *) echo "WEEK must be 1, 2, 3 or 4 (got '$(WEEK)')" >&2; exit 1;; esac
-	domain=$$($(READ_SETTING) "$(JOBS_ROOT)" domain) \
-	&& landing="dbfs:/Volumes/$(ENV)_$$domain/landing/m5" \
+	landing="dbfs:/Volumes/$(ENV)_bronze/$(SOURCE)/landing" \
 	&& databricks fs cp -r --overwrite "$$landing/_feed/week=$(WEEK)" "$$landing/sales_feed/week=$(WEEK)"
 
 # People only. Order: the domain stack of JOBS_ROOT, then aws/main. The bundles are destroyed from the jobs repo first. The shared stack and the state bucket stay.

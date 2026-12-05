@@ -22,7 +22,7 @@ For a new workspace and AWS account, or after "Tear down v2". Vitor runs the app
 4. **Budget.** `make tf-aws`, then confirm the SNS subscription email. Activate the `Project` cost allocation tag in the Billing console.
 5. **Groups.** In the workspace UI make the account groups `<domain>_engineers`, `<domain>_analysts` and `<domain>_viewers` ([GOVERNANCE.md](GOVERNANCE.md), "UI steps").
 6. **Catalogs.** `make catalogs` creates the twelve `<env>_<bronze|silver|gold|ops>` catalogs with SQL (the catalogs API can't on Free Edition).
-7. **Domain stack.** `make tf-domain`: the robots, their grants and the secret scopes. It prints the robots' application ids.
+7. **Domain stack.** `make tf-domain`: the robots, their grants and the secret scopes. It prints the robots' application ids. A domain that declares `app` must re-apply `make tf-domain` after its first prod deploy, because the app's grants name the prod mart schemas that deploy creates.
 8. **Shared stack.** `make tf-shared`: imports the catalogs and the warehouse and sets the warehouse access list. It needs every domain stack applied first. If v2 still runs, put the v2 robots' application ids into `TF_VAR_extra_warehouse_principals` (`'["<id>"]'`) so the list keeps them.
 9. **Register the domain** in GitHub: the environments, the secrets, the reviewer and the dispatch token ([Register a domain](#register-a-domain)).
 10. **Platform release.** Push this repo, then `git tag platform-v<version> origin/main && git push origin platform-v<version>` so the jobs repo can pin the wheel.
