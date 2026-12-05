@@ -180,13 +180,20 @@ def test_files_rejects_bad_include_patterns(root, pattern):
     assert any("include" in line for line in check(root))
 
 
-def test_files_rejects_yaml_outside_the_includes(root):
-    write(root, "extra/z.yaml", BAD)
+def test_files_rejects_yaml_under_resources_outside_the_includes(root):
+    write(root, "resources/extra/z.yaml", BAD)
+    write(root, "platform.yml", BAD)
+    write(root, "tests/fixtures/x.yml", BAD)
     write(root, "jobs/x/settings.yml", "kind: source\n")
-    write(root, ".github/w.yml", BAD)
     violations = check(root)
-    assert any("extra/z.yaml" in line for line in violations)
+    assert any("resources/extra/z.yaml" in line for line in violations)
     assert len(violations) == 1
+
+
+def test_files_ignores_yaml_outside_resources(root):
+    write(root, "platform.yml", BAD)
+    write(root, "tests/fixtures/x.yml", BAD)
+    assert check(root) == []
 
 
 @pytest.mark.parametrize(
