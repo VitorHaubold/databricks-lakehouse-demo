@@ -2,31 +2,49 @@
 
 [![CI](https://github.com/VitorHaubold/databricks-lakehouse-demo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/VitorHaubold/databricks-lakehouse-demo/actions/workflows/ci.yml?query=branch%3Amain)
 
-A general Databricks platform, built entirely as code, that any domain can run its jobs on. It holds no domain of its own: two settings, `domain` and `project`, name everything.
-- **Infrastructure:** Terraform for Databricks and AWS (state bucket, GitHub OIDC role, budget), a plan guard that refuses deletes, replaces and off-pattern names, and GitHub Actions for CI/CD.
-- **Governance:** Unity Catalog with one catalog per environment (dev, staging, prod), schema-level grants, groups, service principals and secret scopes, all defined in code ([docs/GOVERNANCE.md](docs/GOVERNANCE.md)).
-- **Compute:** serverless Databricks jobs, one per source or mart, generated from job folders of numbered notebook and SQL steps plus a tiny `settings.yml` ([docs/ADDING_A_JOB.md](docs/ADDING_A_JOB.md)).
+A general Databricks platform, built entirely as code, that any domain can run its jobs on. It holds no domain of its own: two settings, `domain` and `project`, name everything. The sample domain, `sample_retail` (project `sample_stockout`), shows it working: [databricks-lakehouse-demo-jobs](https://github.com/VitorHaubold/databricks-lakehouse-demo-jobs).
+
+- **Layer catalogs:** `<env>_bronze`, `<env>_silver`, `<env>_gold` and `<env>_ops` for dev, staging and prod: 12 catalogs. One grant on a catalog says who reads which layer ([docs/DESIGN.md](docs/DESIGN.md)).
+- **Governance from the UI:** admins manage users, groups and data grants in the Databricks UI, with a persona matrix, exact grants, audit queries and checks. Code holds the robots, their grants, the scopes and the deploy rule ([docs/GOVERNANCE.md](docs/GOVERNANCE.md)).
+- **CI/CD:** the jobs repo holds no Databricks secret. A merge deploys staging through this repo's workflows and runs the whole pipeline; a tag deploys exactly that commit to prod after approval, and runs nothing.
+- **Infrastructure:** Terraform for Databricks and AWS (state bucket, budget), and a plan guard that refuses deletes, replaces and off-pattern names.
+- **Jobs:** serverless Databricks jobs, one per source or mart, generated from job folders of numbered notebook and SQL steps plus a tiny `settings.yml` ([docs/ADDING_A_JOB.md](docs/ADDING_A_JOB.md)).
 - **Shared code:** the `lakehouse-platform` wheel: quality checks with quarantine, ops tables, run bookkeeping, schema drift and consumer contract checks, the job generator and the job rules.
-- **Agent context layer:** an MCP server (`lakehouse-context`) that gives coding agents the rules and the job graph, locally over stdio.
-- **Documentation:** design, naming, decisions, limits, runbook and governance in [docs/](docs/).
+- **Agent context layer:** an MCP server (`lakehouse-context`) that gives coding agents the rules and the job graph, locally over stdio, as the user.
 
-This is a live project, in two repositories:
-- **This repo is the platform:** the wheel, the context server, the Terraform stacks and the reusable CI/CD workflows. A `platform-v*` tag publishes a release.
-- **A jobs repo is a domain.** [databricks-lakehouse-demo-jobs](https://github.com/VitorHaubold/databricks-lakehouse-demo-jobs) is the example domain (a supply chain lakehouse): it holds the jobs (`jobs/<name>/`), the Databricks bundle, the job notebook tests and its own README with the data, the story and the consumer app. It pins a platform release in `platform.yml` and calls this repo's reusable workflows: every merge to its `main` deploys and runs staging, and a `v*` tag on a commit that passed staging deploys prod.
+Two repositories:
+- **This repo is the platform:** the wheel, the context server, the Terraform stacks and the workflows (`ci`, `platform-release`, the reusable `jobs-ci`, and `domain-deploy` and `domain-release`, which a jobs repo dispatches). A `platform-v*` tag publishes a release.
+- **A jobs repo is a domain:** the jobs (`jobs/<name>/`), the Databricks bundle, the job notebook tests and its own README. It pins a platform release in `platform.yml`.
 
-To run your own domain, make a jobs repo like it with your `domain`, `project` and `marts` in its `platform.yml`, and point `JOBS_ROOT` (and `JOBS_ROOTS`) at it (the [table below](#environment-variables)): the Terraform stacks and the plan guard read the domain and project from that file. Derived names (`<env>` is dev, staging or prod):
+To run your own domain, make a jobs repo like the sample with your `domain`, `project` and optional `app` and `warehouse_groups` in its `platform.yml`, and point `JOBS_ROOT` (and `JOBS_ROOTS`) at it ([environment variables](#environment-variables)): the Terraform stacks and the plan guard read the domain and project from that file. Derived names (`<env>` is dev, staging or prod):
 
 | Setting | Gives |
 |---|---|
-| `domain` | catalogs `<env>_<domain>`, groups `<domain>_engineers` and `<domain>_analysts`, secret scopes `<domain>_<env>` |
-| `project` | service principals `sp_<project>_staging`, `sp_<project>_prod` and `sp_<project>_app`; AWS resources `<project with dashes>-*` and the tag `Project=<project with dashes>`; the jobs `<project>_pipeline`, `<project>_context` and `<project>_context_app_restart`; the App `mcp-<project with dashes>-context` |
-| `marts` | one gold schema per mart, in `platform.yml` of the jobs repo |
+| `domain` | schemas `silver.<domain>`, `gold.<domain>`, `ops.<domain>`; groups `<domain>_engineers`, `<domain>_analysts`, `<domain>_viewers`; secret scopes `<domain>_<env>` |
+| `project` | robots `sp_<project>_staging`, `sp_<project>_prod` and (if `app` is declared) `sp_<project>_app`; the jobs `<project>_pipeline` and `<project>_context` |
+| none (platform) | catalogs `<env>_<layer>`; AWS resources `lakehouse-platform-*` |
 
-The names cannot be renamed in place: change a setting only for a new deployment ([docs/NAMING.md](docs/NAMING.md), DECISIONS #92 and #93).
+The names can't be renamed in place: change a setting only for a new deployment ([docs/NAMING.md](docs/NAMING.md)).
+
+## Quick start
+
+Build the whole platform from an empty workspace and AWS account. The steps are in [docs/RUNBOOK.md](docs/RUNBOOK.md), "Build from scratch"; the sections below explain each one. In short, with the tools installed ([Requirements](#requirements)), both repos cloned side by side and `.env` filled in:
+
+```bash
+make setup && make check
+set -a; source .env; set +a
+make tf-bootstrap     # the state bucket; put its name in .env as TF_STATE_BUCKET
+make tf-aws           # the budget
+make catalogs         # the twelve catalogs
+make tf-domain        # the domain's robots, grants and scopes
+make tf-shared        # the warehouse access list
+```
+
+Then register the domain in GitHub, run the generated `resources/dev_house.sql` once, deploy dev, merge for staging and tag for prod (sections 5 and 6).
 
 ## Architecture
 
-What the platform runs, in each of the three environments:
+What the platform runs, in each of the three environments (a consumer app, if a domain has one, reads the marts' views as its own robot):
 
 ```mermaid
 flowchart LR
@@ -34,23 +52,19 @@ flowchart LR
     S1[source jobs<br/>files, APIs]
   end
   KEY[(secret scope<br/>domain_env)] -. source keys .-> S1
-  subgraph CAT["Unity Catalog · dev_ / staging_ / prod_ + domain"]
-    L[landing<br/>one volume per source]
-    B[bronze<br/>append-only, each file loaded once]
-    S[silver<br/>dedupe + MERGE + rules]
-    C[conformed<br/>shared dimensions]
-    M[mart schemas<br/>facts + vw_* views]
-    O[ops<br/>runs, quality, quarantine,<br/>reconciliation, drift + contract checks,<br/>context graph]
+  subgraph CAT["Unity Catalog, per environment (dev, staging, prod)"]
+    B["env_bronze.&lt;source job&gt;<br/>landing volume, append-only"]
+    S["env_silver.&lt;domain&gt;<br/>dedupe, MERGE, rules"]
+    G["env_gold.&lt;domain&gt; (dimensions)<br/>env_gold.&lt;mart job&gt; (facts, vw_* views)"]
+    O["env_ops.&lt;domain&gt;<br/>runs, quality, quarantine,<br/>drift and contract checks, context graph"]
   end
-  APP[consumer app<br/>app service principal, read-only]
-  AG[coding agents<br/>MCP: rules + job graph]
-  S1 --> L --> B --> S --> C --> M
+  AG[coding agents<br/>MCP, local: rules + job graph]
+  S1 --> B --> S --> G
   S -. rule failures .-> O
-  M -- vw_* views --> APP
   O --> AG
-  TF[Terraform<br/>catalogs, schemas, volumes, grants,<br/>service principals, secret scopes] -.-> CAT
-  subgraph CICD[GitHub Actions]
-    PR[jobs repo PR: checks] --> STG[merge: deploy + full run in staging,<br/>green only on SUCCESS] --> PRD[v* tag on that commit:<br/>deploy prod]
+  TF[Terraform<br/>catalogs, warehouse list,<br/>robots, grants, scopes] -.-> CAT
+  subgraph CICD[GitHub Actions, in this repo]
+    PR[jobs repo PR: checks] --> STG[merge: deploy + full run in staging,<br/>green only on SUCCESS] --> PRD[v* tag on that commit:<br/>approval, deploy prod]
   end
 ```
 
@@ -63,13 +77,13 @@ The jobs repo deploys one orchestrator job that runs one job per source and per 
 
 | Area | How it works here |
 |---|---|
-| Environments | Three catalogs, `dev_<domain>`, `staging_<domain>` and `prod_<domain>`, each with the same schemas (`landing`, `bronze`, `silver`, `conformed`, `gold`, `ops`, and one per mart) |
-| Identities | `sp_<project>_staging` and `sp_<project>_prod` run the jobs. `sp_<project>_app` only reads prod. The groups `<domain>_engineers` and `<domain>_analysts` |
-| Access | Engineers: all privileges on dev, read on staging and prod. Each environment's service principal: what the pipeline needs, per schema. Analysts: read on prod's conformed dimensions and marts. The app: read on the marts and `ops` only ([infra/databricks/platform](infra/databricks/platform), [infra/databricks/project](infra/databricks/project)) |
-| Secrets | One scope per environment (`<domain>_dev`, `<domain>_staging`, `<domain>_prod`). Engineers write dev. Each service principal reads its own environment's scope. Only admins write staging and prod. Source API keys never touch a laptop `.env` |
-| Promotion | A PR runs the checks. A merge deploys staging and runs the whole pipeline there, green only on `SUCCESS`. A `v*` tag on a commit that passed staging deploys prod. Nobody edits staging or prod by hand |
-| Guardrails | A Terraform plan guard ([scripts/plan_guard.py](scripts/plan_guard.py)) refuses deletes, replacements and off-pattern names. CODEOWNERS is enforced by a test. Also: schema drift and consumer contract checks, reconciliation, quarantine, gitleaks in pre-commit and CI |
-| AI agents | Rules for humans and agents live in [AGENTS.md](AGENTS.md) and [.claude/settings.json](.claude/settings.json). The repo's permission rules deny agents Terraform applies and state changes, secret creation, force pushes and pushes to `main`, and deploying staging or prod |
+| Environments | Four layer catalogs per environment: `<env>_bronze`, `<env>_silver`, `<env>_gold`, `<env>_ops` |
+| Identities | Robots `sp_<project>_staging` and `sp_<project>_prod` run the jobs; `sp_<project>_app` reads the marts it names. People are in the groups `<domain>_engineers`, `_analysts`, `_viewers`, managed in the UI |
+| Access | Four personas. Engineers: all privileges on dev, read on staging and prod. Analysts: read on `prod_gold`. Viewers: the marts' views. Admins bypass the model, so persona tests use two test users ([docs/GOVERNANCE.md](docs/GOVERNANCE.md)) |
+| Secrets | One scope per environment (`<domain>_dev`, `_staging`, `_prod`). Engineers write dev; each robot reads its own scope; only admins write staging and prod |
+| Promotion | A PR runs the checks. A merge deploys staging and runs the whole pipeline, green only on `SUCCESS`. A `v*` tag on a commit that passed staging deploys prod after approval. Nobody edits staging or prod by hand |
+| Guardrails | A Terraform plan guard ([scripts/plan_guard.py](scripts/plan_guard.py)), a static allow-list check before any credential exists ([scripts/bundle_guard.py](scripts/bundle_guard.py)), CODEOWNERS enforced by a test, schema drift and contract checks, quarantine, gitleaks |
+| AI agents | Rules live in [AGENTS.md](AGENTS.md) and [.claude/settings.json](.claude/settings.json). The permission rules deny agents Terraform applies and state changes, secret creation, force pushes and pushes to `main` |
 
 The full model, and how each rule is enforced, is in [docs/GOVERNANCE.md](docs/GOVERNANCE.md).
 
@@ -77,20 +91,20 @@ The full model, and how each rule is enforced, is in [docs/GOVERNANCE.md](docs/G
 
 | Topic | Paths |
 |---|---|
-| The example domain: its story, data, jobs and app | The [jobs repo](https://github.com/VitorHaubold/databricks-lakehouse-demo-jobs) and its README |
+| The sample domain: its data, jobs and app | The [jobs repo](https://github.com/VitorHaubold/databricks-lakehouse-demo-jobs) and its README |
 | Job design and its cost | The measured job-split trade-off, DECISIONS #62 in [docs/DECISIONS.md](docs/DECISIONS.md); the Free Edition limits in [docs/LIMITATIONS_LOG.md](docs/LIMITATIONS_LOG.md) |
 | CI/CD across dev, staging and prod | [.github/workflows/](.github/workflows/) (`ci.yml`, `platform-release.yml`, the reusable `jobs-ci.yml` and the dispatched `domain-deploy.yml` and `domain-release.yml`; the jobs repo's `ci.yml`, `deploy.yml` and `release.yml` call or dispatch them), [docs/GOVERNANCE.md](docs/GOVERNANCE.md), [scripts/plan_guard.py](scripts/plan_guard.py) |
-| Terraform across environments | [infra/aws/bootstrap](infra/aws/bootstrap), [infra/aws/main](infra/aws/main), [infra/databricks/platform](infra/databricks/platform), and [infra/databricks/project](infra/databricks/project), whose schemas (from `marts`), volumes and grants are derived from the jobs repo's `platform.yml` and `jobs/` folders (`JOBS_ROOT`) |
-| Unity Catalog and access control | [infra/databricks/platform](infra/databricks/platform) (catalogs, groups, service principals, secret scopes), [infra/databricks/project](infra/databricks/project) (schema grants) |
+| Terraform | [infra/aws/bootstrap](infra/aws/bootstrap), [infra/aws/main](infra/aws/main), [infra/databricks/shared](infra/databricks/shared) (catalogs, warehouse list), [infra/databricks/domain](infra/databricks/domain) (one domain: robots, grants, scopes; read from the jobs repo's `platform.yml`) |
+| Unity Catalog and access control | [docs/GOVERNANCE.md](docs/GOVERNANCE.md), [infra/databricks/shared](infra/databricks/shared), [infra/databricks/domain](infra/databricks/domain) |
 | Data quality and monitoring | [lakehouse/quality](lakehouse/quality), [lakehouse/runtime](lakehouse/runtime), the `ops` schema, and the `dq_checks` task in [lakehouse/tasks](lakehouse/tasks) |
 | Adding or changing a job in the workspace UI | [docs/ADDING_A_JOB.md](docs/ADDING_A_JOB.md) (the job itself goes into the jobs repo) |
 | The agent context layer | [lakehouse/context](lakehouse/context) and [the section below](#agents-the-context-server) |
-| How it got here | The simple-jobs design, where engineers write only PySpark and SQL ([spec](docs/superpowers/specs/2026-11-30-simple-jobs-design.md), [plan](docs/superpowers/plans/2026-11-30-simple-jobs.md)), and the generic platform design ([spec](docs/superpowers/specs/2026-12-04-generic-platform-design.md)) |
+| How it got here | The simple-jobs design, where engineers write only PySpark and SQL ([spec](docs/superpowers/specs/2026-11-30-simple-jobs-design.md), [plan](docs/superpowers/plans/2026-11-30-simple-jobs.md)), and the platform v3 design ([spec](docs/superpowers/specs/2026-12-05-platform-v3-design.md)) |
 
 ## Constraints and trade-offs
 
 - **Databricks Free Edition:** serverless only, one small SQL warehouse, at most 5 concurrent job tasks, a daily compute quota, no account console. The design and the job split follow these limits ([docs/LIMITATIONS_LOG.md](docs/LIMITATIONS_LOG.md)).
-- **AWS costs cents a month:** an S3 bucket for Terraform state, an IAM role for GitHub OIDC, a budget with SNS email. Nothing is billed by the hour.
+- **AWS costs cents a month:** an S3 bucket for Terraform state, a budget with SNS email. Nothing is billed by the hour.
 - **Simulated data is labeled:** a domain's simulated tables are `sim_` tables with `data_source = 'SIMULATED'`.
 - This is a personal portfolio project, not production software.
 
@@ -116,7 +130,7 @@ There are no jobs, `databricks.yml` or `resources/` here: they live in the jobs 
 | `libatomic1` | any | Linux only: Node needs it on minimal Ubuntu |
 | Terraform | 1.17.x (the stacks require 1.10 or later; CI uses 1.17.2) | Databricks and AWS infrastructure (needs S3 native state locking) |
 | Databricks CLI | 1.28 or later (CI uses 1.28.0) | Login, bundle deploy and run (in the jobs repo) |
-| AWS CLI | v2 | Terraform state, OIDC role, budget |
+| AWS CLI | v2 | Terraform state and budget |
 | `jq` | any | Reading Terraform outputs in the GitHub setup commands |
 | gitleaks | 8.x | Secret scanning; the pre-commit hook that `make setup` installs calls it |
 | GitHub CLI (`gh`) | 2.x | Repo, environments and secrets (section 6) |
@@ -219,7 +233,7 @@ Targets that need a value fail with `<NAME> is empty. Load .env first`.
    ```bash
    databricks warehouses list -p <profile>
    ```
-5. Create the two account groups in the workspace UI: **Settings**, **Identity and access**, **Groups**, **Add group**. Name them `<domain>_engineers` and `<domain>_analysts`, and add yourself to `<domain>_engineers`. Unity Catalog accepts only account groups, and on Free Edition Terraform can create only workspace-local ones, so the UI is the only way (`docs/LIMITATIONS_LOG.md`).
+5. Create the three account groups in the workspace UI: **Settings**, **Identity and access**, **Groups**, **Add group**. Name them `<domain>_engineers`, `<domain>_analysts` and `<domain>_viewers`. Add people from each group's Members tab ([docs/GOVERNANCE.md](docs/GOVERNANCE.md), "UI steps"). Unity Catalog accepts only account groups, and on Free Edition Terraform can create only workspace-local ones, so the UI is the only way.
 6. Create the twelve catalogs, then the domain and shared stacks. They need the state bucket from section 3, and the jobs repo next to this one (section 2).
    ```bash
    set -a; source .env; set +a
@@ -351,11 +365,11 @@ Defined in `.env` (copied from `.env.example`, never committed).
 
 ## Documentation
 
-- `docs/DESIGN.md`: architecture, identities, infrastructure, the platform code, CI/CD
+- `docs/DESIGN.md`: the layout and why, the job contract, governance, infrastructure, CI/CD, and how I would explain each choice
 - `docs/NAMING.md`: catalog, schema, table, column and identity naming
 - `docs/DECISIONS.md`: decision log
 - `docs/LIMITATIONS_LOG.md`: Databricks Free Edition limits found and their workarounds
-- `docs/RUNBOOK.md`: run, replay, debug, triage, rotate secrets, tear down
+- `docs/RUNBOOK.md`: build from scratch, run, release, register a domain, drift exercise, rotate secrets, tear down v2
 - `docs/GOVERNANCE.md`: who can change what in each environment, how it is enforced and how to check it
 - `docs/ADDING_A_JOB.md`: how to add or change a job (numbered notebooks and SQL plus `settings.yml`), with a fuel-prices example, in the Databricks workspace UI (a laptop is optional)
 
@@ -381,10 +395,15 @@ It leaves:
 
 A Free Edition workspace costs nothing while idle. Delete the GitHub repository if you no longer need it.
 
-## Next steps
+## Roadmap
 
-- **Lakebase or Delta Sharing** as a serving layer for other applications.
-- **A second domain** on the same platform: a new jobs repo with its own `platform.yml`, in a deployment with its own `domain` and `project`.
+What is built is what the docs describe. What's next:
+- **Multiple workspaces.** One workspace per environment, with catalog bindings. The setup is code in `infra/databricks/account`; it is validated and never applied, because Free Edition has no account console.
+- **Federation on a paid tier.** Workload identity federation would let the jobs repo deploy without a dispatch token, and let CI run Terraform with short-lived credentials.
+- **The consumer app moves to the jobs repo** on the new names, with its robot and grants.
+- **A second domain** on the same platform: a new jobs repo with its own `platform.yml`, one more domain stack, and the shared stack planned with both in `JOBS_ROOTS`.
+
+Not planned: streaming (the platform is batch) and any data source of its own: sources belong to a domain.
 
 ## License
 

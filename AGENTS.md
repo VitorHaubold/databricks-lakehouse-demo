@@ -5,7 +5,7 @@ This file is the single source of truth. Agent-specific files such as `CLAUDE.md
 
 ## What this project is
 
-**A general Databricks lakehouse platform**, built entirely as code (Terraform, Databricks Asset Bundles, GitHub Actions). It has no domain of its own: the domain and the project come in as the settings `domain` and `project` (see DECISIONS #92, #93). The design is in `docs/DESIGN.md`; naming rules in `docs/NAMING.md`. This repo is the platform (the `lakehouse-platform` wheel, the context server, Terraform, the reusable workflows; the Next.js app in `frontend/` is moving to the jobs repo); the jobs live in `databricks-lakehouse-demo-jobs`, the example domain (see Repo layout).
+**A general Databricks lakehouse platform**, built entirely as code (Terraform, Databricks Asset Bundles, GitHub Actions). It has no domain of its own: the domain and the project come in as the settings `domain` and `project` (see DECISIONS #92 and #99 to #110). The data sits in layer catalogs `<env>_bronze`, `<env>_silver`, `<env>_gold` and `<env>_ops`. The design is in `docs/DESIGN.md`; naming rules in `docs/NAMING.md`. This repo is the platform (the `lakehouse-platform` wheel, the context server, Terraform, the reusable workflows; the Next.js app in `frontend/` is moving to the jobs repo); the jobs live in `databricks-lakehouse-demo-jobs`, the example domain (see Repo layout).
 
 Vitor owns the project. Agents write code, tests, Terraform, workflows and docs; Vitor reviews and runs the steps marked as his.
 
@@ -33,7 +33,7 @@ If unsure which bucket a change is in, treat it as Vitor's.
 - `docs/`: `DESIGN.md`, `NAMING.md`, `DECISIONS.md`, `LIMITATIONS_LOG.md`, `RUNBOOK.md`, `GOVERNANCE.md`, `ADDING_A_JOB.md` (the guide for a data engineer adding a job).
 - `lakehouse/<module>/`: the shared platform, one folder per module (see Architecture): `config`, `quality` (the `check` helper, ops tables and drift checks), `validate` (the job rules as checks), `context` (the job graph), `runtime` (`log_run` and run bookkeeping), `generate` (the job files and the orchestrator, written from the job folders) and `tasks` (the `dq_checks` command line).
 - No `jobs/`, `databricks.yml` or `resources/` here: the jobs moved to the jobs repo, [`databricks-lakehouse-demo-jobs`](https://github.com/VitorHaubold/databricks-lakehouse-demo-jobs) (checked out next to this one; its own `AGENTS.md` holds its rules). It holds one job per `jobs/<name>/` folder (numbered notebook and SQL steps, `settings.yml`, an optional `contract.json` and `analysis/` folder), the Databricks Asset Bundle (`databricks.yml`, targets dev, staging and prod) with the generated `resources/` (`lakehouse-generate`, never by hand), the Spark tests of the job notebooks and the staging and prod GitHub environments and deploy workflows. Each job's `settings.yml` has a `kind` (`source`, `conformed` or `mart`) that sets the namespace parameters it gets (`bronze`, `silver`, `conformed`, `gold`, `ops`, `landing`); a step names every table through one (`f"{silver}.items"` in a notebook, `IDENTIFIER(:silver || '.items')` in SQL) and never a catalog. This repo's code never imports a job; its tests use the tiny hand-made job folders in `tests/fixtures/jobs/`.
-- `infra/`: Terraform stacks (`aws/bootstrap`, `aws/main`, `databricks/platform`, `databricks/project`, `databricks/account`).
+- `infra/`: Terraform stacks (`aws/bootstrap`, `aws/main`, `databricks/shared`, `databricks/domain`, `databricks/account`). `shared` holds the twelve layer catalogs and the warehouse; `domain` holds one domain's robots, grants and scopes, from its jobs repo's `platform.yml`.
 - `frontend/`: the Next.js app.
 - `scripts/`: repo scripts run from a laptop (`create_catalogs.py`, `sp_secrets.py`, `plan_guard.py`). Not imported by the Python packages.
 - `tests/`: cross-module tests only (`tests/spark/` local Spark integration on hand-made data, `tests/fixtures/jobs/` two tiny job folders for them, `tests/test_codeowners.py`). Module tests live in their module.
@@ -131,9 +131,9 @@ Stack: Python 3.12 with uv; Node 24+ for `frontend/`; Terraform ≥ 1.10; Databr
 | `make test` | pytest unit tests |
 | `make test-spark` | local PySpark + Delta tests on hand-made data (the job notebook tests are in the jobs repo) |
 | `make tf-check` | `terraform fmt -check` and `validate` for every stack |
-| `make tf-plan-bootstrap\|aws\|platform` and `tf-plan-project ENV=` | `terraform plan` of a stack, then `scripts/plan_guard.py`; never applies. The project stack reads the job folders from the jobs repo: `JOBS_ROOT` (default `../databricks-lakehouse-demo-jobs`), and `marts` comes from its `platform.yml`. Every plan needs `TF_VAR_domain` and `TF_VAR_project`; `GUARD_ARGS=` passes extra guard options (`--allow-replace`, `--allow-delete`, see `infra/AGENTS.md`) |
+| `make tf-plan-bootstrap\|aws\|domain\|shared` | `terraform plan` of a stack, then `scripts/plan_guard.py`; never applies. `domain` and `project` come from the jobs repo's `platform.yml`, not from variables: `JOBS_ROOT` (default `../databricks-lakehouse-demo-jobs`) for `tf-plan-domain`, `JOBS_ROOTS` (comma-separated) for `tf-plan-shared`, which is planned after every domain stack is applied. The AWS stacks need `TF_VAR_platform_name`. `GUARD_ARGS=` passes extra guard options (`--allow-replace`, `--allow-delete`, see `infra/AGENTS.md`) |
 | `make replay WEEK= ENV=` | The example domain's helper: release one staged weekly file inside the environment's landing volume. It moves to the jobs repo |
-| `make tf-bootstrap`, `tf-aws`, `tf-platform`, `tf-project ENV=`, `make catalogs`, `make sp-secrets` | Apply or create: Vitor only |
+| `make tf-bootstrap`, `tf-aws`, `tf-domain`, `tf-shared`, `make catalogs`, `make sp-secrets` | Apply or create: Vitor only |
 | `cd frontend && npm run dev` | The app at http://localhost:3000, reads the root `.env` |
 | `cd frontend && npm run check` | ESLint, `tsc --noEmit`, Vitest |
 
