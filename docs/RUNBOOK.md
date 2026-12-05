@@ -43,6 +43,8 @@ CI never applies Terraform: `domain-deploy.yml` and `domain-release.yml` deploy 
 
 A new domain's jobs repo deploys through this repo. Vitor runs these once per domain, with `gh` logged in and `.env` loaded (`set -a; source .env; set +a`; never print it). Replace the placeholders: `<domain>` and `<project>` from the jobs repo's `platform.yml`, `<owner>/<platform repo>` (here `VitorHaubold/databricks-lakehouse-demo`) and `<owner>/<jobs repo>` (here `VitorHaubold/databricks-lakehouse-demo-jobs`).
 
+A domain's jobs repo must be public: this repo's `GITHUB_TOKEN` checks it out and compares commits (a private repo would need a read-only deploy key, not built). Deploys of the same repo queue with "latest wins": a pending deploy can be replaced by a newer merge, and only a commit whose staging run passed can be tagged.
+
 1. Apply the domain stack so the robots `sp_<project>_staging` and `sp_<project>_prod` exist (`make tf-domain JOBS_ROOT=../<jobs repo>`).
 2. Create the platform repo's two environments, restricted to the platform's `main` (dispatches run the default branch), and make Vitor the required reviewer of prod:
    ```bash

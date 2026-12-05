@@ -106,7 +106,7 @@ jobs:
           robot=$(databricks service-principals list --filter "displayName eq sp_${PROJECT}_staging" -o json \
             | jq -re 'if length == 1 then .[0].applicationId else error("expected one service principal") end')
           job_id=$(databricks jobs list --name "${PROJECT}_pipeline" -o json | jq -re 'if length == 1 then .[0].job_id else error("expected one job") end')
-          databricks jobs list-runs --job-id "$job_id" --limit 100 -o json > "$RUNNER_TEMP/runs.json"
+          databricks jobs list-runs --job-id "$job_id" -o json > "$RUNNER_TEMP/runs.json"
           python3 scripts/deploy_checks.py staging-passed "$RUNNER_TEMP/runs.json" --sha "$SHA" --robot "$robot"
 
   # The prod environment holds the prod robot's secrets and a required reviewer: the job waits for
