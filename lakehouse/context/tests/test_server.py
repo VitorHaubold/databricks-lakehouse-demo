@@ -11,12 +11,12 @@ from lakehouse.context.server import VersionTooOld, build_server
 from lakehouse.context.warehouse import QueryError
 from lakehouse.validate import TOPICS, validate
 
-SETTINGS = "description: A test job\n"
+SETTINGS = "description: A test job\nkind: mart\n"
 SQL_TABLE = (
-    "USE IDENTIFIER(:catalog || '.{schema}');\n"
+    "USE IDENTIFIER(:{schema});\n"
     "CREATE TABLE IF NOT EXISTS {table} (a INT COMMENT 'x') USING DELTA;\n"
 )
-SQL_READER = SQL_TABLE + "INSERT OVERWRITE {table} SELECT a FROM silver.items;\n"
+SQL_READER = SQL_TABLE + "INSERT OVERWRITE {table} SELECT a FROM IDENTIFIER(:silver || '.items');\n"
 
 # The staging graph holds the job `fuel` (owns silver.items) and `marts` (reads it).
 STAGING = {
@@ -137,7 +137,7 @@ def test_table_names_are_checked_before_any_sql_is_built():
 
     for name, env in (("silver.items; DROP TABLE x", "staging"), ("silver.items", "x' OR 1=1")):
         answer = ask(server, "describe_table", name=name, env=env)
-        assert "schema.table" in answer or "env" in answer
+        assert "table id" in answer or "env" in answer
     assert ask(server, "lineage", name="silver.items'--").startswith("Give")
     assert sent == []
 
@@ -150,7 +150,7 @@ def test_lineage_includes_a_job_from_the_working_copy(tmp_path):
     assert "owned by job fuel" in answer
     assert "marts/01_fact" in answer
     assert "fuel_prices/01_prices" in answer
-    assert "gold.prices" in answer
+    assert "gold.fuel_prices.prices" in answer
 
 
 def test_lineage_leaves_ops_tables_out_of_built_from(tmp_path):
@@ -159,11 +159,11 @@ def test_lineage_leaves_ops_tables_out_of_built_from(tmp_path):
     (job / "settings.yml").write_text(SETTINGS)
     (job / "01_fact.sql").write_text(
         SQL_READER.format(schema="gold", table="fact_x")
-        + "SELECT rows_failed FROM ops.dq_results;\n"
+        + "SELECT rows_failed FROM IDENTIFIER(:ops || '.dq_results');\n"
     )
     server = build_server(None, tmp_path / "jobs", "acme")
 
-    answer = ask(server, "lineage", name="gold.fact_x")
+    answer = ask(server, "lineage", name="gold.marts.fact_x")
 
     assert "Built from: silver.items." in answer
     assert "ops.dq_results" not in answer
@@ -177,7 +177,7 @@ def test_job_info_lists_steps_and_tables(tmp_path):
 
     assert "01_fact.sql" in staging_job
     assert "runs after silver.items" in staging_job
-    assert "owns gold.prices" in local_job
+    assert "owns gold.fuel_prices.prices" in local_job
     assert "reads silver.items" in local_job
 
 
@@ -196,23 +196,22 @@ def test_validate_reports_rule_text_and_fix():
     assert ask(server, "validate", files={"README.md": "x"}).startswith("No file")
 
 
-@pytest.mark.parametrize("kind", ["source", "gold"])
+@pytest.mark.parametrize("kind", ["source", "mart"])
 def test_scaffold_job_output_validates_clean(kind):
     server = build_server(None, None, "acme")
 
     files = ask(server, "scaffold_job", name="fuel_prices", kind=kind)
 
-    assert validate(files, "acme") == []
+    assert validate(files) == []
     assert all(path.startswith("jobs/fuel_prices/") for path in files)
-    assert "jobs/fuel_prices/settings.yml" in files
-    assert ("landing_volume" in files["jobs/fuel_prices/settings.yml"]) == (kind == "source")
+    assert f"kind: {kind}" in files["jobs/fuel_prices/settings.yml"]
 
 
 def test_scaffold_job_refuses_a_bad_name_or_an_existing_job(tmp_path):
     server = build_server(None, working_copy(tmp_path), "acme")
 
-    assert "error" in ask(server, "scaffold_job", name="Bad Name", kind="gold")
-    assert "error" in ask(server, "scaffold_job", name="fuel_prices", kind="gold")
+    assert "error" in ask(server, "scaffold_job", name="Bad Name", kind="mart")
+    assert "error" in ask(server, "scaffold_job", name="fuel_prices", kind="mart")
     assert "error" in ask(server, "scaffold_job", name="new_job", kind="silver")
 
 
@@ -273,7 +272,7 @@ def test_every_tool_answer_is_under_2000_characters(tmp_path):
         ("lineage", {"name": "silver.items"}),
         ("job_info", {"name": "marts"}),
         ("scaffold_job", {"name": "fuel_prices2", "kind": "source"}),
-        ("scaffold_job", {"name": "fuel_prices2", "kind": "gold"}),
+        ("scaffold_job", {"name": "fuel_prices2", "kind": "mart"}),
         ("validate", {"files": {f"jobs/x/{n}_a.sql": "x" for n in range(30)}}),
         ("job_status", {"name": "fuel"}),
         ("explain_failure", {"run_id": "7"}),

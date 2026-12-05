@@ -98,7 +98,7 @@ source_modules = ["lakehouse.runtime"]
 forbidden_modules = ["lakehouse.quality", "pandas", "requests"]
 
 [[tool.importlinter.contracts]]
-name = "validate depends only on quality"
+name = "validate depends only on config and quality"
 type = "forbidden"
 source_modules = ["lakehouse.validate"]
 forbidden_modules = ["lakehouse.tasks", "lakehouse.runtime", "pandas", "requests"]
@@ -112,7 +112,7 @@ source_modules = ["lakehouse.validate"]
 forbidden_modules = ["pyspark"]
 
 [[tool.importlinter.contracts]]
-name = "generate depends on quality and validate"
+name = "generate depends on config, quality and validate"
 type = "forbidden"
 source_modules = ["lakehouse.generate"]
 forbidden_modules = ["lakehouse.tasks", "lakehouse.runtime", "lakehouse.context", "pandas", "requests"]

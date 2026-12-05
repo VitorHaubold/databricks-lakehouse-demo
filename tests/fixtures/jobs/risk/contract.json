@@ -1,5 +1,5 @@
 {
-  "gold.vw_items": {
+  "gold.risk.vw_items": {
     "item_id": "string",
     "dept_id": "string",
     "units": "int"

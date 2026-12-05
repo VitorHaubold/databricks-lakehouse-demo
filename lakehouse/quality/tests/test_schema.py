@@ -5,10 +5,8 @@ from lakehouse.quality import (
 )
 
 DDL = """
-USE IDENTIFIER(:catalog || '.conformed');
-
 -- a comment (with a paren, and a comma)
-CREATE TABLE IF NOT EXISTS dim_thing (
+CREATE TABLE IF NOT EXISTS conformed.dim_thing (
     thing_id STRING COMMENT 'Id, for example A_1 (not null)',
     price DECIMAL(10,2) COMMENT 'Price in dollars, (usually) rounded',
     quantity INTEGER NOT NULL COMMENT 'It''s the count',

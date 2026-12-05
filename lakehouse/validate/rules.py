@@ -1,10 +1,14 @@
 from dataclasses import dataclass
 
+from lakehouse.config import KINDS, kind_parameters
+
 # `settings` covers the whole job folder: its name, its step file names and `settings.yml`.
 TOPICS = ("notebook_step", "sql_step", "settings", "quality", "incremental_silver", "ownership")
 
 STEP_NAME = "NN_<what>.ipynb or NN_<what>.sql (two digits, lower case, e.g. 01_load.ipynb)"
-ALLOWED_KEYS = ("description", "landing_volume", "run_after", "schedule")
+ALLOWED_KEYS = ("description", "kind", "run_after", "schedule")
+RUN_AFTER_LAYERS = ("silver", "conformed", "ops")
+KIND_PARAMETERS = "; ".join(f"{kind} gets {', '.join(kind_parameters(kind))}" for kind in KINDS)
 
 
 @dataclass(frozen=True)
@@ -50,22 +54,31 @@ RULES: tuple[Rule, ...] = (
     Rule(
         "catalog.hard_coded",
         "notebook_step",
-        "A step never names an environment's catalog (`<env>_<domain>`, such as "
-        "dev_acme). The catalog comes from the job, so one step runs in every "
-        "environment.",
-        'Read it from the widget: dbutils.widgets.text("catalog", "dev_<domain>") and '
-        'catalog = dbutils.widgets.get("catalog"). In SQL use IDENTIFIER(:catalog || '
-        "'.schema.table').",
+        "A step never names a catalog (`<env>_<layer>`, such as the silver catalog of dev), "
+        "not even in a widget default. The namespaces come from the job's parameters, so one "
+        "step runs in every environment.",
+        'Read the namespace from its parameter: silver = dbutils.widgets.get("silver") and '
+        "f\"{silver}.items\" in a notebook, IDENTIFIER(:silver || '.items') in SQL.",
     ),
     Rule(
-        "table.create_catalog",
+        "table.kind_param",
+        "notebook_step",
+        f"A step reads only the parameters its job's kind gets: {KIND_PARAMETERS}. There is no "
+        "catalog parameter.",
+        "Use a parameter of the job's kind, or change kind in settings.yml. To read another "
+        "job's bronze or gold, read what it publishes in silver or conformed instead.",
+    ),
+    Rule(
+        "table.param",
         "sql_step",
-        "Every table a step creates is written so the platform can read its columns. In a "
-        'notebook the name is f"{catalog}.<schema>.<table>" (in a variable or inline) with the '
-        "full column list. In a SQL step the file starts with USE IDENTIFIER(:catalog || "
-        "'.<schema>') and the CREATE TABLE IF NOT EXISTS lists every column.",
-        'Set the table name from the catalog, for example silver = f"{catalog}.silver.x", and '
-        "write CREATE TABLE IF NOT EXISTS with every column and a comment.",
+        "Every table a step reads or writes is named through a namespace parameter: "
+        "f\"{silver}.items\" in a notebook, IDENTIFIER(:silver || '.items') in SQL, or a bare "
+        "name after USE IDENTIFIER(:silver). A bare layer.table such as silver.stores, or a bare "
+        "name with no such USE, is refused: under layer catalogs it resolves in the wrong "
+        "catalog. Every CREATE TABLE IF NOT EXISTS lists its columns so the platform can read "
+        "them.",
+        'Write the name from the parameter, for example items = f"{silver}.items", or '
+        "IDENTIFIER(:silver || '.items') in SQL, and list every column with a comment.",
     ),
     Rule(
         "step.name",
@@ -119,6 +132,14 @@ RULES: tuple[Rule, ...] = (
         f"Remove the other keys. Allowed: {', '.join(ALLOWED_KEYS)}.",
     ),
     Rule(
+        "settings.kind",
+        "settings",
+        f"settings.yml has a kind, one of {', '.join(KINDS)}. It sets the namespaces the job "
+        f"gets: {KIND_PARAMETERS}.",
+        "Add a line kind: source (loads one source into its bronze and silver), conformed "
+        "(builds the shared conformed tables) or mart (builds one gold schema).",
+    ),
+    Rule(
         "settings.description",
         "settings",
         "settings.yml has a description, written as text.",
@@ -139,14 +160,9 @@ RULES: tuple[Rule, ...] = (
     Rule(
         "settings.run_after",
         "settings",
-        "run_after is a list of schema.table names, without the catalog.",
-        "Write it as a list, for example run_after: [silver.sales_daily].",
-    ),
-    Rule(
-        "settings.landing_volume",
-        "settings",
-        "landing_volume is true or false.",
-        "Write landing_volume: true or landing_volume: false.",
+        f"run_after is a list of <layer>.<table> ids, where layer is one of "
+        f"{', '.join(RUN_AFTER_LAYERS)}.",
+        "Write it as a list, for example run_after: [silver.sales_daily, conformed.dim_store].",
     ),
     Rule(
         "ownership.one_owner",

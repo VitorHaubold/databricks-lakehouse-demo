@@ -1,3 +1,4 @@
-description: "Fixture: a job that reads the table of `catalog` and publishes a view"
+description: "Fixture: a mart that reads the silver table of `items` and publishes a view"
+kind: mart
 run_after:
-  - conformed.dim_item
+  - silver.dim_item

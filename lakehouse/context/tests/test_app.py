@@ -70,7 +70,7 @@ def app(statements):
 def test_app_logs_each_call_without_argument_values(serve):
     statements = Statements()
     url = serve(app(statements))
-    bad = {f"jobs/x/{SECRET}.sql": SECRET, "jobs/x/settings.yml": "description: x\n"}
+    bad = {f"jobs/x/{SECRET}.sql": SECRET, "jobs/x/settings.yml": "description: x\nkind: mart\n"}
 
     assert not call(url, "validate", {"files": bad}).is_error
     assert not call(url, "start_here").is_error

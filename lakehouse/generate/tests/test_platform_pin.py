@@ -4,7 +4,7 @@ import pytest
 
 from lakehouse.generate import write_all
 
-SETTINGS = "description: A test job\n"
+SETTINGS = "description: A test job\nkind: source\n"
 IDS = "domain: acme\nproject: demo_project\n"
 
 
@@ -22,7 +22,7 @@ def test_a_pinned_platform_installs_the_release_wheel(tmp_path):
     written = write_all(tmp_path, tmp_path)
 
     url = "releases/download/platform-v2.0.1/lakehouse_platform-2.0.1-py3-none-any.whl"
-    texts = [path.read_text() for path in written]
+    texts = [path.read_text() for path in written if path.name.endswith(".job.yml")]
     assert len(texts) == 3
     assert all(url in text and "dist/*.whl" not in text for text in texts)
 
@@ -61,5 +61,5 @@ def test_the_jobs_are_named_after_the_project(tmp_path):
 
     written = write_all(tmp_path, tmp_path)
 
-    names = sorted(path.name for path in written)
+    names = sorted(path.name for path in written if path.name.endswith(".job.yml"))
     assert names == ["demo_project_context.job.yml", "demo_project_pipeline.job.yml", "x.job.yml"]

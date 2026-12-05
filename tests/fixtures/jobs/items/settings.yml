@@ -1,0 +1,2 @@
+description: "Fixture: a source job that owns one silver table"
+kind: source
