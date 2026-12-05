@@ -1,9 +1,9 @@
 import logging
-import re
 
 from pyspark.errors import PySparkException
 from pyspark.sql import SparkSession
 
+from lakehouse.config import LAYERS, catalog, resolve
 from lakehouse.context.graph import Edge, Graph, build_graph
 from lakehouse.quality import ensure_ops_tables
 from lakehouse.runtime import TaskContext, tracked
@@ -17,27 +17,38 @@ RULE_ROWS = "id STRING, topic STRING, text STRING, fix STRING"
 LINEAGE_DAYS = 30
 
 
-def _lineage_reads(spark: SparkSession, catalog: str, graph: Graph) -> list[Edge]:
+def _table_ids(env: str, domain: str, graph: Graph) -> dict[str, str]:
+    """Full name to node id of the graph's tables that have a table id (`config.resolve`)."""
+    ids = {}
+    for node in (n for n in graph.nodes if n.kind == "table"):
+        try:
+            ids[resolve(env, domain, node.name)] = node.id
+        except ValueError:
+            continue  # a name that is not a table id
+    return ids
+
+
+def _lineage_reads(spark: SparkSession, env: str, domain: str, graph: Graph) -> list[Edge]:
     """`READS` edges from Unity Catalog lineage: for each table a step writes, the tables of this
-    catalog that were read to fill it in the last 30 days. Empty when the task cannot read the
-    system table (Free Edition, or no grant), so the parsed edges are all there is."""
-    if not re.fullmatch(r"\w+", catalog):
-        return []
+    environment that were read to fill it in the last 30 days. Empty when the task cannot read
+    the system table (Free Edition, or no grant), so the parsed edges are all there is."""
+    catalogs = ", ".join(f"'{catalog(env, layer)}'" for layer in LAYERS)
     try:
         rows = spark.sql(
             "SELECT DISTINCT source_table_full_name AS src, target_table_full_name AS dst "
             "FROM system.access.table_lineage "
-            f"WHERE source_table_catalog = '{catalog}' AND target_table_catalog = '{catalog}' "
+            f"WHERE source_table_catalog IN ({catalogs}) AND target_table_catalog IN ({catalogs}) "
             f"AND event_time >= current_timestamp() - INTERVAL {LINEAGE_DAYS} DAYS"
         ).collect()
     except PySparkException as error:
         log.warning("Lineage is not used: %s", str(error).splitlines()[0])
         return []
-    ids = {n.id for n in graph.nodes}
+    by_name = _table_ids(env, domain, graph)
+    ids = set(by_name.values())
     writers = {e.dst: e.src for e in graph.edges if e.kind == "WRITES"}
     edges = []
     for row in rows:
-        src, dst = (f"table:{'.'.join(r.split('.')[1:])}" for r in (row["src"], row["dst"]))
+        src, dst = (by_name.get(row[key]) for key in ("src", "dst"))
         if src in ids and dst in writers and src != dst:
             edges.append(Edge(writers[dst], src, "READS"))
     return edges
@@ -46,7 +57,7 @@ def _lineage_reads(spark: SparkSession, catalog: str, graph: Graph) -> list[Edge
 def _write(ctx: TaskContext, files: dict[str, str], version: str) -> int:
     spark, names = ctx.spark, ctx.names
     graph = build_graph(files)
-    lineage = _lineage_reads(spark, names.catalog, graph)
+    lineage = _lineage_reads(spark, ctx.env, ctx.domain, graph)
     edges = sorted({*graph.edges, *lineage}, key=lambda e: (e.kind, e.src, e.dst))
     ensure_ops_tables(spark, names)
     tables = (
@@ -61,7 +72,7 @@ def _write(ctx: TaskContext, files: dict[str, str], version: str) -> int:
     )
     for table, schema, rows in tables:
         frame = spark.createDataFrame(rows, schema)
-        frame.write.format("delta").mode("overwrite").saveAsTable(names.table("ops", table))
+        frame.write.format("delta").mode("overwrite").saveAsTable(names.table(table))
     return sum(len(rows) for _, _, rows in tables)
 
 

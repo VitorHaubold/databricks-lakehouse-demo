@@ -12,4 +12,5 @@ class TaskContext:
     spark: SparkSession
     names: Names
     env: str
+    domain: str
     run_id: str

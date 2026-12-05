@@ -16,7 +16,7 @@ pytestmark = pytest.mark.spark
 @pytest.fixture(autouse=True)
 def empty_tables(spark, names):
     for table in ("dq_results", "pipeline_runs"):
-        spark.sql(f"DROP TABLE IF EXISTS {names.table('ops', table)}")
+        spark.sql(f"DROP TABLE IF EXISTS {names.table(table)}")
     ensure_ops_tables(spark, names)
 
 
@@ -27,17 +27,18 @@ def _record(spark, names, dq_rows):
         "rows_failed BIGINT, passed BOOLEAN",
     ).createOrReplaceTempView("hand_made_dq")
     spark.sql(
-        f"INSERT INTO {names.table('ops', 'dq_results')} "
+        f"INSERT INTO {names.table('dq_results')} "
         "(run_id, table_name, rule_name, rows_checked, rows_failed, passed) "
         "SELECT * FROM hand_made_dq"
     )
 
 
-def _run(spark, names):
-    return dq_checks(TaskContext(spark, names, "dev", "r1"), declared={}, contract={})
+def _run(spark, names, resolve):
+    ctx = TaskContext(spark, names, "dev", "acme", "r1")
+    return dq_checks(ctx, declared={}, contract={}, resolve=resolve)
 
 
-def test_dq_checks_passes_when_the_rules_of_this_run_passed(spark, names):
+def test_dq_checks_passes_when_the_rules_of_this_run_passed(spark, names, resolve):
     _record(
         spark,
         names,
@@ -47,13 +48,15 @@ def test_dq_checks_passes_when_the_rules_of_this_run_passed(spark, names):
         ],
     )
 
-    assert _run(spark, names) == 1  # one rule result of this run
+    assert _run(spark, names, resolve) == 1  # one rule result of this run
 
-    runs = spark.table(names.table("ops", "pipeline_runs")).where("task_name = 'dq_checks'")
+    runs = spark.table(names.table("pipeline_runs")).where("task_name = 'dq_checks'")
     assert [(r["status"], r["rows_out"]) for r in runs.collect()] == [("success", 1)]
 
 
-def test_dq_checks_fails_on_a_failed_rule_of_this_run_and_records_the_failure(spark, names):
+def test_dq_checks_fails_on_a_failed_rule_of_this_run_and_records_the_failure(
+    spark, names, resolve
+):
     _record(
         spark,
         names,
@@ -64,7 +67,7 @@ def test_dq_checks_fails_on_a_failed_rule_of_this_run_and_records_the_failure(sp
     )
 
     with pytest.raises(RuntimeError, match=r"rule failed: sales_daily\.units_sold_non_negative"):
-        _run(spark, names)
+        _run(spark, names, resolve)
 
-    runs = spark.table(names.table("ops", "pipeline_runs")).where("task_name = 'dq_checks'")
+    runs = spark.table(names.table("pipeline_runs")).where("task_name = 'dq_checks'")
     assert [r["status"] for r in runs.collect()] == ["failed"]

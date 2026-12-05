@@ -100,7 +100,7 @@ def test_a_table_without_rules_is_an_error(spark):
 
 def test_record_appends_to_ops_tables(spark, names):
     for table in ("quarantine", "dq_results", "reconciliation"):
-        spark.sql(f"DROP TABLE IF EXISTS {names.table('ops', table)}")
+        spark.sql(f"DROP TABLE IF EXISTS {names.table(table)}")
     ensure_ops_tables(spark, names)
     ensure_ops_tables(spark, names)
 
@@ -109,11 +109,11 @@ def test_record_appends_to_ops_tables(spark, names):
     record(spark, names, quarantined, results, "run-7")
     record_reconciliation(spark, names, [ReconResult("total_units", 3, 4)], "run-7")
 
-    assert spark.table(names.table("ops", "quarantine")).count() == 1
-    dq = spark.table(names.table("ops", "dq_results")).where("rule_name = 'keys_not_null'")
+    assert spark.table(names.table("quarantine")).count() == 1
+    dq = spark.table(names.table("dq_results")).where("rule_name = 'keys_not_null'")
     assert dq.first()["rows_failed"] == 1
     assert dq.first()["passed"] is False
-    recon = spark.table(names.table("ops", "reconciliation")).first()
+    recon = spark.table(names.table("reconciliation")).first()
     assert (recon["check_name"], recon["matches"]) == ("total_units", False)
-    comment = spark.sql(f"DESCRIBE TABLE EXTENDED {names.table('ops', 'dq_results')}")
+    comment = spark.sql(f"DESCRIBE TABLE EXTENDED {names.table('dq_results')}")
     assert comment.where("col_name = 'Comment'").count() == 1

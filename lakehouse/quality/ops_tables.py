@@ -98,7 +98,7 @@ OPS_TABLES = (
 def ensure_ops_tables(spark: SparkSession, names: Names) -> None:
     """Create the ops tables of the quality module and the context server when missing."""
     for table, ddl in OPS_TABLES:
-        spark.sql(ddl.format(table=names.table("ops", table)))
+        spark.sql(ddl.format(table=names.table(table)))
 
 
 def ops_declared() -> Declared:
@@ -127,12 +127,12 @@ def record(
     run_id: str,
 ) -> None:
     """Append the quarantined rows to `ops.quarantine` and the rule results to `ops.dq_results`."""
-    _append(quarantined, names.table("ops", "quarantine"))
+    _append(quarantined, names.table("quarantine"))
     rows = [
         (run_id, r.table_name, r.rule_name, r.rows_checked, r.rows_failed, r.passed)
         for r in results
     ]
-    _append_checked(spark, rows, DQ_COLUMNS, names.table("ops", "dq_results"))
+    _append_checked(spark, rows, DQ_COLUMNS, names.table("dq_results"))
 
 
 def record_reconciliation(
@@ -140,4 +140,4 @@ def record_reconciliation(
 ) -> None:
     """Append the reconciliation results to `ops.reconciliation`."""
     rows = [(run_id, r.check_name, r.legacy_value, r.lakehouse_value, r.matches) for r in results]
-    _append_checked(spark, rows, RECON_COLUMNS, names.table("ops", "reconciliation"))
+    _append_checked(spark, rows, RECON_COLUMNS, names.table("reconciliation"))

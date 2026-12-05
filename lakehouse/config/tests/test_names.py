@@ -1,42 +1,101 @@
+import re
+from pathlib import Path
+
 import pytest
 
-from lakehouse.config import BASE_SCHEMAS, Names, catalog_for
+from lakehouse.config import (
+    LAYERS,
+    bundle_namespaces,
+    catalog,
+    namespaces,
+    ops_names,
+    resolve,
+)
+
+PLATFORM = Path(__file__).resolve().parents[2]
+# An env or layer catalog literal: a layer suffix right after an environment name, a closing
+# brace (`{env}_silver`, `${var.env}_gold`) or the f-string name of an env variable.
+LAYER_LITERAL = re.compile(r"(?:dev|staging|prod|\}|\benv)_(?:bronze|silver|gold|ops)\b")
 
 
-def test_catalog_per_environment_and_domain():
-    assert catalog_for("staging", "acme") == "staging_acme"
-    assert catalog_for("dev", "acme_eu") == "dev_acme_eu"
+def test_catalog_names():
+    assert LAYERS == ("bronze", "silver", "gold", "ops")
+    assert catalog("dev", "silver") == "dev_silver"
     with pytest.raises(ValueError):
-        catalog_for("test", "acme")
+        catalog("test", "silver")
+    with pytest.raises(ValueError):
+        catalog("dev", "landing")
+
+
+def test_namespaces_by_kind():
+    args = ("prod", "acme", "fuel_prices")
+    assert namespaces(*args, "source") == {
+        "bronze": "prod_bronze.fuel_prices",
+        "silver": "prod_silver.acme",
+        "ops": "prod_ops.acme",
+        "landing": "/Volumes/prod_bronze/fuel_prices/landing",
+    }
+    assert namespaces(*args, "conformed") == {
+        "silver": "prod_silver.acme",
+        "conformed": "prod_gold.acme",
+        "ops": "prod_ops.acme",
+    }
+    assert namespaces(*args, "mart") == {
+        "silver": "prod_silver.acme",
+        "conformed": "prod_gold.acme",
+        "gold": "prod_gold.fuel_prices",
+        "ops": "prod_ops.acme",
+    }
+
+
+def test_bundle_namespaces_use_the_bundle_variables():
+    assert bundle_namespaces("fuel_prices", "mart") == {
+        "silver": "${var.env}_silver.${var.domain}",
+        "conformed": "${var.env}_gold.${var.domain}",
+        "gold": "${var.env}_gold.fuel_prices",
+        "ops": "${var.env}_ops.${var.domain}",
+    }
+
+
+def test_unknown_kind_raises():
+    with pytest.raises(ValueError, match="kind"):
+        namespaces("dev", "acme", "job", "view")
 
 
 @pytest.mark.parametrize("domain", ["", "Acme", "a.b", "a b"])
-def test_catalog_needs_a_valid_domain(domain):
-    with pytest.raises(ValueError, match="domain"):
-        catalog_for("dev", domain)
-
-
-def test_fully_qualified_names():
-    n = Names("dev_acme")
-    assert n.table("fuel_prices", "fact_price") == "dev_acme.fuel_prices.fact_price"
-    assert n.table("conformed", "dim_store") == "dev_acme.conformed.dim_store"
-    assert n.volume("landing", "fuel") == "/Volumes/dev_acme/landing/fuel"
-    assert n.checkpoint("price_feed") == "/Volumes/dev_acme/ops/checkpoints/price_feed"
-
-
-def test_schema_name():
-    assert Names("x").schema("silver") == "x.silver"
-
-
-def test_a_new_mart_schema_needs_no_edit_here():
-    names = Names("x")
-    for schema in (*BASE_SCHEMAS, "logistics_cost", "mart2"):
-        assert names.schema(schema) == f"x.{schema}"
-
-
-@pytest.mark.parametrize("schema", ["", "Silver", "a.b", "has space", "_x", "2mart", "a-b"])
-def test_an_invalid_schema_name_raises(schema):
-    with pytest.raises(ValueError, match="Invalid schema"):
-        Names("x").schema(schema)
+def test_a_domain_or_job_must_be_a_valid_name(domain):
     with pytest.raises(ValueError):
-        Names("x").volume(schema, "v")
+        namespaces("dev", domain, "job", "mart")
+    with pytest.raises(ValueError):
+        namespaces("dev", "acme", domain, "mart")
+
+
+def test_ops_names_and_checkpoint_path():
+    ops = ops_names("prod", "acme")
+    assert ops.table("pipeline_runs") == "prod_ops.acme.pipeline_runs"
+    assert ops.volume("checkpoints") == "/Volumes/prod_ops/acme/checkpoints"
+    assert ops.checkpoint("feed") == "/Volumes/prod_ops/acme/checkpoints/feed"
+
+
+def test_resolve_a_table_id():
+    assert resolve("dev", "acme", "silver.items") == "dev_silver.acme.items"
+    assert resolve("dev", "acme", "conformed.dim") == "dev_gold.acme.dim"
+    assert resolve("dev", "acme", "ops.runs") == "dev_ops.acme.runs"
+    assert resolve("dev", "acme", "bronze.fuel.raw") == "dev_bronze.fuel.raw"
+    assert resolve("dev", "acme", "gold.mart.fact") == "dev_gold.mart.fact"
+    for bad in ("items", "silver.a.b", "landing.x", "bronze.x", "Silver.x"):
+        with pytest.raises(ValueError):
+            resolve("dev", "acme", bad)
+
+
+def test_no_layer_catalog_literals_outside_config():
+    """No file of `lakehouse/` outside `config/` spells an env/layer catalog: a layer suffix
+    after `dev`, `staging`, `prod`, `}` or `env` (`dev_silver`, `{env}_gold`, `${var.env}_ops`)."""
+    found = [
+        f"{path.relative_to(PLATFORM)}:{n}"
+        for path in PLATFORM.rglob("*.py")
+        if "config" not in path.relative_to(PLATFORM).parts[:1] and "tests" not in path.parts
+        for n, line in enumerate(path.read_text().splitlines(), 1)
+        if LAYER_LITERAL.search(line)
+    ]
+    assert found == []

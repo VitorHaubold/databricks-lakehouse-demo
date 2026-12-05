@@ -3,8 +3,9 @@ from dataclasses import dataclass
 from datetime import date
 
 ENVIRONMENTS = ("dev", "staging", "prod")
-# The platform's own schemas. Every datamart adds one more, named like its folder, with no entry
-# here (`Names` accepts any lowercase identifier).
+# The layer catalogs of an environment: `<env>_<layer>`.
+LAYERS = ("bronze", "silver", "gold", "ops")
+# The v2 schema names; the job graph still reads them until Task 3 of the v3 plan replaces them.
 BASE_SCHEMAS = ("landing", "bronze", "silver", "conformed", "ops", "gold")
 SCHEMA_NAME = re.compile(r"[a-z][a-z0-9_]*")
 

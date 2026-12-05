@@ -5,7 +5,7 @@ import pytest
 from lakehouse.context.server import build_server, main
 
 
-def test_describe_table_queries_the_catalog_of_the_env_and_domain():
+def test_describe_table_queries_the_layer_catalog_of_the_env():
     sent = []
 
     def query(sql):
@@ -18,7 +18,7 @@ def test_describe_table_queries_the_catalog_of_the_env_and_domain():
     sent.clear()
     asyncio.run(server.call_tool("describe_table", {"name": "silver.items", "env": "prod"}))
 
-    assert any("FROM prod_acme.information_schema.columns" in sql for sql in sent)
+    assert any("FROM prod_silver.information_schema.columns" in sql for sql in sent)
 
 
 def test_the_server_needs_a_domain(monkeypatch, capsys):

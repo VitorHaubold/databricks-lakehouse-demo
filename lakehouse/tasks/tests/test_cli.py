@@ -76,12 +76,12 @@ def test_a_jobs_dir_without_jobs_fails_the_task_and_records_it(monkeypatch, tmp_
     monkeypatch.setattr(cli, "record_run", lambda *args: recorded.append(args))
 
     with pytest.raises(ValueError, match="no job folders under"):
-        main(["--task", task, "--env", "dev", "--jobs-dir", str(tmp_path), "--catalog", "x"])
+        main(["--task", task, "--env", "dev", "--jobs-dir", str(tmp_path), "--domain", "acme"])
 
     assert [(r[1], r[4]) for r in recorded] == [(task, "failed")]
 
 
-def test_catalog_comes_from_the_domain_and_env(monkeypatch, jobs):
+def test_the_ops_namespace_comes_from_the_domain_and_env(monkeypatch, jobs):
     seen = []
     monkeypatch.setattr(
         cli,
@@ -90,9 +90,10 @@ def test_catalog_comes_from_the_domain_and_env(monkeypatch, jobs):
     )
 
     assert main(["--task", "recording", "--env", "staging", *jobs]) == 0
-    assert main(["--task", "recording", "--env", "dev", "--catalog", "spark_catalog", *jobs]) == 0
+    assert main(["--task", "recording", "--env", "dev", *jobs]) == 0
 
-    assert [ctx.names.catalog for ctx in seen] == ["staging_acme", "spark_catalog"]
+    assert [ctx.names.namespace for ctx in seen] == ["staging_ops.acme", "dev_ops.acme"]
+    assert [(ctx.env, ctx.domain) for ctx in seen] == [("staging", "acme"), ("dev", "acme")]
     assert seen[0].run_id == "local"
     assert seen[0].spark is SPARK
 
@@ -113,11 +114,11 @@ def test_task_failure_propagates(monkeypatch, jobs):
     assert recorded[0][4] == "failed"
 
 
-def test_without_a_catalog_or_domain_the_task_exits_2_naming_it(tmp_path, capsys):
+def test_without_a_domain_the_task_exits_2_naming_it(tmp_path, capsys):
     with pytest.raises(SystemExit) as exit_info:
         main(["--task", "dq_checks", "--env", "dev", "--jobs-dir", str(tmp_path)])
     assert exit_info.value.code == 2
-    assert "--catalog" in capsys.readouterr().err
+    assert "--domain" in capsys.readouterr().err
 
 
 def test_restart_needs_an_app_name(capsys):
