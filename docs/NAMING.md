@@ -1,33 +1,32 @@
 # Naming conventions
 
-Fully qualified example: `prod_supply_chain.stockout_risk.fact_stockout_risk`
-(catalog = environment + domain, schema = layer or datamart, table = model).
+Fully qualified example: `prod_gold.stockout_risk.fact_stockout_risk`
+(catalog = environment + layer, schema = a domain or one job, table = model).
 
-The layout is Kimball's bus architecture on a medallion lakehouse: every source system shares the
-integration layers (`landing`, `bronze`, `silver`), conformed dimensions are built once in
-`conformed`, and each datamart has its own gold schema.
-
-> The pre-M10 schemas `stockout_radar_<layer>` are no longer managed by Terraform and are dropped
-> once ([DECISIONS #65](DECISIONS.md), RUNBOOK "Drop the pre-M10 schemas").
+The names come from two settings of the jobs repo's `platform.yml`: `domain` and `project`. The sample domain uses `sample_retail` and `sample_stockout` ([DECISIONS #100](DECISIONS.md)). `lakehouse.config` builds every catalog and namespace name; the Terraform stacks mirror it in their `locals`.
 
 ## Unity Catalog
 
+Layer catalogs ([DECISIONS #99](DECISIONS.md)); `<env>` is `dev`, `staging` or `prod`.
+
 | Object | Pattern | Example | Why |
 |---|---|---|---|
-| Environment | `dev`, `staging`, `prod` | `staging` | Databricks' own vocabulary. Staging is the prod-like test environment, deployed only by CI |
-| Catalog | `<env>_<domain>` | `prod_supply_chain` | Environment first, so sorted lists group by environment. Named for the business domain, so several repos can share it |
-| Integration schema | `landing`, `bronze`, `silver`, `ops` | `silver` | Shared by every source system; `landing` holds only volumes; `ops` holds pipeline bookkeeping |
-| Conformed schema | `conformed` | `conformed.dim_store` | Dimensions built once and shared by every datamart |
-| Gold schema | `gold` | `gold.fact_fuel_price` | Facts and aggregates of every job in `jobs/`, for consumers; analysts read it in prod, the app does not |
-| Datamart schema | `<mart>`, the gold layer of one datamart | `stockout_risk` | Grants can stop at a datamart; the catalog already names the domain |
-| Volume | `<source_system>` inside the landing schema | `landing.open_meteo` | Files grouped by the system they came from |
-| Secret scope | `<domain>_<env>` | `supply_chain_prod` | One per domain and environment, like the catalogs; readable by the identity its jobs run as |
-| Secret key | `<source_system>_<name>` | `fred_api_key` | The scope already names the environment |
-| Bronze table | `<source>_<entity>` | `m5_sell_prices` | Bronze mirrors the source |
-| Silver table | `<entity>[_<grain>]`; `sim_` prefix if simulated | `sales_daily`, `sim_purchase_orders` | Source-agnostic; simulated data is impossible to miss |
+| Catalog | `<env>_<layer>`, layer = `bronze`, `silver`, `gold`, `ops` | `prod_silver` | The layer is the audience boundary. The environment stays in the name because a metastore is shared by every workspace of a region |
+| Bronze schema | `<source job>` | `dev_bronze.pos_feed` | One schema per source job, owned by it |
+| Landing volume | `landing`, inside the source job's bronze schema | `/Volumes/dev_bronze/pos_feed/landing` | Files as they arrive |
+| Silver schema | `<domain>` | `prod_silver.sample_retail` | One per domain; every job of the domain may use it |
+| Conformed schema | `<domain>`, in the gold catalog | `prod_gold.sample_retail` | Dimensions built once, shared by every mart |
+| Mart schema | `<mart job>`, in the gold catalog | `prod_gold.stockout_risk` | A mart owns its schema |
+| Ops schema | `<domain>`, in the ops catalog | `prod_ops.sample_retail` | Runs, watermarks, quarantine, quality results, context graph |
+| Checkpoints volume | `checkpoints`, in the ops schema | `/Volumes/prod_ops/sample_retail/checkpoints` | Stream state |
+| Secret scope | `<domain>_<env>` | `sample_retail_prod` | One per domain and environment |
+| Secret key | `<source_system>_<name>` | `pos_api_key` | The scope already names the environment |
+| Bronze table | `<source>_<entity>` | `pos_sales` | Bronze mirrors the source |
+| Silver table | `<entity>[_<grain>]`; `sim_` prefix if simulated | `sales_daily` | Source-agnostic; simulated data is impossible to miss |
 | Gold table | `dim_<entity>`, `fact_<process>[_<grain>]` | `fact_stockout_risk` | Kimball conventions |
-| Gold view | `vw_<subject>` | `vw_stockout_risk_latest` | The consumer contract: apps read views |
-| Row filter / mask function | `rf_<subject>`, `cm_<subject>` | `rf_store_state` | Recognizable governance functions |
+| Gold view | `vw_<subject>` | `vw_stockout_risk_latest` | The consumer contract: apps and viewers read views |
+
+Table ids in `run_after`, the graph and the MCP tools are parameter-qualified: `silver.<t>`, `conformed.<t>`, `ops.<t>`, `bronze.<job>.<t>`, `gold.<job>.<t>`. A job names every table through its namespace parameter (`f"{silver}.items"`), never a literal catalog ([DESIGN.md](DESIGN.md), section 4).
 
 ## Columns
 
@@ -42,29 +41,30 @@ integration layers (`landing`, `bronze`, `silver`), conformed dimensions are bui
 
 | Object | Pattern | Example |
 |---|---|---|
-| Job folder | `jobs/<name>/` (`^[a-z][a-z0-9_]*$`): steps `NN_<what>.ipynb` or `.sql`, and `settings.yml`; the job key is the folder name; `landing.<name>` is its landing volume when `landing_volume: true` | `jobs/fuel_prices/`, `jobs/m5/` |
-| Job step | `NN_<what>.ipynb` or `NN_<what>.sql`, run in number order; the task key is `<what>` | `03_silver.ipynb` (task `silver`), `10_tags.sql` |
-| Generated job file | `resources/jobs/<name>.job.yml`, written by `stockout-generate` or Run all in `jobs/_generate`, in the jobs repo; never edited by hand | `resources/jobs/m5.job.yml` |
-| Orchestrator job | `<project>_pipeline`, in `resources/`; runs every job in `run_after` order, then `dq_checks` | `stockout_radar_pipeline` |
-| Context job | `<project>_context`, in `resources/`; one wheel task, `context_graph`, run by the staging deploy after the pipeline; no schedule | `stockout_radar_context` |
-| Context graph tables | `ops.context_nodes`, `ops.context_edges`, `ops.context_rules`: the job graph and the job rules, rewritten by the task `context_graph` | `staging_supply_chain.ops.context_nodes` |
-| Run log task name | the name a step passes to `log_run` | `silver_weather_daily`, `simulate_inventory` |
+| Job folder | `jobs/<name>/` (`^[a-z][a-z0-9_]*$`): steps and `settings.yml` with `kind`; the job key is the folder name | `jobs/pos_feed/` |
+| Job step | `NN_<what>.ipynb` or `NN_<what>.sql`, run in number order; the task key is `<what>` | `03_silver.ipynb` (task `silver`) |
+| Generated job file | `resources/jobs/<name>.job.yml`, written by `lakehouse-generate`, in the jobs repo; never edited by hand | `resources/jobs/pos_feed.job.yml` |
+| Orchestrator job | `<project>_pipeline` | `sample_stockout_pipeline` |
+| Context job | `<project>_context`: one task, `context_graph`, run by the staging deploy | `sample_stockout_context` |
+| Context graph tables | `ops.context_nodes`, `context_edges`, `context_rules`, in the ops schema | `staging_ops.sample_retail.context_nodes` |
+| Run log task name | the name a step passes to `log_run` | `silver_sales_daily` |
+| Generated dev setup | `resources/dev_house.sql` (dev schemas and volumes, `IF NOT EXISTS`) | |
 | Python package | `lakehouse/<module>` (the platform only) | `lakehouse/quality` |
 
 ## Identities
 
 | Object | Pattern | Example |
 |---|---|---|
-| Group | `<domain>_<role>` | `supply_chain_engineers`, `supply_chain_analysts` |
-| Service principal | `sp_<project>_<env or purpose>` | `sp_stockout_radar_prod`, `sp_stockout_radar_app` |
+| Group | `<domain>_<role>`; role = `engineers`, `analysts`, `viewers` | `sample_retail_engineers` |
+| Service principal | `sp_<project>_<staging, prod or app>` | `sp_sample_stockout_prod` |
 
-Grants go to groups and service principals, never to individual users. The service principals keep their `sp_stockout_radar_*` names: Free Edition cannot rename them ([DECISIONS #60](DECISIONS.md), [LIMITATIONS_LOG](LIMITATIONS_LOG.md)).
+Grants go to groups and service principals, never to one user. A service principal can't be renamed on Free Edition ([LIMITATIONS_LOG](LIMITATIONS_LOG.md)): a new name means a new principal and new secrets.
 
 ## AWS
 
-- Resources: `stockout-radar-<thing>`, for example `stockout-radar-tfstate-<account_id>`, `stockout-radar-github-actions`.
-- Tags on everything: `Project=stockout-radar`, `ManagedBy=terraform`, `Repo=<owner>/databricks-lakehouse-demo`.
+- Resources: `lakehouse-platform-<thing>`, for example `lakehouse-platform-tfstate-<account id>`.
+- Tags on everything: `Project=lakehouse-platform`, `ManagedBy=terraform`, `Repo=<owner>/<platform repo>`.
 
 ## Terraform state keys
 
-`aws/main.tfstate`, `databricks/platform.tfstate`, `databricks/project/<env>.tfstate`.
+`aws/main.tfstate`, `databricks/shared.tfstate`, `databricks/domains/<domain>.tfstate`. The bootstrap state is local.

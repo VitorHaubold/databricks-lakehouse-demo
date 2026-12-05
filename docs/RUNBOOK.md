@@ -1,6 +1,6 @@
 # Runbook
 
-How to run, inspect and fix the pipeline. Load `.env` into the shell first (`set -a; source .env; set +a`). Table names below use `dev`; swap in `staging` or `prod` for `<env>_<domain>` (the catalog; `<domain>` is the `domain` setting). `<project>` is the `project` setting; both are in the jobs repo's `platform.yml`. SQL runs in the workspace SQL editor.
+How to build, run, inspect and fix the platform. Load `.env` into the shell first (`set -a; source .env; set +a`; never print it). `<env>` is `dev`, `staging` or `prod`. `<domain>` and `<project>` are the settings in the jobs repo's `platform.yml`; the sample domain is `sample_retail` with the project `sample_stockout`. SQL runs in the workspace SQL editor.
 
 The jobs, the bundle and the staging and prod deploys live in the jobs repo (`databricks-lakehouse-demo-jobs`, cloned next to this repo). Every `databricks bundle` command below runs from it, with these variables set once per shell (`$BUNDLE_VARS` expands to the `--var` options; the platform version is the pin in `platform.yml`):
 
@@ -9,7 +9,30 @@ cd ../databricks-lakehouse-demo-jobs
 BUNDLE_VARS="--var notification_email=$TF_VAR_alert_email --var platform_version=$(sed -n 's/^version: //p' platform.yml)"
 ```
 
-`make` targets (`replay`, `tf-*`, `teardown`) run from this repo.
+`make` targets (`tf-*`, `catalogs`, `sp-secrets`, `teardown`) run from this repo.
+
+## Build from scratch
+
+For a new workspace and AWS account, or after "Tear down v2". Vitor runs the applies. Every step plans and runs the plan guard first. The README has the same steps with the tool installs.
+
+1. **Tools and `.env`.** Install the tools, clone both repos side by side, `cp .env.example .env`, fill in `AWS_PROFILE`, `AWS_REGION`, `TF_VAR_platform_name=lakehouse_platform`, `TF_VAR_github_repository`, `TF_VAR_alert_email`, `DATABRICKS_HOST` and `DATABRICKS_CONFIG_PROFILE`. Then `make setup` and `make check`.
+2. **Log in.** `aws sso login --profile "$AWS_PROFILE"` and `databricks auth login --host "$DATABRICKS_HOST" --profile "$DATABRICKS_CONFIG_PROFILE"`. Put the warehouse id (`databricks warehouses list`) into `.env` as `DATABRICKS_WAREHOUSE_ID`.
+3. **State bucket.** `make tf-bootstrap`. Copy the printed bucket name (`lakehouse-platform-tfstate-<account id>`) into `.env` as `TF_STATE_BUCKET`, and load `.env` again.
+   - v2 note, only if `infra/aws/bootstrap/terraform.tfstate` already holds the v2 bucket: move it aside first, so v3 gets its own bucket: `mv infra/aws/bootstrap/terraform.tfstate infra/aws/bootstrap/terraform.tfstate.v2`. Keep the `.v2` file for "Tear down v2".
+4. **Budget.** `make tf-aws`, then confirm the SNS subscription email. Activate the `Project` cost allocation tag in the Billing console.
+5. **Groups.** In the workspace UI make the account groups `<domain>_engineers`, `<domain>_analysts` and `<domain>_viewers` ([GOVERNANCE.md](GOVERNANCE.md), "UI steps").
+6. **Catalogs.** `make catalogs` creates the twelve `<env>_<bronze|silver|gold|ops>` catalogs with SQL (the catalogs API can't on Free Edition).
+7. **Domain stack.** `make tf-domain`: the robots, their grants and the secret scopes. It prints the robots' application ids.
+8. **Shared stack.** `make tf-shared`: imports the catalogs and the warehouse and sets the warehouse access list. It needs every domain stack applied first. If v2 still runs, put the v2 robots' application ids into `TF_VAR_extra_warehouse_principals` (`'["<id>"]'`) so the list keeps them.
+9. **Register the domain** in GitHub: the environments, the secrets, the reviewer and the dispatch token ([Register a domain](#register-a-domain)).
+10. **Platform release.** Push this repo, then `git tag platform-v<version> origin/main && git push origin platform-v<version>` so the jobs repo can pin the wheel.
+11. **Dev house.** An engineer runs the generated `resources/dev_house.sql` once in the SQL editor. It creates the dev schemas and volumes (`CREATE ... IF NOT EXISTS`). Staging and prod schemas come with the first deploy of each.
+12. **First deploy.**
+    - Dev, from the jobs repo: `databricks bundle deploy -t dev $BUNDLE_VARS`, then `databricks bundle run -t dev $BUNDLE_VARS <project>_pipeline`.
+    - Staging: merge a pull request in the jobs repo. Its `deploy` dispatches `domain-deploy.yml`, which deploys and runs the pipeline. It must end `SUCCESS`.
+13. **First prod run.** Tag the commit staging passed (`git tag v0.1.0 origin/main && git push origin v0.1.0` in the jobs repo), approve the `<domain>-prod` environment, then start the pipeline (a prod deploy runs nothing): `databricks jobs list --output json | jq '.[] | select(.settings.name | endswith("<project>_pipeline")) | .job_id'` finds the id, then `databricks jobs run-now <job id>`. Check `result_state` is `SUCCESS`.
+
+Check at the end: the persona tests in [GOVERNANCE.md](GOVERNANCE.md), "Check it yourself", and `make tf-plan-domain` and `make tf-plan-shared` both say `No changes.`
 
 ## Run
 
@@ -17,7 +40,7 @@ BUNDLE_VARS="--var notification_email=$TF_VAR_alert_email --var platform_version
 |---|---|
 | Dev | From the jobs repo: `databricks bundle run -t dev $BUNDLE_VARS <project>_pipeline` (deploy first with `databricks bundle deploy -t dev $BUNDLE_VARS` after a code change) |
 | Staging | CI: a push to the jobs repo's `main` runs its `deploy.yml`, which dispatches this repo's `domain-deploy.yml`: it deploys staging and runs the job. Manual: `gh workflow run deploy.yml -R <owner>/databricks-lakehouse-demo-jobs`, or `gh workflow run domain-deploy.yml -R <owner>/databricks-lakehouse-demo -f repo=<owner>/databricks-lakehouse-demo-jobs -f sha=<sha>` |
-| Prod | Release by tag in the jobs repo (below): its `release.yml` deploys the bundle to prod without running the job. Start the job with the app (below) or from the Jobs page |
+| Prod | Release by tag in the jobs repo (below): its `release.yml` deploys the bundle to prod without running the job. Start the job from the Jobs page, or from a consumer app if the domain has one |
 | A consumer app | Starts the prod job as `sp_<project>_app` (it has `CAN_MANAGE_RUN` on the orchestrator only) |
 
 The bundle deploys to `dev` from a laptop only. `bundle run` of the pipeline starts the orchestrator `<project>_pipeline`, which runs every job in `run_after` order, then `dq_checks`. A green run means every job passed, including each mart's own check steps, and `dq_checks` passed (quality rules, drift, contract).
@@ -31,13 +54,13 @@ The bundle deploys to `dev` from a laptop only. `bundle run` of the pipeline sta
    git fetch origin && git tag v0.3.0 origin/main && git push origin v0.3.0   # in the jobs repo
    ```
    `release.yml` dispatches `domain-release.yml` in the platform repo, which refuses a tag whose commit is not on `main` or has no `SUCCESS` staging run of that commit, then waits for the `<domain>-prod` environment's reviewer and deploys exactly that commit to prod.
-4. Start the prod job (a consumer app's run button, or the Jobs page).
+4. Start the prod job (the Jobs page, or a consumer app's run button).
 
 To roll back, deploy an older tag: `gh workflow run domain-release.yml -R <owner>/databricks-lakehouse-demo -f repo=<owner>/databricks-lakehouse-demo-jobs -f tag=v0.2.0`, then run the job. Data written by the newer version stays; re-run the affected tasks after the rollback if it changed table contents.
 
 ## Infrastructure changes are applied by Vitor
 
-CI never applies Terraform: `domain-deploy.yml` and `domain-release.yml` deploy the bundle only. Every stack (`aws/bootstrap`, `aws/main`, `databricks/platform`, `databricks/project`, `databricks/account`) is applied from Vitor's laptop with its `make tf-*` target, which runs `scripts/plan_guard.py` first.
+CI never applies Terraform. The stacks (`aws/bootstrap`, `aws/main`, `databricks/shared`, `databricks/domain`; `databricks/account` is never applied) are applied from Vitor's laptop with `make tf-*`, which runs `scripts/plan_guard.py` first. See `infra/AGENTS.md`.
 
 ## Register a domain
 
@@ -87,6 +110,25 @@ A domain's jobs repo must be public: this repo's `GITHUB_TOKEN` checks it out an
    ```
 6. Check it: run `domain-deploy.yml` for the current `main` of the jobs repo; the `checks` job must pass before the `staging` job asks for anything.
 
+## Drift exercise
+
+A person changed access by hand, and Terraform has to deal with it. The case: an admin added the analysts group to the warehouse's access list in the UI (`CAN_USE`), before `warehouse_groups` listed it. The shared stack owns that list, so the change is drift.
+
+1. **See it.** A refresh-only plan compares the state with the workspace and changes nothing. After one `make tf-plan-shared` (it runs `init`), run:
+   ```bash
+   TF_VAR_warehouse_id="$DATABRICKS_WAREHOUSE_ID" \
+   TF_VAR_jobs_roots='["'"$(cd ../databricks-lakehouse-demo-jobs && pwd)"'"]' \
+     terraform -chdir=infra/databricks/shared plan -refresh-only -input=false
+   ```
+   It lists the warehouse permission as changed outside Terraform: the analysts group appears in the access list.
+2. **See what apply would do.** `make tf-plan-shared`. The normal plan wants to update the permission and remove the analysts entry, because the list is authoritative. Don't apply yet.
+3. **Decide.**
+   - The access is wanted: write it in code. Put `analysts: CAN_USE` under `warehouse_groups` in the jobs repo's `platform.yml`, merge, and run `make tf-plan-shared` again. It says `No changes.` Nothing was imported: the resource is the whole list, and the list now matches.
+   - The access was a mistake: apply (`make tf-shared`, Vitor) and let the apply revert it.
+4. **When to `import`.** Only for an object Terraform should own that exists outside its state (the catalogs and the starter warehouse in the shared stack are imported this way). For an entry inside an authoritative list there is nothing to import: change the code or let the apply revert it.
+
+Run the exercise once after the first build and paste the real output of steps 1 and 2 under this heading in the same commit.
+
 ## Rotate service principal secrets
 
 Secrets last 90 days. Each run creates a new one and the old ones expire on their own (Vitor only):
@@ -95,18 +137,6 @@ Secrets last 90 days. Each run creates a new one and the old ones expire on thei
 make sp-secrets TARGETS=env       # the app's secret, into .env
 make sp-secrets TARGETS=github    # staging and prod secrets, into the platform repo's environments <domain>-staging and -prod
 set -a; source .env; set +a
-```
-
-## Drop the pre-M10 schemas (once)
-
-The `<project>_<layer>` schemas held the pipeline's tables until M10 Task 10.0 (the example domain only). Task 10.2 removed them from Terraform without deleting them (`infra/databricks/project/legacy.tf`, `destroy = false`). After `make tf-project ENV=<env>` has applied that in an environment (the plan shows them as "forget", nothing as "destroy"), drop them there in the SQL editor (Vitor only; this deletes the legacy tables and landing files and cannot be undone):
-
-```sql
-DROP SCHEMA IF EXISTS <env>_<domain>.<project>_gold CASCADE;
-DROP SCHEMA IF EXISTS <env>_<domain>.<project>_silver CASCADE;
-DROP SCHEMA IF EXISTS <env>_<domain>.<project>_bronze CASCADE;
-DROP SCHEMA IF EXISTS <env>_<domain>.<project>_ops CASCADE;
-DROP SCHEMA IF EXISTS <env>_<domain>.<project>_landing CASCADE;
 ```
 
 ## Set or rotate a source API key
@@ -130,26 +160,19 @@ A job reads its key by the name in its code, `<source_system>_<name>`. A run tha
 
 `databricks bundle run` can keep waiting after the job has ended. Check the state from another shell with `databricks jobs get-run <run-id> -p "$DATABRICKS_CONFIG_PROFILE"` (the run ID is in the URL that `bundle run` prints), then stop the waiting command once the run shows a final state.
 
-## CI fails at the AWS step with `Not authorized to perform sts:AssumeRoleWithWebIdentity`
+## Tear down v2
 
-New GitHub repositories sign OIDC tokens with an immutable subject built from IDs. Copy `sub_claim_prefix` from `gh api repos/<owner>/databricks-lakehouse-demo/actions/oidc/customization/sub` into `.env` as `TF_VAR_github_oidc_subject_prefix`, load `.env`, and run `make tf-aws` (README section 6, step 1; `docs/LIMITATIONS_LOG.md`).
+Vitor only: every step below is destructive or applies infrastructure. Do it after v3 is green (staging `SUCCESS`, a prod tag deployed, persona tests passed). v2 used the catalogs `<env>_supply_chain`, the robots `sp_stockout_radar_*`, the scopes `supply_chain_<env>`, the App `mcp-stockout-context` and AWS resources `stockout-radar-*`.
 
-## Rename the GitHub repository
-
-The AWS role trusts the repository by name: its OIDC subject is `repo:<owner>@<owner_id>/<name>@<repo_id>`. A rename breaks CI's AWS login until the trust is updated. As admin, in order:
-
-1. Rename on GitHub: `gh repo rename <new-name> -R <owner>/<old-name>`. GitHub keeps the environments, secrets, pull requests and Actions history, and redirects the old URLs.
-2. Point the local clone at the new URL: `git remote set-url origin https://github.com/<owner>/<new-name>.git`.
-3. In `.env`, set `TF_VAR_github_repository=<owner>/<new-name>` and `TF_VAR_github_oidc_subject_prefix` to the `sub_claim_prefix` that `gh api repos/<owner>/<new-name>/actions/oidc/customization/sub` prints.
-4. Load `.env` again, then plan and apply both AWS stacks. Expect in-place updates only: the `Repo` tag everywhere, and the role's trust policy in `aws/main`.
-   ```bash
-   set -a; source .env; set +a
-   make tf-plan-bootstrap && make tf-bootstrap
-   make tf-plan-aws && make tf-aws
-   ```
-5. If `aws/main` created the GitHub OIDC provider (`create_github_oidc_provider = true`), the plan guard refuses its `Repo` tag update: the provider is create-only, because other projects may share it. Review the saved plan, check that it changes tags and the trust policy only, then apply it once without the guard: `terraform -chdir=infra/aws/main apply -input=false plan.out`. The next `make tf-plan-aws` must show `No changes` (done this way on 2026-11-30, DECISIONS #73).
-6. Merge any pull request in the jobs repo (or run its `deploy.yml` by hand): the staging deploy proves the new trust works. If the jobs repo is renamed, its `sub_claim_prefix` goes into `TF_VAR_github_extra_oidc_subject_prefixes`.
+1. **Old jobs.** From the v2 checkout of the jobs repo (or its last v2 commit), `databricks bundle destroy -t staging` and `-t prod`, with the variables its deploy passed, then `-t dev`. This removes the old jobs, schemas and volumes the bundles deployed.
+2. **The App.** `databricks apps delete mcp-stockout-context`. The nightly restart job `stockout_radar_context_app_restart` goes with the bundle or with step 5.
+3. **The old catalogs.** In the SQL editor, for each env: `DROP CATALOG IF EXISTS <env>_supply_chain CASCADE;`. Check `SHOW CATALOGS` first: this deletes data.
+4. **The old robots and scopes.** Delete the service principals `sp_stockout_radar_staging`, `sp_stockout_radar_prod` and `sp_stockout_radar_app` (Settings, Identity and access, Service principals), and the scopes `supply_chain_dev`, `supply_chain_staging` and `supply_chain_prod`: `databricks secrets delete-scope <scope>`. Then drop their application ids from `TF_VAR_extra_warehouse_principals`, run `make tf-plan-shared` and apply with `make tf-shared`.
+5. **The v2 Terraform stacks.** Destroy them from the v2 commit: the `databricks/project` stacks (dev, staging, prod), then `databricks/platform`, with the v2 backend config; then the AWS stack `aws/main` of v2 (the GitHub role and the budget).
+6. **The v2 AWS state bucket.** `stockout-radar-tfstate-<account id>`. It is versioned: empty every object version, then destroy the v2 bootstrap, from the v2 commit, with its saved state: `terraform -chdir=infra/aws/bootstrap destroy -state=terraform.tfstate.v2`. Only resources named `stockout-radar-*` belong to v2; the account hosts other projects.
+7. **GitHub.** Delete the old environments `staging` and `prod` of the platform repo and of the jobs repo (`gh api -X DELETE repos/<owner>/<repo>/environments/<name>`), and their secrets with them.
+8. **`/Workspace/Shared/.bundle`.** The v2 deploys left it. As an admin, delete it in the workspace UI (Workspace, Shared) or with `databricks workspace delete /Workspace/Shared/.bundle --recursive`. Shared stays readable by everyone and writable by admins only ([GOVERNANCE.md](GOVERNANCE.md)).
 
 ## Teardown
 
-`make teardown CONFIRM=yes` (Vitor only). It destroys the project stacks of prod, staging and dev, and `infra/aws/main`, and prints the commands for the dev, staging and prod bundles (run them first, from the jobs repo), the platform stack and the state bucket. See the README, "Cost and teardown".
+`make teardown CONFIRM=yes` (Vitor only) destroys one domain's stack (`JOBS_ROOT`) and `infra/aws/main`. Without `CONFIRM=yes` it prints what it would do. Run `databricks bundle destroy` for dev, staging and prod in the jobs repo first. The shared stack and the state bucket stay; see the README, "Cost and teardown".
