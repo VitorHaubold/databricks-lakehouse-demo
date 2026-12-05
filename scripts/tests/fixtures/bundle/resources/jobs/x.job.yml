@@ -1,0 +1,18 @@
+resources:
+  jobs:
+    x:
+      name: x
+      tasks:
+        - task_key: run
+          notebook_task:
+            notebook_path: ../../jobs/x/01_run.py
+targets:
+  staging:
+    resources:
+      jobs:
+        x:
+          permissions:
+            - group_name: sample_retail_analysts
+              level: CAN_VIEW
+            - service_principal_name: ${var.app_application_id}
+              level: CAN_MANAGE_RUN
