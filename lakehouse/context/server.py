@@ -10,7 +10,7 @@ from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
 
-from lakehouse.context import answers, bridge, calls
+from lakehouse.context import answers
 from lakehouse.context.graph import Graph, build_graph, merge
 from lakehouse.context.live import (
     VersionTooOld,
@@ -27,7 +27,6 @@ from lakehouse.validate import read_job_files
 log = logging.getLogger(__name__)
 
 Query = Callable[[str], list[dict]]
-ALL_INTERFACES = "0.0.0.0"  # the App's container is reached through the Databricks proxy
 
 
 def _one_line(text: str) -> str:
@@ -135,20 +134,17 @@ def build_server(
     jobs_dir: Path | None,
     domain: str,
     version: str | None = None,
-    record: calls.Record | None = None,
 ) -> MCPServer:
-    """The context server for `domain` (its catalogs are `<env>_<domain>`). `query` runs SQL as
-    the engineer, or is None when there is no login; `jobs_dir` is the working copy's `jobs/`
-    folder, merged over the staging graph so a job that is only on disk shows up. `record`, when
-    given, is called after every tool call with the caller's email, the tool, the failed rule ids
-    and whether it succeeded (the App's call log).
+    """The context server for `domain` (live tools resolve table ids with `lakehouse.config`).
+    `query` runs SQL as the engineer, or is None when there is no login; `jobs_dir` is the
+    working copy's `jobs/` folder, merged over the staging graph
+    so a job that is only on disk shows up.
     Raises `VersionTooOld` when staging asks for a newer platform."""
     if query is not None:
         check_version(query, version or _installed(), domain)
     server = MCPServer(
         "lakehouse-context",
         instructions="Call start_here first.",
-        middleware=[calls.middleware(record)] if record else None,
     )
 
     def graph() -> Graph | None:
@@ -168,36 +164,24 @@ def _installed() -> str:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="lakehouse-context", description="Context for agents.")
-    parser.add_argument("--transport", choices=("stdio", "http"), default="stdio")
-    parser.add_argument("--host", default=ALL_INTERFACES)
-    parser.add_argument(
-        "--port", type=int, default=int(os.environ.get("DATABRICKS_APP_PORT", "8000"))
-    )
     parser.add_argument("--profile", default=os.environ.get("DATABRICKS_CONFIG_PROFILE"))
     parser.add_argument("--warehouse-id", default=os.environ.get("DATABRICKS_WAREHOUSE_ID"))
     parser.add_argument(
         "--domain",
         default=os.environ.get("LAKEHOUSE_DOMAIN"),
-        help="The catalog name without the environment: staging is <env>_<domain> "
-        "(default: LAKEHOUSE_DOMAIN)",
+        help="The domain: names the silver, gold and ops schemas (default: LAKEHOUSE_DOMAIN)",
     )
-    parser.add_argument("--bridge", metavar="URL", help="Forward to the context App at URL")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    """`lakehouse-context`: serve the tools over stdio (default) or HTTP, or with `--bridge URL`
-    forward them to the context App. It reads the Databricks profile and warehouse from the
-    options or `DATABRICKS_CONFIG_PROFILE` and `DATABRICKS_WAREHOUSE_ID`; without a profile it
-    uses the SDK's default login (in the App, its own service principal). Without a login it
-    still starts, with the offline tools. `--domain` (default `LAKEHOUSE_DOMAIN`) is required:
-    without it the command exits 2 and says so, except with `--bridge`, which needs none. In HTTP
-    mode it binds `--host` (all interfaces) and `--port` (`DATABRICKS_APP_PORT`, default 8000) and
-    logs every call to `ops.context_calls`."""
+    """`lakehouse-context`: serve the tools over stdio. It reads the Databricks profile and
+    warehouse from the options or `DATABRICKS_CONFIG_PROFILE` and `DATABRICKS_WAREHOUSE_ID`;
+    without a login it still starts, with the offline tools. `--domain` (default
+    `LAKEHOUSE_DOMAIN`) is required: without it the command exits 2 and says so. There is no
+    HTTP or bridge mode: an unknown option exits 2."""
     parser = _parser()
     args = parser.parse_args(argv)
-    if args.bridge:  # the App holds the domain; the bridge forwards and needs none
-        return bridge.main(args.bridge, args.profile)
     if not args.domain:
         parser.error("a domain is required: pass --domain or set LAKEHOUSE_DOMAIN")
     try:
@@ -206,19 +190,10 @@ def main(argv: list[str] | None = None) -> int:
         log.warning("Starting without a Databricks login: %s", _one_line(str(error)))
         query = None
     jobs = Path.cwd() / "jobs"
-    http = args.transport == "http"
     try:
-        server = build_server(
-            query,
-            jobs if jobs.is_dir() else None,
-            args.domain,
-            record=calls.recorder(query, args.domain) if http and query else None,
-        )
+        server = build_server(query, jobs if jobs.is_dir() else None, args.domain)
     except VersionTooOld as error:
         print(clip(str(error)), file=sys.stderr)
         return 1
-    if http:
-        server.run(transport="streamable-http", host=args.host, port=args.port)
-    else:
-        server.run(transport="stdio")
+    server.run(transport="stdio")
     return 0
