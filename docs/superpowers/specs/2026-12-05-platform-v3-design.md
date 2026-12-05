@@ -23,6 +23,7 @@ Breaking the running v2 is fine. Everything is destroyed and rebuilt from scratc
 | V6 | **The platform runs every deploy.** The jobs repo holds no Databricks secret; it dispatches the platform's `domain-deploy` and `domain-release` (federation isn't available on Free Edition). Before credentials exist, a job with no environment checks the jobs repo's files against an allow-list. |
 | V7 | **A robot's rights:** `USE_CATALOG` + `CREATE_SCHEMA` on its environment's four catalogs; it owns the schemas it creates; no `MANAGE`. An owner can still grant on what it owns: detected through the audit log, not prevented. |
 | V8 | **The context MCP runs locally,** as the user, over stdio. No Databricks App, no restart job, no call log. |
+| V12 | **For Sunday, the sample domain declares no consumer app.** The Next.js app stays in the platform repo, unchanged, until it moves to the jobs repo on the new names after Sunday. Its principal and grants come with it. |
 | V9 | **No staging mirror:** staging ingests from the real sources with the same code as prod. |
 | V10 | **Promotion:** merge → staging deploy plus a full run that must end `SUCCESS`, tagged with its commit. A tag deploys that exact commit to prod after Vitor's approval, and the prod deploy runs nothing. |
 | V11 | **The persona templates** (admin, engineer, analyst, viewer) are documented and applied in the UI, including Grok's UI-validated steps from 2026-12-05. |
@@ -40,7 +41,7 @@ A job folder `jobs/<name>/` has `settings.yml` with `kind: source | conformed | 
 | `ops` | `<env>_ops.<domain>` | every job |
 | `landing` | `/Volumes/<env>_bronze/<job>/landing` | `source` jobs |
 
-A table is named `f"{silver}.items"` (two parts after the namespace). No step may contain a literal catalog name; `lakehouse-validate` enforces both rules. `run_after` entries are `<layer>.<table>` (for example `silver.sales_daily`, `conformed.dim_store`).
+Every table a step reads or writes is named through a namespace parameter: `f"{silver}.items"` in a notebook, `IDENTIFIER(:silver || '.items')` in SQL. A bare `layer.table` (for example `FROM silver.stores` after a `USE`) is refused, because under layer catalogs it would resolve inside the wrong catalog. No step may contain a literal catalog name. `lakehouse-validate` enforces all three rules. Dev schemas and volumes come from a generated `resources/dev_house.sql` (`CREATE … IF NOT EXISTS`), which an engineer runs once in the SQL editor. `run_after` entries are `<layer>.<table>` (for example `silver.sales_daily`, `conformed.dim_store`).
 
 ## What else Grok found (2026-12-05), and where it lands
 
@@ -65,7 +66,7 @@ A table is named `f"{silver}.items"` (two parts after the namespace). No step ma
 
 ## Acceptance
 
-- **On a fresh workspace,** the RUNBOOK's "Build from scratch" steps give:
+- **In the same workspace, creating only new objects** (v2 keeps running until it's torn down), the RUNBOOK's "Build from scratch" steps give:
   - the 12 catalogs;
   - the identities, the warehouse and the scopes;
   - a domain registered in GitHub.
