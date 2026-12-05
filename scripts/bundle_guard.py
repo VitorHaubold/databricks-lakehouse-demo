@@ -17,6 +17,8 @@ RESOURCE_TYPES = {"jobs", "schemas", "volumes"}
 RUN_AS = {"service_principal_name": "${var.run_as_application_id}"}
 USER = "${workspace.current_user.userName}"
 APP_SP = "${var.app_application_id}"
+TARGETS = ("dev", "staging", "prod")
+APP_IDS = ("run_as_application_id", "app_application_id")
 ROLES = ("engineers", "analysts", "viewers")
 
 
@@ -61,6 +63,13 @@ def check_resources(resources, where, out, *, top, domain):
 
 def check_target(name, target, where, out, domain, *, main):
     target = allowed(target, TARGET_KEYS, where, out)
+    if name not in TARGETS:
+        out.append(f"{where}: target name must be one of {', '.join(TARGETS)}")
+    for var, value in (target.get("variables") or {}).items():
+        if var in APP_IDS or (var == "domain" and value != domain):
+            out.append(f"{where}.variables.{var}: not allowed")
+        if var == "env" and value != name:
+            out.append(f"{where}.variables.env: must be {name}")
     allowed(target.get("workspace", {}), {"root_path"}, f"{where}.workspace", out)
     if "run_as" in target and target["run_as"] != RUN_AS:
         out.append(f"{where}.run_as: must be {RUN_AS}")
@@ -78,10 +87,22 @@ def check_target(name, target, where, out, domain, *, main):
         check_resources(target["resources"], f"{where}.resources", out, top=False, domain=domain)
 
 
+def check_variables(variables, out, domain):
+    pinned = {"domain": domain, **dict.fromkeys(APP_IDS, "")}
+    for var, want in pinned.items():
+        entry = (variables or {}).get(var) or {}
+        extra = set(entry) - {"description", "default"}
+        if extra or entry.get("default", want) != want:
+            out.append(f"variables.{var}: only a description and a default of {want!r}")
+
+
 def check_file(path, doc, domain, out, *, main):
     name = path.as_posix()
     msgs = []
     doc = allowed(doc, TOP_KEYS, "", msgs)
+    check_variables(doc.get("variables"), msgs, domain)
+    if "include" in doc and not main:
+        msgs.append("include: only allowed in databricks.yml")
     if "bundle" in doc:
         allowed(doc["bundle"], {"name"}, "bundle", msgs)
     if "sync" in doc:
@@ -98,15 +119,36 @@ def check_file(path, doc, domain, out, *, main):
     out.extend(f"{name}: {msg.lstrip('.')}" for msg in msgs)
 
 
+def included(root, patterns, out):
+    """Files the CLI would include: recursive, hidden files too; bad patterns are violations."""
+    found = []
+    for pattern in patterns if isinstance(patterns, list) else [patterns]:
+        parts = Path(str(pattern)).parts
+        if not isinstance(pattern, str) or Path(pattern).is_absolute() or ".." in parts:
+            out.append(
+                f"databricks.yml: include {pattern!r} must be a relative path inside the bundle"
+            )
+            continue
+        matches = sorted(glob.glob(str(root / pattern), recursive=True, include_hidden=True))
+        if not matches:
+            out.append(f"databricks.yml: include {pattern!r} matches no file")
+        found += [Path(m) for m in matches if Path(m).is_file()]
+    return found
+
+
 def check_files(root, domain):
-    """Violations over `<root>/databricks.yml` and the files its `include` globs match."""
+    """Violations over `<root>/databricks.yml`, its includes and any YAML outside them."""
     root = Path(root)
     main = root / "databricks.yml"
-    docs = {main: yaml.safe_load(main.read_text()) or {}}
-    for pattern in docs[main].get("include", []):
-        for found in sorted(glob.glob(str(root / pattern))):
-            docs[Path(found)] = yaml.safe_load(Path(found).read_text()) or {}
     out = []
+    docs = {main: yaml.safe_load(main.read_text()) or {}}
+    for path in included(root, docs[main].get("include", []), out):
+        docs[path] = yaml.safe_load(path.read_text()) or {}
+    for path in sorted(root.rglob("*.y*ml")):
+        rel = path.relative_to(root).parts
+        skip = rel[0] == "jobs" or any(p.startswith(".") for p in rel)
+        if path.suffix in (".yml", ".yaml") and path not in docs and not skip:
+            out.append(f"{path.relative_to(root).as_posix()}: YAML outside the checked includes")
     for path, doc in docs.items():
         check_file(path.relative_to(root), doc, domain, out, main=path == main)
     return out
