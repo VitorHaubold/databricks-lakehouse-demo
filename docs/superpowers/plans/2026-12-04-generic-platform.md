@@ -1,5 +1,7 @@
 # Generic platform repo: Implementation Plan
 
+> **Superseded on 2026-12-05 by `docs/superpowers/plans/2026-12-05-platform-v3.md`** (v3 is rebuilt from scratch; the migration steps here no longer apply).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** the platform repo holds no domain words (stockout, supply_chain, M5, Kaggle, Walmart, Open-Meteo). Its names come from two settings, `domain` and `project`. The Next.js app moves to the jobs repo. Nothing in Databricks or AWS is recreated, apart from one App rename.
