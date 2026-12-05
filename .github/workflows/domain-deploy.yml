@@ -151,7 +151,7 @@ jobs:
           "${PROJECT}_pipeline"
       - name: Check the pipeline run ended SUCCESS
         run: |
-          job_id=$(databricks jobs list --name "${PROJECT}_pipeline" -o json | jq -re 'if length == 1 then .[0].job_id else error("expected one job") end')
+          job_id=$(databricks jobs list --name "${PROJECT}_pipeline" -o json | jq -re --arg r "$ROBOT" '[.[] | select(.creator_user_name == $r)] | if length == 1 then .[0].job_id else error("expected one job created by the staging robot") end')
           databricks jobs list-runs --job-id "$job_id" --limit 25 -o json > "$RUNNER_TEMP/runs.json"
           python3 scripts/deploy_checks.py staging-passed "$RUNNER_TEMP/runs.json" --sha "$SHA" --robot "$ROBOT"
       # The job graph of the jobs now deployed, written to staging's ops tables.
