@@ -9,6 +9,5 @@ terraform {
   }
 }
 
-# Locally the provider reads DATABRICKS_CONFIG_PROFILE; in CI it reads DATABRICKS_HOST,
-# DATABRICKS_CLIENT_ID and DATABRICKS_CLIENT_SECRET.
+# The provider reads DATABRICKS_CONFIG_PROFILE (an admin's login on the laptop that applies).
 provider "databricks" {}

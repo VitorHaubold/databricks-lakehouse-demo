@@ -14,7 +14,7 @@ This is a live project, in two repositories:
 - **This repo is the platform:** the wheel, the context server, the Terraform stacks and the reusable CI/CD workflows. A `platform-v*` tag publishes a release.
 - **A jobs repo is a domain.** [databricks-lakehouse-demo-jobs](https://github.com/VitorHaubold/databricks-lakehouse-demo-jobs) is the example domain (a supply chain lakehouse): it holds the jobs (`jobs/<name>/`), the Databricks bundle, the job notebook tests and its own README with the data, the story and the consumer app. It pins a platform release in `platform.yml` and calls this repo's reusable workflows: every merge to its `main` deploys and runs staging, and a `v*` tag on a commit that passed staging deploys prod.
 
-To run your own domain, make a jobs repo like it with your `domain`, `project` and `marts` in its `platform.yml`, and set `TF_VAR_domain` and `TF_VAR_project` in this repo's `.env` to the same values (the [table below](#environment-variables)). Derived names (`<env>` is dev, staging or prod):
+To run your own domain, make a jobs repo like it with your `domain`, `project` and `marts` in its `platform.yml`, and point `JOBS_ROOT` (and `JOBS_ROOTS`) at it (the [table below](#environment-variables)): the Terraform stacks and the plan guard read the domain and project from that file. Derived names (`<env>` is dev, staging or prod):
 
 | Setting | Gives |
 |---|---|
@@ -166,7 +166,7 @@ make check                # lint, import rules, dead-code check, unit tests (a f
 git clone https://github.com/<owner>/databricks-lakehouse-demo-jobs.git ../databricks-lakehouse-demo-jobs   # the jobs, next to this repo
 ```
 
-Fill in `TF_VAR_domain` and `TF_VAR_project` (the `domain` and `project` of your jobs repo's `platform.yml`), `TF_VAR_github_repository` (`<owner>/<repo>` of your copy), `TF_VAR_alert_email` and `AWS_REGION` now. The role that CI assumes trusts exactly that repository. Every other variable is filled in by a later step; the [table below](#environment-variables) says where each value comes from.
+Fill in `TF_VAR_platform_name` (keep `lakehouse_platform`), `TF_VAR_github_repository` (`<owner>/<repo>` of your copy), `TF_VAR_alert_email` and `AWS_REGION` now. The domain and project come from your jobs repo's `platform.yml`. Every other variable is filled in by a later step; the [table below](#environment-variables) says where each value comes from.
 
 `make` never reads `.env`. Load it into every new shell before running a project command, and again after you edit it:
 
@@ -190,21 +190,17 @@ Targets that need a value fail with `<NAME> is empty. Load .env first`.
    aws sts get-caller-identity --profile <profile>
    ```
    `configure sso` asks for the access-portal URL (shown in the Identity Center settings), the Identity Center region, the account and the permission set. `--use-device-code` prints a URL and a code instead of opening a browser, which also works over SSH and in WSL. When the session expires, log in again with `aws sso login --profile <profile> --use-device-code`.
-3. Set `AWS_PROFILE` (the profile name above) in `.env`. Check whether the account already has a GitHub OIDC provider; if it does, set `TF_VAR_create_github_oidc_provider=false` in `.env`:
-   ```bash
-   aws iam list-open-id-connect-providers --profile <profile>
-   ```
+3. Set `AWS_PROFILE` (the profile name above) in `.env`.
 4. Create the Terraform state bucket (it plans, runs the plan guard, then applies). Copy the printed bucket name into `.env` as `TF_STATE_BUCKET` and load `.env` again:
    ```bash
    set -a; source .env; set +a
    make tf-bootstrap
    ```
    Keep `infra/aws/bootstrap/terraform.tfstate`: it is the local (gitignored) state of the bucket itself.
-5. Create the GitHub Actions role and the US$1 budget alert. AWS emails you a subscription confirmation for the budget alerts: confirm it.
+5. Create the US$1 budget alert. AWS emails you a subscription confirmation for the budget alerts: confirm it. CI runs no Terraform, so there is no GitHub role.
    ```bash
    make tf-aws
    ```
-   It prints the role ARN, which section 6 needs (it is also `terraform -chdir=infra/aws/main output -raw role_arn`).
 6. In the Billing console, open **Cost allocation tags** and activate the `Project` tag. It shows up after step 5 and can take up to 24 hours. The budget counts only resources tagged `Project=<project with dashes>`, so it stays silent until the tag is active.
 
 
@@ -224,25 +220,23 @@ Targets that need a value fail with `<NAME> is empty. Load .env first`.
    databricks warehouses list -p <profile>
    ```
 5. Create the two account groups in the workspace UI: **Settings**, **Identity and access**, **Groups**, **Add group**. Name them `<domain>_engineers` and `<domain>_analysts`, and add yourself to `<domain>_engineers`. Unity Catalog accepts only account groups, and on Free Edition Terraform can create only workspace-local ones, so the UI is the only way (`docs/LIMITATIONS_LOG.md`).
-6. Create the three catalogs, then the platform. Both need the state bucket from section 3.
+6. Create the twelve catalogs, then the domain and shared stacks. They need the state bucket from section 3, and the jobs repo next to this one (section 2).
    ```bash
    set -a; source .env; set +a
-   make catalogs         # creates dev_, staging_ and prod_<domain> with SQL
-   make tf-platform      # imports them, then creates service principals, grants and warehouse permissions
+   make catalogs         # creates the twelve <env>_<bronze|silver|gold|ops> catalogs with SQL
+   make tf-domain        # the domain's service principals, catalog grants and secret scopes (JOBS_ROOT)
+   make tf-shared        # imports the catalogs and the warehouse, and sets the warehouse access list (JOBS_ROOTS)
    ```
-   `make catalogs` comes first because Free Edition's catalogs API cannot create catalogs on Default Storage, while SQL can; Terraform then adopts the existing catalogs with `import` blocks and manages them from then on. `make tf-platform` plans and runs the plan guard before it applies, and prints the service principal application IDs. Run `make tf-plan-platform` afterwards: the second plan must say `No changes.` That means the workspace matches the code and nothing drifted.
+   `make catalogs` comes first because Free Edition's catalogs API cannot create catalogs on Default Storage, while SQL can; Terraform then adopts the existing catalogs with `import` blocks and manages them from then on. Each apply target plans and runs the plan guard before it applies; `make tf-domain` prints the service principal application IDs. Run `make tf-plan-shared` afterwards: the second plan must say `No changes.` That means the workspace matches the code and nothing drifted.
 7. Create the service principal OAuth secrets. Without a GitHub repository yet, write only the app's secret to `.env`:
    ```bash
    make sp-secrets TARGETS=env
    set -a; source .env; set +a
    ```
    Secrets last 90 days and are never printed. Every run creates a new secret (the old ones expire on their own), so run it again to rotate.
-8. Create this project's schemas, volumes and grants in each environment, then plan once more. The mart schemas come from `marts` in the jobs repo's `platform.yml` and the landing volumes from its `jobs/*/settings.yml`, so it must be checked out next to this repo (section 2); `JOBS_ROOT=<path>` points elsewhere. Once CI is set up, the jobs repo's deploy applies staging and prod itself on every merge and release; applying them by hand here is the one-time bootstrap:
+8. Plan the domain stack once more: it must say `No changes.` Its schemas and volumes are not Terraform's: the jobs repo's bundle deploys them with the jobs.
    ```bash
-   make tf-project ENV=dev
-   make tf-project ENV=staging
-   make tf-project ENV=prod
-   make tf-plan-project ENV=prod     # No changes.
+   make tf-plan-domain     # No changes.
    ```
 9. Put each source's API key, if a job needs one, into the three secret scopes `<domain>_dev`, `<domain>_staging` and `<domain>_prod` (Terraform created the scopes and their access, never a value). Keys never go through `.env`: write them from a scratch notebook in the workspace, as `docs/RUNBOOK.md` ("Set or rotate a source API key") describes. Your jobs repo's README says which keys its jobs read.
 10. Optional check that the app's service principal works (it prints the principal's name, then the prod schemas):
@@ -303,13 +297,6 @@ Two repositories take part. **This repo publishes `platform-v*` releases** (the 
    gh api -X PUT repos/<owner>/databricks-lakehouse-demo-jobs/environments/staging
    gh api -X PUT repos/<owner>/databricks-lakehouse-demo-jobs/environments/prod
    ```
-   The AWS role must trust the jobs repo, because its workflows apply the project stack. New GitHub repositories sign OIDC tokens with an immutable subject built from IDs (`repo:<owner>@<owner_id>/<repo>@<repo_id>:...`). For each repository, if this prints `"use_immutable_subject":true`, copy its `sub_claim_prefix`: the platform repo's into `.env` as `TF_VAR_github_oidc_subject_prefix`, the jobs repo's into `TF_VAR_github_extra_oidc_subject_prefixes`. Load `.env` again and re-apply the AWS stack:
-   ```bash
-   gh api repos/<owner>/databricks-lakehouse-demo-jobs/actions/oidc/customization/sub
-   set -a; source .env; set +a
-   make tf-aws
-   ```
-   Without it, CI fails at the AWS step with `Not authorized to perform sts:AssumeRoleWithWebIdentity`.
 2. Set the secrets and the variable that the jobs repo's workflows read (names below match `jobs-deploy.yml` and `jobs-release.yml`; values go through stdin):
    ```bash
    set -a; source .env; set +a
@@ -317,9 +304,8 @@ Two repositories take part. **This repo publishes `platform-v*` releases** (the 
    printf %s "$DATABRICKS_HOST" | gh secret set DATABRICKS_HOST --repo "$JOBS"
    printf %s "$TF_STATE_BUCKET" | gh secret set TF_STATE_BUCKET --repo "$JOBS"
    printf %s "$AWS_REGION" | gh secret set AWS_REGION --repo "$JOBS"
-   printf %s "$(terraform -chdir=infra/aws/main output -raw role_arn)" | gh secret set AWS_ROLE_ARN --repo "$JOBS"
    printf %s "$TF_VAR_alert_email" | gh secret set ALERT_EMAIL --repo "$JOBS"
-   gh variable set APP_APPLICATION_ID --repo "$JOBS" --body "$(terraform -chdir=infra/databricks/platform output -json service_principal_application_ids | jq -r .app)"
+   gh variable set APP_APPLICATION_ID --repo "$JOBS" --body "$(terraform -chdir=infra/databricks/domain output -json service_principal_application_ids | jq -r .app)"
    ```
 3. Create the staging and prod service principal secrets as environment secrets of the jobs repo (`DATABRICKS_CLIENT_ID` and `DATABRICKS_CLIENT_SECRET` in each environment). Valid 90 days; run it again to rotate:
    ```bash
@@ -346,7 +332,6 @@ Secrets and variables the jobs repo's workflows read:
 |---|---|---|---|
 | `DATABRICKS_HOST` | Secret | Jobs repo | Same as `.env` |
 | `TF_STATE_BUCKET`, `AWS_REGION` | Secret | Jobs repo | Same as `.env` |
-| `AWS_ROLE_ARN` | Secret | Jobs repo | Printed by `make tf-aws` |
 | `ALERT_EMAIL` | Secret | Jobs repo | Same as `TF_VAR_alert_email`; receives job failure emails |
 | `DATABRICKS_CLIENT_ID`, `DATABRICKS_CLIENT_SECRET` | Secret | Jobs repo environments `staging` and `prod` | Set by `make sp-secrets TARGETS=github SECRETS_REPO=...`; valid 90 days |
 | `APP_APPLICATION_ID` | Variable | Jobs repo | Application ID of `sp_<project>_app`; lets a consumer app run the prod job |
@@ -381,14 +366,12 @@ Defined in `.env` (copied from `.env.example`, never committed).
 | `AWS_PROFILE` | Profile name you chose in `aws configure sso --profile <name>` |
 | `AWS_REGION` | Your choice; default `us-east-1` |
 | `TF_STATE_BUCKET` | Printed by `make tf-bootstrap` |
-| `LAKEHOUSE_DOMAIN` | The same value as `TF_VAR_domain`; the context server reads it, and so do this repo's MCP config files |
-| `TF_VAR_domain` | The data domain in snake_case, the same as `domain` in the jobs repo's `platform.yml`; names the catalogs (`<env>_<domain>`), groups and secret scopes |
-| `TF_VAR_project` | The project name in snake_case, the same as `project` in `platform.yml`; names every AWS resource (with dashes), the service principals, the context App and its restart job |
+| `LAKEHOUSE_DOMAIN` | The `domain` in your jobs repo's `platform.yml`; the context server reads it, and so do this repo's MCP config files |
+| `TF_VAR_platform_name` | `lakehouse_platform`; the AWS stacks name every resource `lakehouse-platform-*` and tag it `Project=lakehouse-platform` |
+| `JOBS_ROOTS` | Empty (then `JOBS_ROOT`, default `../databricks-lakehouse-demo-jobs`), or every domain's jobs repo, comma-separated, for `make tf-plan-shared` |
+| `TF_VAR_extra_warehouse_principals` | Empty, or an HCL list of application IDs such as `'["<id>"]'` that keep `CAN_USE` on the warehouse (service principals no domain stack manages) |
 | `TF_VAR_alert_email` | Your email for the budget alert and job failure emails |
-| `TF_VAR_github_repository` | `<owner>/<repo>` of your copy of this (platform) repo |
-| `TF_VAR_create_github_oidc_provider` | `true`, unless section 3 step 3 found an existing provider |
-| `TF_VAR_github_oidc_subject_prefix` | Empty, or the `sub_claim_prefix` from section 6 step 1 when this repo uses immutable OIDC subjects |
-| `TF_VAR_github_extra_oidc_subject_prefixes` | Empty, or an HCL list such as `'["repo:<owner>@<owner_id>/<jobs-repo>@<repo_id>"]'` with the `sub_claim_prefix` of each further repository (the jobs repo) whose `staging` and `prod` environments the role must trust |
+| `TF_VAR_github_repository` | `<owner>/<repo>` of your copy of this (platform) repo; the `Repo` tag of AWS resources |
 
 ## Documentation
 
@@ -406,20 +389,19 @@ Defined in `.env` (copied from `.env.example`, never committed).
 |---|---|
 | Databricks Free Edition | US$0 (daily fair-use quota) |
 | S3 Terraform state | under US$0.01 |
-| IAM role, AWS Budget, SNS email | US$0 |
+| AWS Budget, SNS email | US$0 |
 | GitHub Actions | US$0 for public repos |
 
-`make teardown CONFIRM=yes` removes the project, from the outside in. Without `CONFIRM=yes` it only prints what it would destroy. It needs `.env` loaded, like the plan targets. In order, it:
+`make teardown CONFIRM=yes` removes one domain and the AWS budget, from the outside in. Without `CONFIRM=yes` it only prints what it would destroy. It needs `.env` loaded, like the plan targets. In order, it:
 
-1. destroys the project stack (schemas, volumes, grants) of `prod`, `staging` and `dev`, each with its own state key (`databricks/project/<env>.tfstate`);
-2. destroys the AWS role, budget and SNS topic (`infra/aws/main`).
+1. destroys the domain stack of `JOBS_ROOT` (its service principals, catalog grants and secret scopes; state `databricks/domains/<domain>.tfstate`);
+2. destroys the budget and SNS topic (`infra/aws/main`).
 
-Then it prints what it leaves for you:
+It leaves:
 
-- **The bundles (dev, staging and prod).** They live in the jobs repo, and CI deployed staging and prod as the environment's service principal, so the target prints the `databricks bundle destroy -t <env>` commands (run them from the jobs repo, before the project stacks go), with the `--var run_as_application_id=...` they need, instead of running them. The application IDs come from `terraform -chdir=infra/databricks/platform output service_principal_application_ids`.
-- **Schemas that still hold tables.** Terraform refuses to destroy them. Run `DROP SCHEMA ... CASCADE` in the SQL editor, then run the target again.
-- **The platform stack** (`infra/databricks/platform`) keeps `prevent_destroy` on the catalogs and the starter warehouse, because other projects can share them. Remove those lines (or the resources from state) only if nothing else uses the catalogs.
-- **The state bucket** (`<project with dashes>-tfstate-<account id>`) is versioned and has `force_destroy = false`: empty all object versions, then `terraform -chdir=infra/aws/bootstrap destroy`.
+- **The bundles (dev, staging and prod).** They live in the jobs repo: run `databricks bundle destroy` there for each target first, with the variables its deploy passed. The bundle destroy removes the schemas and volumes it deployed.
+- **The shared stack** (`infra/databricks/shared`) keeps `prevent_destroy` on the catalogs and the starter warehouse, because every domain shares them.
+- **The state bucket** (`lakehouse-platform-tfstate-<account id>`) is versioned and has `force_destroy = false`: empty all object versions, then `terraform -chdir=infra/aws/bootstrap destroy`.
 
 A Free Edition workspace costs nothing while idle. Delete the GitHub repository if you no longer need it.
 

@@ -111,7 +111,7 @@ def test_create_secret_parses_cli_json():
 
 
 def test_create_secret_fails_when_sp_missing():
-    with pytest.raises(RuntimeError, match=r"sp_stockout_radar_app.*make tf-platform"):
+    with pytest.raises(RuntimeError, match=r"sp_stockout_radar_app.*make tf-domain"):
         create_secret("sp_stockout_radar_app", FakeCli(known={}))
 
 

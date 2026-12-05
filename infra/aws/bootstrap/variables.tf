@@ -1,6 +1,6 @@
 variable "github_repository" {
   type        = string
-  description = "GitHub repository as <owner>/<name>; used in the Repo tag."
+  description = "GitHub repository as <owner>/<name> of the platform repo; used in the Repo tag."
 
   validation {
     condition     = can(regex("^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$", var.github_repository))
@@ -8,16 +8,16 @@ variable "github_repository" {
   }
 }
 
-variable "project" {
+variable "platform_name" {
   type        = string
-  description = "Project name in snake_case (Makefile: TF_VAR_project); AWS names use it with dashes."
+  description = "Platform name in snake_case (Makefile: TF_VAR_platform_name); AWS names use it with dashes."
 
   validation {
-    condition     = can(regex("^[a-z][a-z0-9_]*$", var.project))
-    error_message = "project must be lower snake_case, for example fuel_tracker."
+    condition     = can(regex("^[a-z][a-z0-9_]*$", var.platform_name))
+    error_message = "platform_name must be lower snake_case, for example lakehouse_platform."
   }
 }
 
 locals {
-  slug = replace(var.project, "_", "-")
+  slug = replace(var.platform_name, "_", "-")
 }

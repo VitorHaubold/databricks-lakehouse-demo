@@ -2,7 +2,7 @@
 # The AWS credentials come from AWS_PROFILE.
 terraform {
   backend "s3" {
-    key          = "databricks/platform.tfstate"
+    key          = "databricks/shared.tfstate"
     use_lockfile = true
     encrypt      = true
   }
