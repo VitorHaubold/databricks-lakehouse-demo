@@ -7,12 +7,12 @@ from lakehouse.validate.folders import (
     job_kind,
 )
 from lakehouse.validate.notebooks import Cell, check_linear, read_cells
+from lakehouse.validate.references import check_table_names
 from lakehouse.validate.rules import Violation, found
 from lakehouse.validate.tables import (
     check_hard_coded,
     check_kind_params,
     check_one_owner,
-    check_table_names,
     declared_by_file,
 )
 
@@ -39,7 +39,7 @@ def _check_step(path: str, text: str, kind: str | None) -> tuple[list[Violation]
         except ValueError as error:
             return [found("notebook.parse", path, str(error))], {}
         violations = check_linear(path, cells)
-    violations += check_hard_coded(path, cells) + check_table_names(path, cells)
+    violations += check_hard_coded(path, cells) + check_table_names(path, cells, kind)
     if kind is not None:
         violations += check_kind_params(path, cells, kind)
     declared, unreadable = declared_by_file(path, text)

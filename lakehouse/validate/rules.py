@@ -55,8 +55,8 @@ RULES: tuple[Rule, ...] = (
         "catalog.hard_coded",
         "notebook_step",
         "A step never names a catalog (`<env>_<layer>`, such as the silver catalog of dev), "
-        "not even in a widget default. The namespaces come from the job's parameters, so one "
-        "step runs in every environment.",
+        "not even in a widget default, and never builds one from env and a layer suffix. The "
+        "namespaces come from the job's parameters, so one step runs in every environment.",
         'Read the namespace from its parameter: silver = dbutils.widgets.get("silver") and '
         "f\"{silver}.items\" in a notebook, IDENTIFIER(:silver || '.items') in SQL.",
     ),
@@ -74,9 +74,9 @@ RULES: tuple[Rule, ...] = (
         "Every table a step reads or writes is named through a namespace parameter: "
         "f\"{silver}.items\" in a notebook, IDENTIFIER(:silver || '.items') in SQL, or a bare "
         "name after USE IDENTIFIER(:silver). A bare layer.table such as silver.stores, or a bare "
-        "name with no such USE, is refused: under layer catalogs it resolves in the wrong "
-        "catalog. Every CREATE TABLE IF NOT EXISTS lists its columns so the platform can read "
-        "them.",
+        "name with no such USE (a temporary view or CTE of the step aside), is refused: under "
+        "layer catalogs it resolves in the wrong catalog. Every CREATE TABLE IF NOT EXISTS "
+        "lists its columns so the platform can read them.",
         'Write the name from the parameter, for example items = f"{silver}.items", or '
         "IDENTIFIER(:silver || '.items') in SQL, and list every column with a comment.",
     ),
