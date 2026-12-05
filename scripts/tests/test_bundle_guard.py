@@ -148,3 +148,76 @@ def test_files_rejects_job_permission_above_view(root):
         "resources/jobs/x.job.yml",
     )
     assert any("x.job.yml" in line for line in check(root))
+
+
+def write(root, name, text):
+    path = root / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+BAD = "workspace:\n  host: https://x\n"
+
+
+@pytest.mark.parametrize(
+    "name", ["resources/.hidden.yml", "resources/a/b/deep.yml"], ids=["hidden", "deep"]
+)
+def test_files_follows_hidden_and_recursive_includes(root, name):
+    edit(root, lambda data: data["include"].append("resources/**/*.yml"))
+    write(root, name, BAD)
+    assert any(name in line for line in check(root))
+
+
+def test_files_rejects_nested_include(root):
+    edit(root, set_key("include", value=["resources/*.yml", "resources/jobs/*.yml"]))
+    edit(root, set_key("include", value=["other.yml"]), "resources/house.yml")
+    assert any("house.yml: include" in line for line in check(root))
+
+
+@pytest.mark.parametrize("pattern", ["/etc/*.yml", "../x/*.yml", 5, "nothing/*.yml"])
+def test_files_rejects_bad_include_patterns(root, pattern):
+    edit(root, lambda data: data["include"].append(pattern))
+    assert any("include" in line for line in check(root))
+
+
+def test_files_rejects_yaml_outside_the_includes(root):
+    write(root, "extra/z.yaml", BAD)
+    write(root, "jobs/x/settings.yml", "kind: source\n")
+    write(root, ".github/w.yml", BAD)
+    violations = check(root)
+    assert any("extra/z.yaml" in line for line in violations)
+    assert len(violations) == 1
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        set_key("variables", "run_as_application_id", "default", value="foreign"),
+        set_key("variables", "app_application_id", "lookup", value={"x": "y"}),
+        set_key("variables", "domain", "default", value="other"),
+        set_key("targets", "prod", "variables", "run_as_application_id", value="foreign"),
+        set_key("targets", "dev", "variables", "app_application_id", value="foreign"),
+        set_key("targets", "dev", "variables", "domain", value="other"),
+        set_key("targets", "prod", "variables", "env", value="staging"),
+        set_key("targets", "qa", value={"mode": "development"}),
+    ],
+    ids=[
+        "run_as_default",
+        "app_lookup",
+        "domain_default",
+        "target_run_as",
+        "target_app",
+        "target_domain",
+        "target_env",
+        "target_name",
+    ],
+)
+def test_files_rejects_variable_and_target_bypasses(root, mutate):
+    edit(root, mutate)
+    assert check(root)
+
+
+def test_files_accepts_pinned_variable_values(root):
+    edit(root, set_key("variables", "run_as_application_id", "default", value=""))
+    edit(root, set_key("targets", "dev", "variables", "domain", value="sample_retail"))
+    assert check(root) == []
