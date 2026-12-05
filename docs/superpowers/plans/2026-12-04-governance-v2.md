@@ -17,6 +17,117 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-04-governance-v2-design.md`, plus `docs/superpowers/specs/2026-12-04-generic-platform-design.md` (its Tasks 1–4 are done on this branch, at `468e64e`). This plan replaces Tasks 5–7 of `docs/superpowers/plans/2026-12-04-generic-platform.md`.
 
+## Milestones and timing (revised 2026-12-05)
+
+The repo is a portfolio that reviewers will open cold from Sunday night (2026-12-06), with interviews the week of 2026-12-07. Its `main` must be coherent at every moment, and nothing irreversible runs under time pressure. Three milestones:
+
+| Milestone | When | What lands | Touches Databricks or AWS? |
+|---|---|---|---|
+| **A: presentable `main`** | by Sunday 2026-12-06 | Tasks A1–A4: a platform patch so a staging deploy no longer depends on the context App; the SCD2 dimension and the window-function mart in the jobs repo (one staging run, released to prod); docs telling the v2 story, the interview notes and the v3 direction | Only the normal staging and prod deploy of the jobs repo, plus one paused schedule |
+| **B: v3 code on a branch** | the week of 2026-12-07, as time allows | Tasks 1–10, on `v3-generic-platform`, with their task reviews and the dry runs | Dev only (Task 6 dry run, the Task 14 dev runs can wait) |
+| **C: v3 rollout** | after the interviews, in one sitting with Vitor | Tasks 11–15 | Yes: the applies, the handover and the cutover |
+
+Milestone B never merges to `main` on its own, so `main` stays on v2 until Milestone C. Of Task 12's early steps, only the state copy (step 2) may happen during Milestone B, so Task 4 can plan against real state. The copy is harmless: a new key, with nobody applying the old `platform` stack meanwhile. Disabling the jobs repo's deploys (step 1) waits for Milestone C, because during the interview week it would break the flow the README describes.
+
+**Why the platform patch (A1).** The context App was stopped again at 2026-12-05 10:12 UTC ("App compute was stopped due to workspace or account status"), as on 2026-12-04 at 10:17. The v2.1.0 staging deploy fails unless the App ends `RUNNING` (`jobs-deploy.yml` at `platform-v2.1.0`, the `apps deploy` step), so the SCD2 PR's staging run would most likely fail. The App's always-on compute is also the likely reason the workspace stops it around 10:15 each day; that guess is not measured.
+
+### Task A1: Platform 2.1.1: the staging deploy stops waiting for the context App (platform, from `main`)
+
+**Files:**
+- Branch `v2-app-optional` from `main` (not from the v3 branch).
+- Modify:
+  - `.github/workflows/jobs-deploy.yml`: the step that deploys the App code and waits for `RUNNING` becomes `continue-on-error: true`, with `::warning::` instead of `::error::` when the App doesn't reach `RUNNING`;
+  - `pyproject.toml` version `2.1.1`;
+  - `docs/LIMITATIONS_LOG.md`: a row with the exact stop message and both dates;
+  - `docs/DECISIONS.md`: a row (the App is optional in v2 and retired in v3; the reason);
+  - `docs/RUNBOOK.md` (the restart job's schedule is paused; how to start the App by hand).
+
+- [ ] **Step 1: run** actionlint (checksum-verified) and `make check`.
+- [ ] **Step 2: push, open the PR, merge when green,** then tag `platform-v2.1.1` and check that the release has `stockout_radar-2.1.1-py3-none-any.whl`.
+- [ ] **Step 3: Vitor pauses** the schedule of `stockout_radar_context_app_restart` in the UI. This is drift in the project stack, and a staging deploy's apply would unpause it; the RUNBOOK says so. Then the App stays stopped and stops spending the daily quota.
+
+### Task A2: SCD Type 2 price dimension and a window-function mart (jobs repo, one PR, one staging run)
+
+**Why this content:** interview feedback asked for SCD2 and window functions. Both are built on the real M5 data the repo already has, with tests, and explained in the jobs repo README.
+
+**Files (jobs repo, branch `scd2-and-windows` from `main`):**
+- `jobs/conformed_dimensions/05_dim_item_price.sql`: `conformed.dim_item_price`, an SCD Type 2 dimension of the weekly sell price per store and item:
+  - columns `price_version_sk BIGINT` (`xxhash64(store_id, item_id, effective_from)`), `store_id`, `item_id`, `sell_price DECIMAL(10,2)`, `effective_from DATE`, `effective_to DATE` (exclusive; `9999-12-31` for the current version), `is_current BOOLEAN` and `row_hash BIGINT`, with comments;
+  - **load:**
+    - From `silver.item_prices_weekly`, build the change points per `(store_id, item_id)`: keep a week only where `sell_price` differs from the previous week's, using `LAG(sell_price) OVER (PARTITION BY store_id, item_id ORDER BY week_start)`.
+    - `effective_to` is `LEAD(effective_from) OVER (same window)`, or `9999-12-31`.
+    - Then one `MERGE INTO conformed.dim_item_price AS d USING versions AS v ON d.store_id = v.store_id AND d.item_id = v.item_id AND d.effective_from = v.effective_from`:
+      - `WHEN MATCHED AND d.row_hash <> v.row_hash THEN UPDATE`;
+      - `WHEN NOT MATCHED THEN INSERT`;
+      - `WHEN NOT MATCHED BY SOURCE THEN DELETE`.
+  - **Properties:** re-running on the same silver changes nothing (the hashes are equal), and a late-arriving week lands in the right place, because versions are rebuilt from the full price history and the MERGE writes only the rows that changed.
+- `jobs/stockout_risk/0X_fact_item_demand_weekly.sql` (numbered before the tags step, which is renumbered): `stockout_risk.fact_item_demand_weekly`, per store, item and week:
+  - `units`;
+  - `units_4w_avg` (`AVG(units) OVER (PARTITION BY store_id, item_id ORDER BY week_start ROWS BETWEEN 3 PRECEDING AND CURRENT ROW)`), after filling missing weeks with 0 from `dim_date`, so `ROWS` means four weeks;
+  - `units_wow_change` (`units - LAG(units)`);
+  - `demand_rank_in_store` (`DENSE_RANK() OVER (PARTITION BY store_id, week_start ORDER BY units DESC)`);
+  - `is_latest_week`, from `ROW_NUMBER() OVER (PARTITION BY store_id, item_id ORDER BY week_start DESC) = 1`, with a deterministic tie-break.
+- `settings.yml` of both jobs: nothing new unless the generator needs it; `resources/` regenerated (`lakehouse-generate`).
+- Tests in `tests/spark/` with hand-made rows, using the existing `pipeline_parts` helpers:
+  - `test_scd2_first_load_one_version_per_change`;
+  - `test_scd2_rerun_is_idempotent` (same row count and the same Delta version count of changed rows: 0);
+  - `test_scd2_price_change_closes_previous`;
+  - `test_scd2_late_week_rebuilds_versions`;
+  - `test_scd2_exactly_one_current_and_no_overlap`;
+  - `test_windows_rolling_avg_counts_missing_weeks_as_zero`;
+  - `test_windows_wow_change_null_on_first_week`;
+  - `test_windows_latest_week_tie_break_is_deterministic`.
+- `jobs/stockout_risk/09_gold_checks.ipynb`: two checks, "exactly one current version per key" and "no overlapping versions".
+- `README.md`: a short section, "SCD2 and window functions": what each table answers, the MERGE in five lines, and why rebuild-and-merge beats incremental-only here.
+- `platform.yml` and the workflow pins: `2.1.1`.
+
+- [ ] **Step 1: write the failing tests;** run the Spark tests: FAIL.
+- [ ] **Step 2: write the SQL;** run them again: PASS. Run the fast tests and `lakehouse-generate` (no diff after commit).
+- [ ] **Step 3: dev.** `databricks bundle deploy -t dev`, run `conformed_dimensions` and `stockout_risk` in dev. Record the row counts of the two new tables and check the two quality rules by SQL.
+- [ ] **Step 4: PR, merge with CI green** (one staging run on 2.1.1); then tag `v2.2.0`, and Vitor approves prod. Expected: staging `SUCCESS`, the App step only warns, prod deploys and the next scheduled runs build the tables.
+
+### Task A3: Docs that tell the story (platform, from `main`, after A1)
+
+**Files (branch `docs-story` from `main`):**
+- `README.md`: the first screen says what the platform is, what the example domain shows and where it is going (v3: generic platform plus governance v2), linking the two specs and plans. Every command still works on `main`.
+- `docs/DESIGN.md`: a new section, "How I'd explain it", with the notes below. Every note describes what is on `main`; v3 notes are marked "planned".
+- `docs/RUNBOOK.md`, "Terraform drift": expand today's demo into an exercise:
+  1. change a grant in the UI;
+  2. `terraform plan -refresh-only` shows what changed outside Terraform, without proposing a fix;
+  3. a normal plan proposes reverting it, and the plan guard passes it (an update, no delete);
+  4. the apply restores it.
+
+  Then show how the `import` blocks the repo already uses (catalogs created with SQL, the starter warehouse) adopt objects made outside Terraform, and what the guard does with a plan that would delete or recreate (refuses, naming the address).
+- Copy the specs and plans of v3 (`docs/superpowers/specs/2026-12-04-*`, `docs/superpowers/plans/2026-12-04-*`) from the v3 branch.
+
+**The interview notes (copy for `docs/DESIGN.md`; each is why, trade-off, failure mode):**
+- **Two repos, a platform and a domain.** The platform holds what every domain shares (infra, the wheel, the deploy rules); the domain repo holds only its jobs. That keeps a data engineer's change small and reviewable. The trade-off is a version pin between them. The failure mode is a domain on an old pin, so the platform publishes releases and the domain bumps deliberately.
+- **Everything as code, behind a plan guard.** Every Terraform plan passes `plan_guard.py` before an apply: no deletes or recreates unless named, and names follow the settings. It catches the one-character rename that would recreate a catalog. The cost is an explicit flag for every intended delete. The guard can also be wrong: it once refused a tag-only update on the OIDC provider, fixed in DECISIONS #93.
+- **Terraform state and drift.** State lives in S3 with a lock file and versioning. Objects made outside Terraform (catalogs by SQL, the starter warehouse) are adopted with `import` blocks, not state commands. Grants are authoritative today, so a hand-made grant shows as drift and the next apply removes it. `plan -refresh-only` shows drift without fixing it. v3 moves people's grants out of code on purpose (planned).
+- **Secrets.** Source keys live in one Databricks secret scope per environment and are put in from a notebook, so no key reaches Terraform, `.env` or a log line; Databricks redacts it in job output. CI reaches AWS through GitHub OIDC with no stored keys. The weak point is the service principal client secrets in GitHub environments, rotated every 90 days; v3 moves them out of the jobs repo (planned).
+- **Databricks Asset Bundles.**
+  - The jobs are bundle resources, generated from each job folder, so an engineer writes notebooks, SQL and a small `settings.yml`.
+  - Staging and prod run as a service principal, and deploy into that principal's own folder. A shared folder let any user change what prod runs; that was found and fixed (GOVERNANCE, Found and fixed).
+  - Trade-off: generated YAML must be regenerated, and CI fails when it is stale.
+- **Promotion and the staging gate.** A merge deploys staging and runs the whole pipeline. The gate demands `SUCCESS`, because `SUCCESS_WITH_FAILURES` once let a failed task through. A tag deploys the same commit to prod after approval. Trade-off: every merge costs a full run of the daily quota, so changes are batched.
+- **SCD Type 2 by rebuild-and-merge.** Versions are rebuilt from the full price history with `LAG` and `LEAD`, then merged by key and `effective_from`: unchanged rows are not rewritten, so re-runs are no-ops, and a late week is placed correctly. The cost is a full read of the history per run, fine at this size. At larger scale, I'd rebuild only the keys touched since the last watermark.
+- **Window functions.**
+  - `ROWS` frames count rows, not time, so missing weeks are filled with 0 first, or a "4-week average" silently spans more.
+  - `ROW_NUMBER` needs a total order to be deterministic.
+  - `DENSE_RANK` keeps ties visible.
+- **Data quality.** Every run ends with `dq_checks`: rule results, schema drift against the declared `CREATE` statements, and the app's contract. A hand-made column change in staging or prod fails the next run, not the dashboard.
+- **Honest limits.** Free Edition: one workspace, serverless only, a daily quota, no account APIs; every limit hit is logged with its exact error (LIMITATIONS_LOG). The design maps to a multi-workspace setup (code in `infra/databricks/account`, never applied). The repo uses GitHub Actions, AWS and batch jobs; nothing here claims Azure DevOps or production streaming.
+
+- [ ] **Step 1: write.**
+- [ ] **Step 2: run** `make check`; check every README command against the Makefile.
+- [ ] **Step 3: push, open the PR, merge when green.**
+
+### Task A4: Check `main` cold (coordinator, Sunday)
+
+- [ ] Read both READMEs as a first-time reviewer would. Every link resolves, and no claim names something that isn't on `main`.
+- [ ] CI is green on both `main`s and prod is on `v2.2.0`. The two new tables have rows in prod, from a scheduled or triggered run. If none has run yet, Vitor starts `conformed_dimensions` and then `stockout_risk` in prod once by hand (a deploy itself never runs anything).
+- [ ] List what is still open (Milestones B and C) in the platform README's roadmap.
+
 ## Measured facts this plan rests on (2026-12-04, CLI 1.28.0)
 
 Probe notes: `/tmp/claude-1000/s/824234518842/scratchpad/bundle-probe/REPORT.md` and `bundle-probe2/REPORT.md`.
@@ -219,7 +330,7 @@ Probe notes: `/tmp/claude-1000/s/824234518842/scratchpad/bundle-probe/REPORT.md`
   - `test_no_grants_plural_resource` (a grep test: no file under `infra/databricks/domain` or `shared` contains `resource "databricks_grants"`).
 - [ ] **Step 2: run** `uv run pytest scripts/tests -q`. Expected: FAIL.
 - [ ] **Step 3: write the stack and the guard split;** run `make tf-check`.
-- [ ] **Step 4: plan.** Precondition: Task 12 steps 1–2 done early, so the state is copied and the old workflows are disabled. Run `make tf-plan-domain JOBS_ROOT=/tmp/claude-1000/s/824234518842/scratchpad/jobs-v3`.
+- [ ] **Step 4: plan.** Precondition: Task 12 step 2 is done (the state is copied). Run `make tf-plan-domain JOBS_ROOT=/tmp/claude-1000/s/824234518842/scratchpad/jobs-v3`.
   - Expected:
     - no change to catalogs, staging/prod/app principals or scopes;
     - moves for `app[0]` and the robot ACLs;
@@ -390,6 +501,12 @@ Probe notes: `/tmp/claude-1000/s/824234518842/scratchpad/bundle-probe/REPORT.md`
   - fix the `TF_VAR_platform_version` note (final review, minor 1);
   - add the handover (Task 12), "Add a mart" (the bundle creates the schema, then the domain stack's app grant after the prod release), "Rollback" (Task 7), and "Dev schemas" (`make dev-house`).
 - `docs/LIMITATIONS_LOG.md`: rows for no federation, authoritative bundle grants and job permissions, dev mode schema prefixes (and the skip flag), destructive deploys refused without a console, and condition tasks needing an outcome.
+  Also a row for the dispatch token:
+  - `PLATFORM_DISPATCH_TOKEN` (Actions: write on the platform repo) can also cancel, re-run or disable the platform's workflows;
+  - a `workflow_dispatch` names only the token's owner as its actor, so any holder can trigger a staging deploy of any registered repo's `main`.
+
+  Mitigations: the `dispatch` environment allows only `main` and `v*`; the token expires within 90 days; deploys accept only commits on `main`; prod needs Vitor's approval.
+- **D7 stated precisely** in `docs/GOVERNANCE.md` and the D7 DECISIONS row: removing `MANAGE` stops a robot changing grants on objects it does **not** own (the catalog itself, objects of other identities). On the schemas and volumes it owns, it can still grant to anyone, through a notebook running as the robot. That is detected, not prevented: point to the audit query "`updatePermissions` by a robot outside a deploy run". Never write "robots can't change grants".
 - `docs/DECISIONS.md`: one row per spec decision implemented (D1–D16), dated 2026-12-04; fix row 92's "the generator reads marts" (minor 3).
 - `AGENTS.md`: layout (`infra/databricks/domain` and `shared`), commands, the module-map purposes.
 - `lakehouse/validate/AGENTS.md`: `validate(files, domain)` (minor 2). The `generate/jobs.py` comment on `marts` (minor 3).
@@ -409,7 +526,7 @@ Probe notes: `/tmp/claude-1000/s/824234518842/scratchpad/bundle-probe/REPORT.md`
 
 ### Task 12: Vitor's steps, in order (the coordinator prints each command and the expected result)
 
-Steps 1–2 happen early, before Task 4 step 4. The rest happen after Task 11.
+Step 2 (the state copy) may happen during Milestone B, for Task 4's plan; nobody applies the old `platform` stack after it. Everything else happens in Milestone C, starting with step 1. The order after Task 11 is: steps 1–3, Task 14a (merged with the workflows disabled), then steps 4–8, Task 14b, and step 9.
 
 - [ ] **1. Disable the old deploys:** `gh workflow disable deploy.yml -R VitorHaubold/databricks-lakehouse-demo-jobs` and the same for `release.yml`. They call `platform-v2.1.0`, which would re-apply the old project stack.
 - [ ] **2. Copy the state:** `aws s3 cp s3://$TF_STATE_BUCKET/databricks/platform.tfstate s3://$TF_STATE_BUCKET/databricks/domains/supply_chain.tfstate`. The old object stays for rollback; nobody applies the old `platform` stack again.
@@ -417,7 +534,7 @@ Steps 1–2 happen early, before Task 4 step 4. The rest happen after Task 11.
   - `ALTER SCHEMA <env>_supply_chain.<schema> OWNER TO \`<robot app id>\``;
   - `ALTER VOLUME … OWNER TO …` for every staging and prod schema and volume;
   - check with `DESCRIBE SCHEMA EXTENDED`.
-- [ ] **4.** `make tf-plan-domain JOBS_ROOT=../databricks-lakehouse-demo-jobs` (with the Task 14 branch checked out), then `make tf-domain …`. Matches Task 4's summary.
+- [ ] **4.** `make tf-plan-domain JOBS_ROOT=../databricks-lakehouse-demo-jobs` with the jobs repo's `main` checked out **after Task 14a is merged**, then `make tf-domain …`. Matches Task 4's summary. The RUNBOOK records the jobs repo sha each apply read (`git -C $JOBS_ROOT rev-parse HEAD`).
 - [ ] **5.** `make tf-plan-shared JOBS_ROOTS=…`, then `make tf-shared`. Matches Task 5.
 - [ ] **6.** `make tf-plan-project ENV=dev` and `ENV=prod`, then apply each (forgets only). Then `ENV=staging` (forgets plus the 4 App deletes).
 - [ ] **7. Review the group grants** against the persona matrix (`SHOW GRANTS ON CATALOG` and on each schema); change them in the UI if needed.
@@ -443,7 +560,9 @@ CI runs no Terraform any more.
 - [ ] **Step 2: commit** `refactor(infra): remove the CI's AWS role now that deploys run no Terraform`. This commit is part of Task 15's PR.
 - [ ] **Step 3: Vitor applies** after Task 15's PR is merged (Task 15 step 4).
 
-### Task 14: The jobs repo moves to 3.0.0 (jobs repo, one PR)
+### Task 14: The jobs repo moves to 3.0.0 (jobs repo, one PR, merged in two moments)
+
+**14a** is Steps 1–3 and the merge itself, while the jobs repo's `deploy.yml` and `release.yml` are still disabled (Task 12 step 1), so the merge deploys nothing and the Task 12 applies read `main`. **14b** is Step 4 onward: enable the workflows and dispatch the deploy of `main`'s head.
 
 **Files (jobs repo):**
 - `platform.yml`: `version: 3.0.0`, `domain: supply_chain`, `project: stockout_radar`, `marts: [stockout_risk]`, `app: {marts: [stockout_risk]}`, `warehouse_groups: {engineers: CAN_MANAGE}`.
@@ -470,7 +589,8 @@ CI runs no Terraform any more.
   - Run the m5 job in dev with `fetch=false`. Expected: `ingest` excluded, `bronze` and the later tasks `SUCCESS`.
   - Run the context job. Expected: `SUCCESS`; no house resources in dev.
 - [ ] **Step 3: baseline.** The row count of every prod table (one SQL query), saved in the PR body.
-- [ ] **Step 4: Vitor enables** `deploy.yml` and `release.yml` again (`gh workflow enable`) just before the merge. Then merge with CI green. The push dispatches `domain-deploy`. Expected:
+- [ ] **Step 3b (14a): merge the PR with CI green**, while the workflows are disabled. Nothing deploys.
+- [ ] **Step 4 (14b), after Task 12 steps 4–8: Vitor enables** `deploy.yml` and `release.yml` (`gh workflow enable`) and runs `gh workflow run deploy.yml -R VitorHaubold/databricks-lakehouse-demo-jobs`, which dispatches `domain-deploy` for `main`'s head. Expected:
   - `checks` OK;
   - adopt binds every schema and volume;
   - deploy OK with nothing destructive;
