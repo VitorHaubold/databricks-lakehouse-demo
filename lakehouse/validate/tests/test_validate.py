@@ -63,7 +63,7 @@ def test_merge_batch_and_simulate_series_are_allowed():
 
 
 def test_magic_and_empty_cells_do_not_break_parsing():
-    cells = ("%pip install x", "%sql SELECT 1", "", "%sql\nSELECT a\nFROM t", "!ls\nx = 1")
+    cells = ("%pip install x", "%sql SELECT 1", "", "%sql\nSELECT a\nFROM range(3)", "!ls\nx = 1")
     assert validate(job(**{"01_a.ipynb": notebook(*cells)})) == []
 
 
@@ -167,6 +167,7 @@ def test_accepts_identifier_sql():
     nb = notebook(
         'silver = dbutils.widgets.get("silver")\n'
         "from pyspark.sql import functions as F\n"
+        'spark.range(1).createOrReplaceTempView("tmp")\n'
         'df = spark.sql(f"SELECT * FROM {silver}.items i JOIN tmp t ON 1 = 1")'
     )
     assert validate(job(**{"01_a.ipynb": nb})) == []
