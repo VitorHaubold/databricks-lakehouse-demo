@@ -18,6 +18,7 @@ APP_IDS = {
 @pytest.fixture(autouse=True)
 def project(monkeypatch):
     monkeypatch.setenv("TF_VAR_project", "stockout_radar")
+    monkeypatch.setenv("TF_VAR_domain", "sample_retail")
 
 
 class FakeCli:
@@ -141,17 +142,17 @@ def test_github_target_passes_secrets_on_stdin_only(tmp_path):
             "set",
             "DATABRICKS_CLIENT_ID",
             "--env",
-            "staging",
+            "sample_retail-staging",
             "--repo",
             "me/stockout-radar",
         ],
         "app-uuid-staging",
     )
     assert [(a[3], a[5], s) for a, s in gh] == [
-        ("DATABRICKS_CLIENT_ID", "staging", "app-uuid-staging"),
-        ("DATABRICKS_CLIENT_SECRET", "staging", SECRET),
-        ("DATABRICKS_CLIENT_ID", "prod", "app-uuid-prod"),
-        ("DATABRICKS_CLIENT_SECRET", "prod", SECRET),
+        ("DATABRICKS_CLIENT_ID", "sample_retail-staging", "app-uuid-staging"),
+        ("DATABRICKS_CLIENT_SECRET", "sample_retail-staging", SECRET),
+        ("DATABRICKS_CLIENT_ID", "sample_retail-prod", "app-uuid-prod"),
+        ("DATABRICKS_CLIENT_SECRET", "sample_retail-prod", SECRET),
     ]
     assert not (tmp_path / ".env").exists()
 
@@ -210,3 +211,24 @@ def test_main_needs_a_project(monkeypatch, capsys):
     assert main(["--targets", "env"], run=FakeCli()) == 1
 
     assert "TF_VAR_project" in capsys.readouterr().err
+
+
+def test_github_targets_are_domain_environments(tmp_path):
+    jobs = tmp_path / "jobs"
+    jobs.mkdir()
+    (jobs / "platform.yml").write_text("version: 3.0.0\ndomain: other_domain\nproject: other\n")
+    known = {
+        "sp_other_staging": ("22", "app-uuid-staging"),
+        "sp_other_prod": ("33", "app-uuid-prod"),
+    }
+    cli = FakeCli(known=known)
+
+    code = main(["--targets", "github", "--repo", "me/platform", "--jobs-root", str(jobs)], run=cli)
+
+    assert code == 0
+    gh = [argv for argv, _ in cli.calls if argv[0] == "gh"]
+    assert {(a[3], a[5], a[7]) for a in gh} == {
+        (name, f"other_domain-{env}", "me/platform")
+        for name in ("DATABRICKS_CLIENT_ID", "DATABRICKS_CLIENT_SECRET")
+        for env in ("staging", "prod")
+    }

@@ -79,7 +79,7 @@ The full model, and how each rule is enforced, is in [docs/GOVERNANCE.md](docs/G
 |---|---|
 | The example domain: its story, data, jobs and app | The [jobs repo](https://github.com/VitorHaubold/databricks-lakehouse-demo-jobs) and its README |
 | Job design and its cost | The measured job-split trade-off, DECISIONS #62 in [docs/DECISIONS.md](docs/DECISIONS.md); the Free Edition limits in [docs/LIMITATIONS_LOG.md](docs/LIMITATIONS_LOG.md) |
-| CI/CD across dev, staging and prod | [.github/workflows/](.github/workflows/) (`ci.yml`, `platform-release.yml` and the reusable `jobs-ci.yml`, `jobs-deploy.yml`, `jobs-release.yml`; the jobs repo's `deploy.yml` and `release.yml` call them), [docs/GOVERNANCE.md](docs/GOVERNANCE.md), [scripts/plan_guard.py](scripts/plan_guard.py) |
+| CI/CD across dev, staging and prod | [.github/workflows/](.github/workflows/) (`ci.yml`, `platform-release.yml`, the reusable `jobs-ci.yml` and the dispatched `domain-deploy.yml` and `domain-release.yml`; the jobs repo's `ci.yml`, `deploy.yml` and `release.yml` call or dispatch them), [docs/GOVERNANCE.md](docs/GOVERNANCE.md), [scripts/plan_guard.py](scripts/plan_guard.py) |
 | Terraform across environments | [infra/aws/bootstrap](infra/aws/bootstrap), [infra/aws/main](infra/aws/main), [infra/databricks/platform](infra/databricks/platform), and [infra/databricks/project](infra/databricks/project), whose schemas (from `marts`), volumes and grants are derived from the jobs repo's `platform.yml` and `jobs/` folders (`JOBS_ROOT`) |
 | Unity Catalog and access control | [infra/databricks/platform](infra/databricks/platform) (catalogs, groups, service principals, secret scopes), [infra/databricks/project](infra/databricks/project) (schema grants) |
 | Data quality and monitoring | [lakehouse/quality](lakehouse/quality), [lakehouse/runtime](lakehouse/runtime), the `ops` schema, and the `dq_checks` task in [lakehouse/tasks](lakehouse/tasks) |
@@ -99,7 +99,7 @@ The full model, and how each rule is enforced, is in [docs/GOVERNANCE.md](docs/G
 | Folder | What it holds |
 |---|---|
 | `lakehouse/` | The shared platform the notebooks import: `config`, `quality` (the `check` helper and the ops tables), `runtime` (`log_run`), `tasks` (table discovery, the `dq_checks` task), `validate` and `context` (the job rules and the graph, with the agent server `lakehouse-context`) and `generate` (the job files) |
-| `.github/workflows/` | `ci.yml`, `platform-release.yml` (publishes the wheel on a `platform-v*` tag) and the reusable `jobs-ci.yml`, `jobs-deploy.yml`, `jobs-release.yml` that the jobs repo calls |
+| `.github/workflows/` | `ci.yml`, `platform-release.yml` (publishes the wheel on a `platform-v*` tag), the reusable `jobs-ci.yml`, and `domain-deploy.yml` and `domain-release.yml`, which the jobs repo dispatches |
 | `infra/`, `frontend/`, `scripts/`, `tests/`, `docs/` | Terraform, the example domain's Next.js app (moving to the jobs repo), laptop scripts, cross-module tests (with two tiny fixture job folders), documentation |
 
 There are no jobs, `databricks.yml` or `resources/` here: they live in the jobs repo (`jobs/<name>/`, the bundle, the generated job files, the job notebook tests). Python is built as one wheel with the `lakehouse` package; the jobs repo syncs its job folders to the workspace and the wheel tasks read them through `--jobs-dir` (`docs/DECISIONS.md`, #61, #78, #80, #82, #86).
@@ -288,64 +288,40 @@ It reads `staging` as you, with your own grants (the graph comes from `staging_o
 
 Do this after sections 1 to 5. Commands run from this repository's root with `gh` logged in (`gh auth login`) and `.env` loaded. Terraform outputs need your AWS session (`aws sso login`).
 
-Two repositories take part. **This repo publishes `platform-v*` releases** (the wheel and the reusable workflows) and runs its own CI. **The jobs repo holds the `staging` and `prod` environments, their secrets and the deploy workflows**; they are thin callers of this repo's reusable workflows, pinned to a release.
+Two repositories take part. **This repo runs every deploy:** its `domain-deploy.yml` and `domain-release.yml` hold the `<domain>-staging` and `<domain>-prod` environments with the robots' secrets, and it publishes the `platform-v*` releases. **The jobs repo holds no Databricks secret:** its `deploy.yml` and `release.yml` dispatch those workflows with the repo and the commit or tag.
 
-1. Create both repositories (private first) and the two deployment environments in the jobs repo. The platform repo's name must equal `TF_VAR_github_repository`:
-   ```bash
-   gh repo create <owner>/databricks-lakehouse-demo --private --source . --remote origin
-   gh repo create <owner>/databricks-lakehouse-demo-jobs --private --source ../databricks-lakehouse-demo-jobs --remote origin
-   gh api -X PUT repos/<owner>/databricks-lakehouse-demo-jobs/environments/staging
-   gh api -X PUT repos/<owner>/databricks-lakehouse-demo-jobs/environments/prod
-   ```
-2. Set the secrets and the variable that the jobs repo's workflows read (names below match `jobs-deploy.yml` and `jobs-release.yml`; values go through stdin):
-   ```bash
-   set -a; source .env; set +a
-   JOBS=<owner>/databricks-lakehouse-demo-jobs
-   printf %s "$DATABRICKS_HOST" | gh secret set DATABRICKS_HOST --repo "$JOBS"
-   printf %s "$TF_STATE_BUCKET" | gh secret set TF_STATE_BUCKET --repo "$JOBS"
-   printf %s "$AWS_REGION" | gh secret set AWS_REGION --repo "$JOBS"
-   printf %s "$TF_VAR_alert_email" | gh secret set ALERT_EMAIL --repo "$JOBS"
-   gh variable set APP_APPLICATION_ID --repo "$JOBS" --body "$(terraform -chdir=infra/databricks/domain output -json service_principal_application_ids | jq -r .app)"
-   ```
-3. Create the staging and prod service principal secrets as environment secrets of the jobs repo (`DATABRICKS_CLIENT_ID` and `DATABRICKS_CLIENT_SECRET` in each environment). Valid 90 days; run it again to rotate:
-   ```bash
-   make sp-secrets TARGETS=github SECRETS_REPO=<owner>/databricks-lakehouse-demo-jobs
-   ```
-4. Push this repo. This starts `ci.yml`. Then publish the platform release the jobs repo pins (the version in `pyproject.toml`; `platform-release.yml` builds the wheel and attaches it to a GitHub release):
+1. Register the domain (environments, secrets, the prod reviewer, the `DOMAIN_REPOS` variable and the jobs repo's `dispatch` environment): follow [docs/RUNBOOK.md](docs/RUNBOOK.md), "Register a domain".
+2. Push this repo. This starts `ci.yml`. Then publish the platform release the jobs repo pins (the version in `pyproject.toml`; `platform-release.yml` builds the wheel and attaches it to a GitHub release):
    ```bash
    git push -u origin main
    git tag platform-v<version> origin/main && git push origin platform-v<version>
    ```
-5. Push the jobs repo. This starts its `ci`, and its `deploy` applies the staging project Terraform, deploys staging and runs the job there; that first run reads any source keys from the `<domain>_staging` scope (section 4, step 9). Open a pull request from a test branch to watch the checks run:
-   ```bash
-   cd ../databricks-lakehouse-demo-jobs && git push -u origin main
-   ```
-6. Release to prod once staging has passed for the commit on the jobs repo's `main`: tag it there. Its `release` workflow checks that staging passed for that exact commit, then applies the prod project Terraform and deploys the bundle to prod, without running the job:
+3. Push the jobs repo. Its `ci` checks the job folders, and its `deploy` dispatches `domain-deploy.yml`, which deploys staging and runs the job there; that first run reads any source keys from the `<domain>_staging` scope (section 4, step 9).
+4. Release to prod once staging has passed for the commit on the jobs repo's `main`: tag it there. Its `release` dispatches `domain-release.yml`, which checks that staging passed for that exact commit, waits for the reviewer and deploys the bundle to prod, without running the job:
    ```bash
    git tag v0.1.0 origin/main && git push origin v0.1.0
    ```
    Then start the prod job from the Jobs page, or from a consumer app that has `CAN_MANAGE_RUN` on it.
 
-Secrets and variables the jobs repo's workflows read:
+Secrets and variables, in this repo (see the RUNBOOK for the commands):
 
 | Name | Kind | Scope | Value |
 |---|---|---|---|
-| `DATABRICKS_HOST` | Secret | Jobs repo | Same as `.env` |
-| `TF_STATE_BUCKET`, `AWS_REGION` | Secret | Jobs repo | Same as `.env` |
-| `ALERT_EMAIL` | Secret | Jobs repo | Same as `TF_VAR_alert_email`; receives job failure emails |
-| `DATABRICKS_CLIENT_ID`, `DATABRICKS_CLIENT_SECRET` | Secret | Jobs repo environments `staging` and `prod` | Set by `make sp-secrets TARGETS=github SECRETS_REPO=...`; valid 90 days |
-| `APP_APPLICATION_ID` | Variable | Jobs repo | Application ID of `sp_<project>_app`; lets a consumer app run the prod job |
-
-This repo needs no secret: `ci.yml` and `platform-release.yml` use only the job's `GITHUB_TOKEN`.
+| `DATABRICKS_HOST`, `ALERT_EMAIL` | Secret | Environments `<domain>-staging` and `<domain>-prod` | Workspace URL; the address that receives job failure emails |
+| `DATABRICKS_CLIENT_ID`, `DATABRICKS_CLIENT_SECRET` | Secret | Environments `<domain>-staging` and `<domain>-prod` | Set by `make sp-secrets TARGETS=github`; valid 90 days |
+| `DOMAIN_REPOS` | Variable | This repo | JSON object `{"<owner>/<jobs repo>": "<domain>"}` |
+| `PLATFORM_DISPATCH_TOKEN` | Secret | Jobs repo, environment `dispatch` | Fine-grained token for this repo only (Actions: read and write) |
 
 | Repo | Trigger | Workflow | What happens |
 |---|---|---|---|
-| This repo | Pull request and push to `main` | `ci.yml` | Jobs `python` (`make check`), `spark` (local Spark tests), `gitleaks`, `terraform` (fmt and validate, all stacks), `frontend` (lint, typecheck, tests; leaves with the app); all five are required to merge |
+| This repo | Pull request and push to `main` | `ci.yml` | Jobs `python` (`make check`), `spark` (local Spark tests), `gitleaks`, `terraform` (fmt and validate, all stacks), `frontend` (lint, typecheck, tests; leaves with the app), `actionlint` |
 | This repo | Push of a `platform-v*` tag | `platform-release.yml` | Check the tag equals `platform-v` plus the `pyproject.toml` version, run `make check`, build the wheel and attach it to a GitHub release |
-| This repo | Called by the jobs repo | `jobs-ci.yml`, `jobs-deploy.yml`, `jobs-release.yml` | Reusable (`workflow_call`, input `platform_version`): the checks, the staging deploy and the prod release of a jobs repo |
-| Jobs repo | Pull request and push to `main` | `ci` | Validate the job folders, check `resources/` is current, run the job tests |
-| Jobs repo | Push to `main`, or a manual run | `deploy` | Plan the **staging** project Terraform, run the plan guard, apply it, deploy the bundle, run the job and write the context graph, all as the staging service principal; the run must end `SUCCESS` |
-| Jobs repo | Push of a `v*` tag, or a manual run with an older tag (rollback) | `release` | Check the tagged commit is on `main` and passed staging, then plan, guard and apply the **prod** project Terraform and deploy the bundle, as the prod service principal (no job run). On GitHub Free, required reviewers on the `prod` environment need a public repository; add one when you make the repository public |
+| This repo | Called by the jobs repo | `jobs-ci.yml` | Reusable (`workflow_call`, input `platform_ref`): validate the job folders, check `resources/` is current, check the bundle against the allow-list, run the job tests; no secret |
+| This repo | Dispatched by the jobs repo (`repo`, `sha`) | `domain-deploy.yml` | Job `checks` (no environment): sha on `main`, registered domain, validate, generate with no diff, bundle allow-list. Job `staging`: deploy the bundle as the staging robot, run the pipeline for the commit (must end `SUCCESS`), then the context job |
+| This repo | Dispatched by the jobs repo (`repo`, `tag`) | `domain-release.yml` | Job `checks`: the tag is on `main`, same static checks. Job `verify`: staging passed for that commit. Job `deploy` (the `<domain>-prod` reviewer approves): deploy the bundle to prod, run nothing |
+| Jobs repo | Pull request and push to `main` | `ci` | Calls `jobs-ci.yml` |
+| Jobs repo | Push to `main`, or a manual run | `deploy` | Dispatches `domain-deploy.yml` for the commit |
+| Jobs repo | Push of a `v*` tag, or a manual run with an older tag (rollback) | `release` | Dispatches `domain-release.yml` for the tag |
 
 On GitHub, a CI run of this repo takes about 10 minutes: the `spark` job is the longest (10 min 23 s on the v1.0.0 docs PR); `python`, `terraform` and `frontend` take under a minute each.
 

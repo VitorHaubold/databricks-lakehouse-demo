@@ -1,0 +1,166 @@
+name: domain-deploy
+
+# Deploys a domain's jobs repo to staging, from this repo. The jobs repo holds no Databricks
+# secret: its deploy.yml dispatches this workflow with the repo and the commit sha, and this
+# repo's `<domain>-staging` environment holds the staging robot's secrets. Manual fallback:
+#   gh workflow run domain-deploy.yml -f repo=<owner>/<jobs repo> -f sha=<40-character sha>
+# The repo variable DOMAIN_REPOS maps each registered repo to its domain:
+#   {"<owner>/<jobs repo>": "<domain>"}
+# The workflow run is the record that staging passed for the sha; domain-release.yml reads it
+# from the pipeline job's runs.
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: The domain's jobs repo, owner/name
+        type: string
+        required: true
+      sha:
+        description: The commit to deploy, 40 hex characters, on main of that repo
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+# Two merges never deploy staging at once; the second waits.
+concurrency:
+  group: domain-deploy-${{ inputs.repo }}
+  cancel-in-progress: false
+
+jobs:
+  # No environment and no secret: the static checks run before anything holds a credential.
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      domain: ${{ steps.domain.outputs.domain }}
+      project: ${{ steps.domain-checks.outputs.project }}
+      version: ${{ steps.domain-checks.outputs.version }}
+      has_app: ${{ steps.domain-checks.outputs.has_app }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the sha and the registered domain
+        id: domain
+        env:
+          REPO: ${{ inputs.repo }}
+          SHA: ${{ inputs.sha }}
+          DOMAIN_REPOS: ${{ vars.DOMAIN_REPOS }}
+        run: |
+          python3 scripts/deploy_checks.py check-sha "$SHA" > /dev/null
+          echo "domain=$(python3 scripts/deploy_checks.py domain-for "$REPO" "$DOMAIN_REPOS")" >> "$GITHUB_OUTPUT"
+      # compare/<sha>...main is "ahead" when main is past the sha and "identical" when it is the sha.
+      - name: Check the sha is on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ inputs.repo }}
+          SHA: ${{ inputs.sha }}
+        run: |
+          status=$(gh api "repos/$REPO/compare/$SHA...main" --jq .status)
+          case "$status" in
+            ahead|identical) ;;
+            *) echo "::error::$SHA is not on main of $REPO (compare says $status)"; exit 1 ;;
+          esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.repo }}
+          ref: ${{ inputs.sha }}
+          path: domain-repo
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - id: domain-checks
+        uses: ./.github/actions/domain-checks
+        with:
+          domain: ${{ steps.domain.outputs.domain }}
+
+  staging:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: ${{ needs.checks.outputs.domain }}-staging
+    env:
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+      ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+      PROJECT: ${{ needs.checks.outputs.project }}
+      VERSION: ${{ needs.checks.outputs.version }}
+      HAS_APP: ${{ needs.checks.outputs.has_app }}
+      SHA: ${{ inputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.repo }}
+          ref: ${{ inputs.sha }}
+          path: domain-repo
+          persist-credentials: false
+      - uses: databricks/setup-cli@2da6132749245fbffb3c10d57cec219de3669967 # v1.26.0
+        with:
+          version: 1.28.0  # the CLI version verified locally
+      # The robot is sp_<project>_staging; its application id is what the bundle runs as and what a
+      # run it starts records as creator.
+      - name: Look up the robots
+        run: |
+          lookup() {
+            databricks service-principals list --filter "displayName eq $1" -o json \
+              | jq -re 'if length == 1 then .[0].applicationId else error("expected one service principal") end'
+          }
+          echo "ROBOT=$(lookup "sp_${PROJECT}_staging")" >> "$GITHUB_ENV"
+          app=""
+          if [ "$HAS_APP" = true ]; then app=$(lookup "sp_${PROJECT}_app"); fi
+          echo "APP_ID=$app" >> "$GITHUB_ENV"
+      - name: Validate the bundle
+        working-directory: domain-repo
+        run: >
+          databricks bundle validate -t staging
+          --var platform_version="$VERSION"
+          --var run_as_application_id="$ROBOT"
+          --var app_application_id="$APP_ID"
+          --var notification_email="$ALERT_EMAIL"
+      - name: Deploy the bundle
+        working-directory: domain-repo
+        run: >
+          databricks bundle deploy -t staging
+          --var platform_version="$VERSION"
+          --var run_as_application_id="$ROBOT"
+          --var app_application_id="$APP_ID"
+          --var notification_email="$ALERT_EMAIL"
+      # bundle run exits 0 when the run ends SUCCESS_WITH_FAILURES, so the step after it asks the
+      # same question domain-release asks: a SUCCESS run of this commit, started by the robot.
+      - name: Run the pipeline job for the commit
+        working-directory: domain-repo
+        run: >
+          databricks bundle run -t staging
+          --var platform_version="$VERSION"
+          --var run_as_application_id="$ROBOT"
+          --var app_application_id="$APP_ID"
+          --var notification_email="$ALERT_EMAIL"
+          --params "commit=$SHA"
+          "${PROJECT}_pipeline"
+      - name: Check the pipeline run ended SUCCESS
+        run: |
+          job_id=$(databricks jobs list --name "${PROJECT}_pipeline" -o json | jq -re 'if length == 1 then .[0].job_id else error("expected one job") end')
+          databricks jobs list-runs --job-id "$job_id" --limit 25 -o json > "$RUNNER_TEMP/runs.json"
+          python3 scripts/deploy_checks.py staging-passed "$RUNNER_TEMP/runs.json" --sha "$SHA" --robot "$ROBOT"
+      # The job graph of the jobs now deployed, written to staging's ops tables.
+      - name: Write the context graph
+        working-directory: domain-repo
+        run: >
+          databricks bundle run -t staging
+          --var platform_version="$VERSION"
+          --var run_as_application_id="$ROBOT"
+          --var app_application_id="$APP_ID"
+          --var notification_email="$ALERT_EMAIL"
+          "${PROJECT}_context"

@@ -37,7 +37,7 @@ If unsure which bucket a change is in, treat it as Vitor's.
 - `frontend/`: the Next.js app.
 - `scripts/`: repo scripts run from a laptop (`create_catalogs.py`, `sp_secrets.py`, `plan_guard.py`). Not imported by the Python packages.
 - `tests/`: cross-module tests only (`tests/spark/` local Spark integration on hand-made data, `tests/fixtures/jobs/` two tiny job folders for them, `tests/test_codeowners.py`). Module tests live in their module.
-- `.github/workflows/`: `ci.yml`, `platform-release.yml` (a `platform-v*` tag publishes the wheel), and the three reusable workflows `jobs-ci.yml`, `jobs-deploy.yml` and `jobs-release.yml` that the jobs repo calls. `.github/CODEOWNERS`: who reviews each area (the jobs repo has its own).
+- `.github/workflows/`: `ci.yml`, `platform-release.yml` (a `platform-v*` tag publishes the wheel), the reusable `jobs-ci.yml` that the jobs repo calls, and `domain-deploy.yml` and `domain-release.yml`, which a jobs repo dispatches (its own repo holds no Databricks secret; the platform repo's environments `<domain>-staging` and `<domain>-prod` do), with the static checks in `.github/actions/domain-checks/` and `scripts/deploy_checks.py`. `.github/CODEOWNERS`: who reviews each area (the jobs repo has its own).
 - Local only, gitignored: `.env`, `data/`, `reports/`, `prep/`, `.databricks/`, Terraform state.
 
 Nothing else goes at the top level without a line in `docs/DECISIONS.md`.
@@ -98,7 +98,7 @@ The goal is a repo that stays small and readable as it grows. These rules apply 
 ## Data platform rules
 
 - Follow `docs/NAMING.md` exactly. No new catalogs, schemas or identities without a decision entry.
-- Develop against `dev` only. Staging and prod are deployed by the jobs repo's CI (which calls this repo's reusable workflows) or by Vitor.
+- Develop against `dev` only. Staging and prod are deployed by this repo's `domain-deploy.yml` and `domain-release.yml` (dispatched by the jobs repo's CI) or by Vitor.
 - Everything simulated is labeled (`sim_` tables, `data_source = 'SIMULATED'`). Docs quote only numbers measured in this repo; otherwise leave a placeholder.
 - Respect the Free Edition limits in `docs/LIMITATIONS_LOG.md`. When you hit a new one, add a row with the exact error text and the workaround, and tell Vitor.
 - Don't run the full pipeline more than needed: the workspace has a daily compute quota.

@@ -134,13 +134,12 @@ tf-shared: tf-plan-shared ## Apply the guarded shared plan (Vitor only)
 
 TARGETS ?= env,github
 
-# SECRETS_REPO=<owner>/<jobs repo> puts the staging and prod secrets into the jobs repo, which deploys them.
-# The project (sp_<project>_*) comes from JOBS_ROOT's platform.yml.
-sp-secrets: ## Create SP OAuth secrets into .env and GitHub; SECRETS_REPO= picks the repo (Vitor only)
+# The staging and prod secrets go into the platform repo's environments <domain>-staging and <domain>-prod
+# (TF_VAR_github_repository, or REPO=<owner>/<platform repo>). Domain and project come from JOBS_ROOT's platform.yml.
+sp-secrets: ## Create SP OAuth secrets into .env and the platform repo's GitHub environments for JOBS_ROOT's domain (Vitor only)
 	$(MAKE) require-jobs-root JOBS_ROOT=$(JOBS_ROOT)
-	$(MAKE) require-DATABRICKS_CONFIG_PROFILE $(if $(and $(findstring github,$(TARGETS)),$(if $(SECRETS_REPO),,x)),require-TF_VAR_github_repository)
-	project=$$($(READ_SETTING) "$(JOBS_ROOT)" project) \
-	&& uv run python scripts/sp_secrets.py --project "$$project" --targets $(TARGETS) $(if $(SECRETS_REPO),--repo $(SECRETS_REPO))
+	$(MAKE) require-DATABRICKS_CONFIG_PROFILE $(if $(and $(findstring github,$(TARGETS)),$(if $(REPO),,x)),require-TF_VAR_github_repository)
+	uv run python scripts/sp_secrets.py --jobs-root "$(JOBS_ROOT)" --targets $(TARGETS) $(if $(REPO),--repo $(REPO))
 
 replay: ## Release one staged weekly sales file (WEEK=1..4) into the sales_feed folder of ENV's landing volume (domain from JOBS_ROOT)
 	$(MAKE) require-env-value ENV=$(ENV)
