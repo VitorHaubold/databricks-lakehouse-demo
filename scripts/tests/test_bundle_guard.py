@@ -228,3 +228,13 @@ def test_files_accepts_pinned_variable_values(root):
     edit(root, set_key("variables", "run_as_application_id", "default", value=""))
     edit(root, set_key("targets", "dev", "variables", "domain", value="sample_retail"))
     assert check(root) == []
+
+
+def test_files_requires_env_on_every_target(root):
+    edit(root, lambda data: data["targets"]["staging"]["variables"].pop("env"))
+    assert any("targets.staging.variables.env: required" in line for line in check(root))
+
+
+def test_files_requires_includes_under_resources(root):
+    edit(root, lambda data: data["include"].append("other/*.yml"))
+    assert any("must start with resources/" in line for line in check(root))

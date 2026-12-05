@@ -172,7 +172,7 @@ SELECT event_time, user_identity.email AS actor, action_name,
        request_params['changes'] AS changes
 FROM system.access.audit
 WHERE service_name = 'unityCatalog'
-  AND action_name IN ('updatePermissions', 'updateSharePermissions')
+  AND action_name = 'updatePermissions'
   AND event_time >= current_timestamp() - INTERVAL 7 DAYS
 ORDER BY event_time DESC;
 ```

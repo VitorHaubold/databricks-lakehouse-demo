@@ -26,7 +26,7 @@ _REFERENCE = re.compile(
     re.I,
 )
 _TABLE_CALL = re.compile(
-    r"\b(?:table|saveAsTable|toTable|forName|insertInto)\(\s*[\"']([\w.]+)[\"']"
+    r"\b(?:table|saveAsTable|toTable|forName|insertInto)\(\s*[fF]?[\"']([\w.]+)[\"']"
 )
 _TEMP_VIEW = re.compile(
     r"\b(?:createOrReplaceTempView|createTempView|createOrReplaceGlobalTempView|"

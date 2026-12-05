@@ -61,6 +61,14 @@ def check_resources(resources, where, out, *, top, domain):
                     check_permissions(perms, f"{at}.permissions", domain, out, extra)
 
 
+def check_required(name, target, where, out):
+    """What the main file's targets must set: `variables.env`, and `run_as` in staging and prod."""
+    if name in TARGETS and "env" not in (target.get("variables") or {}):
+        out.append(f"{where}.variables.env: required, {name}")
+    if name in ("staging", "prod") and "run_as" not in target:
+        out.append(f"{where}.run_as: required, {RUN_AS}")
+
+
 def check_target(name, target, where, out, domain, *, main):
     target = allowed(target, TARGET_KEYS, where, out)
     if name not in TARGETS:
@@ -73,8 +81,8 @@ def check_target(name, target, where, out, domain, *, main):
     allowed(target.get("workspace", {}), {"root_path"}, f"{where}.workspace", out)
     if "run_as" in target and target["run_as"] != RUN_AS:
         out.append(f"{where}.run_as: must be {RUN_AS}")
-    if main and name in ("staging", "prod") and "run_as" not in target:
-        out.append(f"{where}.run_as: required, {RUN_AS}")
+    if main:
+        check_required(name, target, where, out)
     extra = []
     if name == "dev":
         extra = [
@@ -128,6 +136,9 @@ def included(root, patterns, out):
             out.append(
                 f"databricks.yml: include {pattern!r} must be a relative path inside the bundle"
             )
+            continue
+        if not pattern.startswith("resources/"):
+            out.append(f"databricks.yml: include {pattern!r} must start with resources/")
             continue
         matches = sorted(glob.glob(str(root / pattern), recursive=True, include_hidden=True))
         if not matches:
