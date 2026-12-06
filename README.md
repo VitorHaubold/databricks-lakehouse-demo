@@ -4,11 +4,12 @@
 
 A general Databricks lakehouse platform, built entirely as code: Terraform, Databricks Asset Bundles and GitHub Actions. It has no domain of its own; two settings, `domain` and `project`, name everything.
 A data engineer adds a job by writing PySpark and SQL in a numbered folder. The platform generates the job, enforces the rules, deploys it through staging and releases it to prod.
-[databricks-lakehouse-demo-jobs](https://github.com/VitorHaubold/databricks-lakehouse-demo-jobs) is the sample domain (`sample_retail`) running on it, live in staging and prod.
+[databricks-lakehouse-demo-jobs](https://github.com/VitorHaubold/databricks-lakehouse-demo-jobs) is the sample domain (`sample_retail`), a retail stockout pipeline that deploys through this platform to staging and prod.
 
 ## Architecture
 
 Two repositories. This one is the platform: the `lakehouse-platform` wheel, the Terraform stacks and the deploy workflows. A jobs repo is a domain: its jobs, its bundle and a `platform.yml` that pins a platform release. The jobs repo holds no Databricks secret; it asks the platform to deploy.
+`lakehouse-context` is a local MCP server that gives an editor's assistant the job rules and the table graph.
 
 ```mermaid
 flowchart LR
@@ -21,8 +22,8 @@ flowchart LR
     TF["Terraform: aws/bootstrap, aws/main,<br/>databricks/shared, databricks/domain"]
   end
   subgraph UC["Unity Catalog: 12 layer catalogs"]
-    B["env_bronze<br/>source job schemas"] --> S["env_silver<br/>domain schema"] --> G["env_gold<br/>domain + mart schemas"]
-    O["env_ops<br/>runs, quality, quarantine"]
+    B["&lt;env&gt;_bronze<br/>source job schemas"] --> S["&lt;env&gt;_silver<br/>domain schema"] --> G["&lt;env&gt;_gold<br/>domain + mart schemas"]
+    O["&lt;env&gt;_ops<br/>runs, quality, quarantine"]
   end
   J -->|pins a release| W
   J -->|merge or tag dispatches| D
@@ -30,16 +31,18 @@ flowchart LR
   TF -->|catalogs, robots, grants, scopes| UC
 ```
 
+`<env>` is dev, staging or prod.
+
 ![Staging pipeline run](docs/images/pipeline-run.png)
 
-One orchestrator job per domain runs every source, conformed and mart job in order and ends with `dq_checks`: quality rules, schema drift against the `CREATE` statements in code, and the consumer contract. The design, with its trade-offs, is in [docs/DESIGN.md](docs/DESIGN.md).
+One orchestrator job per domain runs every source, conformed and mart job in order and ends with `dq_checks`, a final task that fails the run on a broken quality rule, schema drift against the `CREATE` statements in code, or a broken consumer contract. The design, with its trade-offs, is in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Governance
 
 - **Code holds infrastructure.** Terraform defines the catalogs, the warehouse list, the robots (`sp_<project>_staging`, `_prod`), their grants and the secret scopes. A plan guard refuses deletes, replaces and off-pattern names.
 - **The UI holds people.** Admins manage users, groups and their data grants in the Databricks UI; `system.access.audit` records it. Terraform never manages a group or a person's grant.
 - **The deploy rule lives in this repo.** The jobs repo dispatches `domain-deploy` and `domain-release` here, where the credentials are. Engineers can't change the rule, and the domain repo holds no Databricks secret.
-- **Four personas.** Admin; engineer (all privileges in dev, read in staging and prod); analyst (read `prod_gold`); viewer (a mart's views). Admins bypass the model, so the persona tests use two test users.
+- **Four personas.** Admin; engineer (all privileges in dev, read in staging and prod); analyst (read `prod_gold`); viewer (a mart's views). Admins can read everything, so access is tested with two non-admin users.
 - **Drift is detected, then decided.** `terraform plan -refresh-only` shows a hand edit; the fix is to write it in code or let the apply revert it ([drift exercise](docs/RUNBOOK.md#drift-exercise)). `dq_checks` catches drift in tables.
 
 ![Layer catalogs](docs/images/catalogs.png)

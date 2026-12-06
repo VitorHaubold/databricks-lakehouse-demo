@@ -58,12 +58,5 @@ next-env.d.ts
 .idea/
 .DS_Store
 
-# Coding-agent and editor configuration stays local (each person keeps their own)
-CLAUDE.md
-.claude/
-.cursor/
+# Editor configuration stays local
 .vscode/
-.mcp.json
-# Agent design notes and plans: working files, not part of the project
-docs/superpowers/
-.superpowers/

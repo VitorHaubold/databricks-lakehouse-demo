@@ -123,7 +123,7 @@ For a new workspace and AWS account. A platform admin runs the applies. Every ap
       1. Run the prod jobs that were created (the source jobs first).
       2. Re-run the failed `deploy` job of the same `domain-release` run (`gh run rerun <run id> --failed`) and approve it again. It deploys the same verified commit and creates the next layer of jobs.
       3. Repeat until the deploy succeeds, then start the pipeline.
-    - On 2026-12-05 the sample domain needed three deploys: after `m5`, after `open_meteo` and `conformed_dimensions`, and then the rest. Later releases don't need this, because the tables exist.
+    - The sample domain needed three deploys: after `m5`, after `open_meteo` and `conformed_dimensions`, and then the rest. Later releases don't need this, because the tables exist.
 
 Check at the end: the persona tests in [GOVERNANCE.md](GOVERNANCE.md), "Check it yourself".
 
@@ -147,7 +147,7 @@ The bundle deploys to `dev` from a laptop only. `bundle run` of the pipeline sta
    git fetch origin && git tag v0.3.0 origin/main && git push origin v0.3.0   # in the jobs repo
    ```
    `release.yml` dispatches `domain-release.yml` in the platform repo, which refuses a tag whose commit is not on `main` or has no `SUCCESS` staging run of that commit, then waits for the `<domain>-prod` environment's reviewer and deploys exactly that commit to prod.
-4. Start the prod job (the Jobs page, or a consumer app's run button).
+4. Start the prod job (the Jobs page).
 
 To roll back, deploy an older tag: `gh workflow run domain-release.yml -R <owner>/databricks-lakehouse-demo -f repo=<owner>/databricks-lakehouse-demo-jobs -f tag=v0.2.0`, then run the job. Data written by the newer version stays; re-run the affected tasks after the rollback if it changed table contents.
 
@@ -329,7 +329,3 @@ It leaves:
 - **The state bucket** (`lakehouse-platform-tfstate-<account id>`). It is versioned and has `force_destroy = false`: empty all object versions, then `terraform -chdir=infra/aws/bootstrap destroy`.
 
 A Free Edition workspace costs nothing while idle. Delete the GitHub repository if you no longer need it.
-
-### The v2 teardown (2026-12-06, historical)
-
-The previous version of the platform was removed by name, not with `terraform destroy`: its Terraform state also held the shared Serverless Starter Warehouse, so a destroy would have deleted the warehouse the current platform runs on. Its jobs, catalogs, scopes, principals, groups, GitHub environments and AWS resources went one by one, and the old state went with its bucket. Only the GitHub OIDC provider stayed, because other projects in the AWS account may trust it.
