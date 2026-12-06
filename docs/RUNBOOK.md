@@ -31,6 +31,11 @@ For a new workspace and AWS account, or after "Tear down v2". Vitor runs the app
     - Dev, from the jobs repo: `databricks bundle deploy -t dev $BUNDLE_VARS`, then `databricks bundle run -t dev $BUNDLE_VARS <project>_pipeline`.
     - Staging: merge a pull request in the jobs repo. Its `deploy` dispatches `domain-deploy.yml`, which deploys and runs the pipeline. It must end `SUCCESS`.
 13. **First prod run.** Tag the commit staging passed (`git tag v0.1.0 origin/main && git push origin v0.1.0` in the jobs repo), approve the `<domain>-prod` environment, then start the pipeline (a prod deploy runs nothing): `databricks jobs list --output json | jq '.[] | select(.settings.name | endswith("<project>_pipeline")) | .job_id'` finds the id, then `databricks jobs run-now <job id>`. Check `result_state` is `SUCCESS`.
+    - **The first release of a domain needs a bootstrap.** Prod's table triggers are on (`UNPAUSED`), and Databricks refuses to create a job whose trigger names a table that doesn't exist yet (`The table '<env>_silver.<domain>.<table>' does not exist`). Staging doesn't hit it, because its triggers are paused. The first prod deploy therefore creates only the jobs whose triggers it can resolve. Then, in order:
+      1. Run the prod jobs that were created (the source jobs first).
+      2. Re-run the failed `deploy` job of the same `domain-release` run (`gh run rerun <run id> --failed`) and approve it again. It deploys the same verified commit and creates the next layer of jobs.
+      3. Repeat until the deploy succeeds, then start the pipeline.
+    - On 2026-12-05 the sample domain needed three deploys: after `m5`, after `open_meteo` and `conformed_dimensions`, and then the rest. Later releases don't need this, because the tables exist.
 
 Check at the end: the persona tests in [GOVERNANCE.md](GOVERNANCE.md), "Check it yourself", and `make tf-plan-domain` and `make tf-plan-shared` both say `No changes.`
 
