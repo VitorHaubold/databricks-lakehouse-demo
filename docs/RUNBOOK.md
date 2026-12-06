@@ -197,16 +197,15 @@ A job reads its key by the name in its code, `<source_system>_<name>`. A run tha
 
 ## Tear down v2
 
-Vitor only: every step below is destructive or applies infrastructure. Do it after v3 is green (staging `SUCCESS`, a prod tag deployed, persona tests passed). v2 used the catalogs `<env>_supply_chain`, the robots `sp_stockout_radar_*`, the scopes `supply_chain_<env>`, the App `mcp-stockout-context` and AWS resources `stockout-radar-*`.
+Done on 2026-12-06. The v2 Terraform stacks were **not** destroyed with Terraform. The v2 `databricks/platform` state also held the Serverless Starter Warehouse (`databricks_sql_endpoint.starter`) and its access list, which the v3 shared stack now owns, so a `terraform destroy` there would have deleted the warehouse v3 runs on. Instead, every v2 object was deleted by name, and the v2 states went away with their bucket:
 
-1. **Old jobs.** From the v2 checkout of the jobs repo (or its last v2 commit), `databricks bundle destroy -t staging` and `-t prod`, with the variables its deploy passed, then `-t dev`. This removes the old jobs, schemas and volumes the bundles deployed.
-2. **The App.** `databricks apps delete mcp-stockout-context`. The nightly restart job `stockout_radar_context_app_restart` goes with the bundle or with step 5.
-3. **The old catalogs.** In the SQL editor, for each env: `DROP CATALOG IF EXISTS <env>_supply_chain CASCADE;`. Check `SHOW CATALOGS` first: this deletes data.
-4. **The old robots and scopes.** Delete the service principals `sp_stockout_radar_staging`, `sp_stockout_radar_prod` and `sp_stockout_radar_app` (Settings, Identity and access, Service principals), and the scopes `supply_chain_dev`, `supply_chain_staging` and `supply_chain_prod`: `databricks secrets delete-scope <scope>`. Then drop their application ids from `TF_VAR_extra_warehouse_principals`, run `make tf-plan-shared` and apply with `make tf-shared`.
-5. **The v2 Terraform stacks.** Destroy them from the v2 commit: the `databricks/project` stacks (dev, staging, prod), then `databricks/platform`, with the v2 backend config; then the AWS stack `aws/main` of v2 (the GitHub role and the budget).
-6. **The v2 AWS state bucket.** `stockout-radar-tfstate-<account id>`. It is versioned: empty every object version, then destroy the v2 bootstrap, from the v2 commit, with its saved state: `terraform -chdir=infra/aws/bootstrap destroy -state=terraform.tfstate.v2`. Only resources named `stockout-radar-*` belong to v2; the account hosts other projects.
-7. **GitHub.** Delete the old environments `staging` and `prod` of the platform repo and of the jobs repo (`gh api -X DELETE repos/<owner>/<repo>/environments/<name>`), and their secrets with them.
-8. **`/Workspace/Shared/.bundle`.** The v2 deploys left it. As an admin, delete it in the workspace UI (Workspace, Shared) or with `databricks workspace delete /Workspace/Shared/.bundle --recursive`. Shared stays readable by everyone and writable by admins only ([GOVERNANCE.md](GOVERNANCE.md)).
+1. **Jobs:** the 13 jobs created by the v2 robots (`databricks jobs delete`), and the App `mcp-stockout-context` (`databricks apps delete`), whose principal went with it.
+2. **Data:** `DROP CATALOG <env>_supply_chain CASCADE` for dev, staging and prod.
+3. **Identities:** the scopes `supply_chain_<env>`, the principals `sp_stockout_radar_{staging,prod,app}` and their home folders, the groups `supply_chain_{engineers,analysts}`, and `/Workspace/Shared/.bundle`.
+4. **GitHub:** the old `staging` and `prod` environments of both repos, and their secrets with them.
+5. **AWS** (only names starting with `stockout-radar-`): the budget, the SNS topic, the IAM role `stockout-radar-github-actions`, and the state bucket `stockout-radar-tfstate-<account id>` (every version, then the bucket).
+   - The GitHub OIDC provider `token.actions.githubusercontent.com` was **kept**. There is one per account, it has no prefix, and other projects in the account may trust it. Delete it by hand only if nothing else uses it.
+6. **Warehouse list:** `TF_VAR_extra_warehouse_principals` went empty, and `make tf-plan-shared` showed `No changes`, because Databricks drops deleted principals from the list itself.
 
 ## Teardown
 
