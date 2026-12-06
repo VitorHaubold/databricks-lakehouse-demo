@@ -74,6 +74,8 @@ Three layers ([GOVERNANCE.md](GOVERNANCE.md) has the matrix, the UI steps and th
 | Deploy rule (platform workflows) | What a jobs repo may ship and when |
 | UI | Users, groups, membership and people's data grants, recorded in `system.access.audit` |
 
+`app` is an optional `platform.yml` key for a domain with a separate consumer app; the sample domain has none.
+
 - Four personas: admin, engineer, analyst, viewer. Engineers get all privileges in dev and read in staging and prod. Analysts read `prod_gold`. Viewers read a mart's views.
 - A robot has `USE_CATALOG` and `CREATE_SCHEMA` on its environment's four catalogs, owns what it creates and has no `MANAGE`. It can grant on what it owns; the audit log detects that.
 - Schemas and volumes in the bundle carry no `grants`, so a deploy leaves UI grants alone.

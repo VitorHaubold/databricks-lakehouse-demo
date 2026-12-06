@@ -150,7 +150,7 @@ jobs:
           --var run_as_application_id="$ROBOT"
           --var app_application_id="$APP_ID"
           --var notification_email="$ALERT_EMAIL"
-      # Deploy only: prod data changes at the next prod run (the app's Run pipeline or the Jobs page).
+      # Deploy only: prod data changes at the next prod run (start the job from the Jobs page).
       - name: Deploy the bundle
         run: >
           databricks bundle deploy -t prod

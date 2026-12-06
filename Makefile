@@ -140,7 +140,7 @@ sp-secrets: ## Create SP OAuth secrets into .env and the platform repo's GitHub 
 	$(MAKE) require-DATABRICKS_CONFIG_PROFILE $(if $(and $(findstring github,$(TARGETS)),$(if $(REPO),,x)),require-TF_VAR_github_repository)
 	uv run python scripts/sp_secrets.py --jobs-root "$(JOBS_ROOT)" --targets $(TARGETS) $(if $(REPO),--repo $(REPO))
 
-replay: ## Release one staged weekly file (SOURCE=<source job> WEEK=1..4 ENV=) in ENV_bronze's landing volume; the _feed/sales_feed layout is the sample domain's; moves to the jobs repo after v3
+replay: ## Release one staged weekly file (SOURCE=<source job> WEEK=1..4 ENV=) in ENV_bronze's landing volume; the _feed/sales_feed layout is the sample domain's
 	$(MAKE) require-env-value ENV=$(ENV)
 	@test -n "$(SOURCE)" || { echo "SOURCE is empty. Example: make replay SOURCE=m5 ENV=dev WEEK=1" >&2; exit 1; }
 	$(MAKE) require-DATABRICKS_CONFIG_PROFILE

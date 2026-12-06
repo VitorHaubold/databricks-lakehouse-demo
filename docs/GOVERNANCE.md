@@ -245,8 +245,8 @@ Run the first group as an admin, the second as the persona's test account.
 |---|---|---|
 | 2026-11-29 | Any workspace user could change what the prod job runs: staging and prod deployed to `/Workspace/Shared/.bundle`, where every user had `CAN_MANAGE`. | Deploy into the robot's own folder. |
 | 2026-11-29 | The staging gate promoted a run where a task had failed (`SUCCESS_WITH_FAILURES`). | The deploy requires `result_state` `SUCCESS`. |
-| 2026-12-05 | Review of the live workspace: analysts couldn't run anything without the warehouse; engineers held `CAN_MANAGE` on it; engineers could upload to staging and prod landing volumes; the App's principals were missing from the authoritative lists; admins sat in the engineers group. | `warehouse_groups` in `platform.yml`; engineers `CAN_USE`; `WRITE_VOLUME` on `dev_bronze` only; the lists are generated for every principal that exists; this matrix and its test accounts. |
+| 2026-12-05 | Review of the live workspace: analysts couldn't run anything without the warehouse; engineers held `CAN_MANAGE` on it; engineers could upload to staging and prod landing volumes; a consumer app's principal was missing from the authoritative lists; admins sat in the engineers group. | `warehouse_groups` in `platform.yml`; engineers `CAN_USE`; `WRITE_VOLUME` on `dev_bronze` only; the lists are generated for every principal that exists; this matrix and its test accounts. |
 
-## Going public (done 2026-11-30)
+## Making the repo public
 
 The repository became public with secret scanning and push protection on, a `main` ruleset (pull request, CI checks, linear history, no force pushes), a tag ruleset on `refs/tags/v*` (repository admins only), and a required reviewer on the prod environment. The full history, every pull request and the latest Actions logs were scanned for keys, account ids, workspace URLs and emails first.
