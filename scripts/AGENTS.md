@@ -15,3 +15,8 @@ Scripts that run on a laptop (started by Make targets) or in CI: `plan_guard.py`
 - `make sp-secrets` (maintainer only): `sp_secrets.py` creates a 90-day OAuth secret per service principal and writes it to `.env` and to the platform repo's GitHub environments. Secrets go to `gh secret set` on stdin, never argv. Never run it as an agent; tests use a fake CLI runner.
 - `make catalogs` (maintainer only, before `make tf-shared`): `create_catalogs.py` creates the twelve layer catalogs with SQL through the Statement API; the shared stack then imports them (Free Edition workaround, see `docs/LIMITATIONS_LOG.md`).
 - `uv run pytest scripts/tests -q`: the scripts' tests, and greps over `infra/`.
+
+## Decisions
+- Unknown resource types fail the plan guard — a new type forces a deliberate rule instead of slipping through unchecked.
+- Secrets go to `gh secret set` on stdin, never argv — argv is visible in process listings and shell history.
+- The guard's name rules are per stack and derive from each jobs root's `platform.yml` — a type is allowed only in the stack that manages it, and one guard serves any domain and project.

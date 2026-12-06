@@ -20,5 +20,11 @@ Generated jobs get the parameters `as_of_date`, `run_id`, `env`, `domain` and th
 - Be hand-edited output: generated files carry a header saying so, and the jobs repo's CI fails when the committed ones are stale.
 - Accept a `run_after` table that no job creates.
 
+## Decisions
+- The generator lives in the wheel and takes the jobs folder as a path — a platform release must hold it, and `run_after` is resolved from the job folders, so no Spark is needed.
+- A `platform.yml` `version: X.Y.Z` makes every generated job install that platform release's wheel — the jobs repo builds no wheel; one pin picks the platform.
+- A `run_after` table must be created by a job; a platform table (`ops.*`) is not accepted — finding platform tables needs Spark through `lakehouse.quality`.
+- Schemas and volumes are generated without grants, and dev gets a SQL file instead — they deploy with the jobs that use them, and grants set in the UI survive a deploy.
+
 ## Testing
 `uv run pytest lakehouse/generate -q`. Tests build tiny job folders in a temporary folder.

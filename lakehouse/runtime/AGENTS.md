@@ -20,5 +20,8 @@ What every job task shares: the `TaskContext` built once by the CLI, and the run
 - Swallow exceptions: a failed task must raise, because `python_wheel_task` ignores return values.
 - Import `lakehouse.quality`, any job or any other module.
 
+## Decisions
+- Every task runs inside `tracked`, which writes the `pipeline_runs` row (success or failed) and re-raises; `main` records a failure only if `tracked` did not — one row per execution, and a failure still fails the job.
+
 ## Testing
 `uv run pytest lakehouse/runtime -q`.

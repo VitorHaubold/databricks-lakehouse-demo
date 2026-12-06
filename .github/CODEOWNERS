@@ -1,7 +1,7 @@
 # Who reviews what (docs/GOVERNANCE.md, Review). GitHub uses the LAST matching line, so the default
-# comes first and narrower paths follow. Vitor is the only person today, so every line names him; the
+# comes first and narrower paths follow. The maintainer is the only person today, so every line names them; the
 # comment after each block names the team that would own it in a company. Review is not required
-# yet (DECISIONS #63): GitHub does not let authors approve their own pull requests.
+# yet: GitHub does not let authors approve their own pull requests.
 # The jobs live in the jobs repo (databricks-lakehouse-demo-jobs), which has its own CODEOWNERS.
 
 # Default: the platform team.
@@ -15,5 +15,3 @@
 /pyproject.toml         @VitorHaubold
 /uv.lock                @VitorHaubold
 /Makefile               @VitorHaubold
-
-# The app. Team: the app's developers.
