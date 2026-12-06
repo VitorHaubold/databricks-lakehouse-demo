@@ -369,7 +369,7 @@ Defined in `.env` (copied from `.env.example`, never committed).
 - `docs/NAMING.md`: catalog, schema, table, column and identity naming
 - `docs/DECISIONS.md`: decision log
 - `docs/LIMITATIONS_LOG.md`: Databricks Free Edition limits found and their workarounds
-- `docs/RUNBOOK.md`: build from scratch, run, release, register a domain, drift exercise, rotate secrets, tear down v2
+- `docs/RUNBOOK.md`: build from scratch, run, release, register a domain, drift exercise, rotate secrets, the record of the v2 teardown
 - `docs/GOVERNANCE.md`: who can change what in each environment, how it is enforced and how to check it
 - `docs/ADDING_A_JOB.md`: how to add or change a job (numbered notebooks and SQL plus `settings.yml`), with a worked example, in the Databricks workspace UI (a laptop is optional)
 
