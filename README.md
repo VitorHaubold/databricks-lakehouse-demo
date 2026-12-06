@@ -55,6 +55,8 @@ The matrix, exact grants, audit queries and checks: [docs/GOVERNANCE.md](docs/GO
 2. **Merge.** The platform deploys staging as the staging robot and runs the whole pipeline, tagged with the commit. It passes only if the run ends exactly `SUCCESS`.
 3. **Tag `v*`.** The platform checks that staging passed for that exact commit, waits for the prod reviewer, and deploys that commit to prod. A prod deploy runs nothing.
 
+![Staging deploy: static checks, then deploy and a full run](docs/images/staging-deploy.png)
+
 ![Prod release with approval](docs/images/release-approval.png)
 
 This repo's own CI runs lint, import rules, unit and local Spark tests, gitleaks, `terraform validate` and actionlint. Terraform is never applied by CI. Steps and rollback: [docs/RUNBOOK.md](docs/RUNBOOK.md).
