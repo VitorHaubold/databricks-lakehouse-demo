@@ -1,6 +1,6 @@
 [project]
 name = "lakehouse-platform"
-version = "3.0.0"
+version = "3.0.1"
 description = "A Databricks lakehouse platform: job folders, quality checks, a job graph and an agent context server."
 readme = "README.md"
 license = "MIT"
