@@ -21,5 +21,11 @@ Rule families (the id is what a message shows): `notebook.*` (linear notebook, p
 - Hold a rule in two places: a check that the generator or discovery enforces lives here, and they call it.
 - Take a limit from a check config, or add a rule without a text and a fix a data engineer can follow.
 
+## Decisions
+- `validate` takes `{path: text}`, not paths — the same call works for a laptop folder, a CI checkout and an agent's working copy sent over MCP.
+- A notebook cell that starts with `%sql`, `%md`, `%sh`, `%scala` or `%r` is skipped by the Python parse, and other `%` and `!` lines are blanked — magic cells must never make a valid notebook fail to parse.
+- An empty job folder is not a job, so `validate` of files cannot report it — a file dict has no empty folders.
+- Tables are named through namespace parameters and `kind` is required — under layer catalogs a bare `layer.table` resolves in the wrong catalog, and a job must not reach another job's bronze or gold.
+
 ## Testing
 `uv run pytest lakehouse/validate -q`.

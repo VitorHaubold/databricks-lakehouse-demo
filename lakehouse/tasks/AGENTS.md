@@ -19,5 +19,11 @@ The wheel's command line (`lakehouse-task`) and the glue between modules. It run
 - Swallow exceptions or return an error code: a failed task must raise.
 - Be imported by any other module (import-linter enforces it).
 
+## Decisions
+- Discovery replaces registration: `dq_checks` reads the CREATE statements and `contract.json` of every job folder — adding a job edits no shared file.
+- `dq_checks` is bound here to the merged declarations and the contract — only `tasks` sees every module, so the drift check gets its input here.
+- `--jobs-dir` is a required path and an empty folder fails loudly — a wrong path must not check nothing.
+- The tests use the hand-made folders in `tests/fixtures/jobs/` — no job folder lives in this repo.
+
 ## Testing
 `uv run pytest lakehouse/tasks -q`. Tests use the hand-made folders in `tests/fixtures/jobs/`.

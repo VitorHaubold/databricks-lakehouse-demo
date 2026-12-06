@@ -21,5 +21,10 @@ Nothing.
 - Import any other module of this repo, or `requests`, `pandas`, `pyspark`, `numpy`.
 - Hold constants that only one job uses; those live in that job.
 
+## Decisions
+- Weather-location coordinates are city centers — the sales data gives only the state, so one city per state stands in for its stores.
+- `Names` checks a schema name with a pattern instead of a fixed list — a new mart needs no edit in config; a typo in a valid name shows up as a missing table in the drift check.
+- Layer catalogs (`<env>_<layer>`), with one place spelling every catalog name including the bundle form — the generator and the tasks cannot drift apart.
+
 ## Testing
 `uv run pytest lakehouse/config -q`.

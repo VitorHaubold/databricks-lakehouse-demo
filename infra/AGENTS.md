@@ -27,6 +27,7 @@ Catalog names are built in each stack's `locals` (Terraform can't call `lakehous
 - `make tf-bootstrap|aws|domain|shared` and `make catalogs` apply (or create): maintainer only.
 
 ## Decisions
-- Each stack commits its `.terraform.lock.hcl` with hashes for linux_amd64, darwin_arm64 and darwin_amd64, so CI and laptops install the same provider build.
-- The state bucket allows TLS only and expires noncurrent versions after 30 days.
-- Layer catalogs are shared by every domain; a domain stack only adds principals, grants and scopes.
+- Each stack commits its `.terraform.lock.hcl` with hashes for linux_amd64, darwin_arm64 and darwin_amd64 — CI and laptops install the same provider build.
+- The state bucket allows TLS only and expires noncurrent versions after 30 days — hardening without cost; old state versions do not pile up.
+- CI runs no Terraform and holds no AWS role — only a person applies, so nothing in CI can change infrastructure.
+- Layer catalogs live in `databricks/shared`, and a domain stack only adds principals, grants and scopes — catalogs are shared by every domain.

@@ -22,5 +22,10 @@ The generic rule engine: splits a DataFrame into valid and quarantined rows by d
 - Know a concrete table or rule set, or read or write silver or gold tables; it writes only the `ops` tables.
 - Use Python UDFs or `collect()` unbounded data.
 
+## Decisions
+- The Spark-dependent names load lazily (PEP 562) — the validator and the context server must import without `pyspark`, and import-linter sees only static imports.
+- The declared schema is parsed from the `CREATE` statements the job already runs; there are no schema files — one source of truth. Types compare in Spark's `simpleString` form; column order and comments are not checked, since they do not break readers.
+- A quarantined row carries only its first failing rule, while `rows_failed` counts every failing rule — a row is stored once, yet results show each rule's full effect.
+
 ## Testing
 `uv run pytest lakehouse/quality -q`.

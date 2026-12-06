@@ -19,5 +19,13 @@ Three entries, so the graph code runs where Spark is not installed:
 - Run remotely: the server is local and stdio only.
 - Fail the task because lineage cannot be read.
 
+## Decisions
+- A job's `OWNS` edge points to its `volume:landing.<name>` (every `source` job has one); rules of the `settings`, `quality`, `incremental_silver` and `ownership` topics are nodes without edges — rules about a whole folder would otherwise touch every job.
+- The server reads staging as the engineer, with the working copy's `jobs/` merged over it; `merge` keeps a base table node's facts when the overlay only reads that table — staging is what passed CI, and the working copy shows jobs before they merge.
+- `job_status` finds runs by `task_name LIKE` the job name or one of its table names — `ops.pipeline_runs` has no job column.
+- Lineage adds `READS` edges from the step that writes the target table — lineage knows tables, not steps.
+- Table nodes are named by table id and the task resolves every one with `lakehouse.config.resolve`, raising instead of skipping — a silent skip hid ids that did not resolve.
+- The server is stdio only, one per engineer's laptop — a shared service would cost a service principal, a job and a restart for little.
+
 ## Testing
 `uv run pytest lakehouse/context -q`. Tests call the tools through the server (`call_tool`) with a fake `query` function.

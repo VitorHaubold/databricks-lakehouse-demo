@@ -70,7 +70,7 @@ tf-plan-bootstrap: ## Plan the state bucket and run the plan guard (no apply)
 	terraform -chdir=$(BOOTSTRAP) init -input=false
 	$(call tf-plan,$(BOOTSTRAP),,--stack bootstrap)
 
-tf-bootstrap: tf-plan-bootstrap ## Apply the guarded bootstrap plan (Vitor only)
+tf-bootstrap: tf-plan-bootstrap ## Apply the guarded bootstrap plan (admin only)
 	terraform -chdir=$(BOOTSTRAP) apply -input=false plan.out
 	@echo "Copy into .env: TF_STATE_BUCKET=$$(terraform -chdir=$(BOOTSTRAP) output -raw bucket_name)"
 
@@ -80,10 +80,10 @@ tf-plan-aws: ## Plan the budget and its SNS topic and run the plan guard (no app
 		-backend-config=bucket=$$TF_STATE_BUCKET -backend-config=region=$$AWS_REGION
 	$(call tf-plan,$(AWS_MAIN),,--stack aws)
 
-tf-aws: tf-plan-aws ## Apply the guarded aws/main plan (Vitor only)
+tf-aws: tf-plan-aws ## Apply the guarded aws/main plan (admin only)
 	terraform -chdir=$(AWS_MAIN) apply -input=false plan.out
 
-catalogs: ## Create the twelve layer catalogs with SQL, before tf-shared (Free Edition workaround; Vitor only)
+catalogs: ## Create the twelve layer catalogs with SQL, before tf-shared (Free Edition workaround; admin only)
 	$(MAKE) require-DATABRICKS_CONFIG_PROFILE require-DATABRICKS_WAREHOUSE_ID
 	uv run python scripts/create_catalogs.py
 
@@ -113,7 +113,7 @@ tf-plan-domain: ## Plan a domain's service principals, catalog grants and secret
 		-backend-config=key=databricks/domains/$$domain.tfstate
 	$(call tf-plan,$(DOMAIN),-var jobs_root=$(abspath $(JOBS_ROOT)),--stack domain --jobs-root $(abspath $(JOBS_ROOT)))
 
-tf-domain: tf-plan-domain ## Apply the guarded domain plan for JOBS_ROOT (Vitor only)
+tf-domain: tf-plan-domain ## Apply the guarded domain plan for JOBS_ROOT (admin only)
 	terraform -chdir=$(DOMAIN) apply -input=false plan.out
 	terraform -chdir=$(DOMAIN) output service_principal_application_ids
 
@@ -128,14 +128,14 @@ tf-plan-shared: ## Plan the layer catalogs and the warehouse with its access lis
 
 tf-shared: export TF_VAR_warehouse_id = $(DATABRICKS_WAREHOUSE_ID)
 tf-shared: export TF_VAR_jobs_roots = [$(subst $(space),$(comma),$(foreach root,$(JOBS_ROOT_LIST),"$(root)"))]
-tf-shared: tf-plan-shared ## Apply the guarded shared plan (Vitor only)
+tf-shared: tf-plan-shared ## Apply the guarded shared plan (admin only)
 	terraform -chdir=$(SHARED) apply -input=false plan.out
 
 TARGETS ?= env,github
 
 # The staging and prod secrets go into the platform repo's environments <domain>-staging and <domain>-prod
 # (TF_VAR_github_repository, or REPO=<owner>/<platform repo>). Domain and project come from JOBS_ROOT's platform.yml.
-sp-secrets: ## Create SP OAuth secrets into .env and the platform repo's GitHub environments for JOBS_ROOT's domain (Vitor only)
+sp-secrets: ## Create SP OAuth secrets into .env and the platform repo's GitHub environments for JOBS_ROOT's domain (admin only)
 	$(MAKE) require-jobs-root JOBS_ROOT=$(JOBS_ROOT)
 	$(MAKE) require-DATABRICKS_CONFIG_PROFILE $(if $(and $(findstring github,$(TARGETS)),$(if $(REPO),,x)),require-TF_VAR_github_repository)
 	uv run python scripts/sp_secrets.py --jobs-root "$(JOBS_ROOT)" --targets $(TARGETS) $(if $(REPO),--repo $(REPO))
@@ -149,7 +149,7 @@ replay: ## Release one staged weekly file (SOURCE=<source job> WEEK=1..4 ENV=) i
 	&& databricks fs cp -r --overwrite "$$landing/_feed/week=$(WEEK)" "$$landing/sales_feed/week=$(WEEK)"
 
 # People only. Order: the domain stack of JOBS_ROOT, then aws/main. The bundles are destroyed from the jobs repo first. The shared stack and the state bucket stay.
-teardown: ## Destroy JOBS_ROOT's domain stack and aws/main (Vitor only; needs CONFIRM=yes)
+teardown: ## Destroy JOBS_ROOT's domain stack and aws/main (admin only; needs CONFIRM=yes)
 	@if [ "$(CONFIRM)" != "yes" ]; then \
 		echo "make teardown would destroy, in this order:" >&2; \
 		echo "  1. nothing for the bundles: they live in the jobs repo (destroy them there first)" >&2; \
