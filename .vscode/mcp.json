@@ -1,9 +1,0 @@
-{
-  "servers": {
-    "lakehouse-context": {
-      "type": "stdio",
-      "command": "uv",
-      "args": ["run", "--extra", "context", "lakehouse-context", "--domain", "${env:LAKEHOUSE_DOMAIN}"]
-    }
-  }
-}

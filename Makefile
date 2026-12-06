@@ -14,10 +14,9 @@ help: ## List the targets
 require-%:
 	@if [ -z "$${$*:-}" ]; then echo "$* is empty. Load .env first: set -a; source .env; set +a" >&2; exit 1; fi
 
-setup: ## Python env, pre-commit hook, frontend packages
+setup: ## Python env and the pre-commit hook
 	uv sync
 	if command -v pre-commit >/dev/null; then pre-commit install; else uvx pre-commit install; fi
-	if [ -f frontend/package.json ]; then cd frontend && npm install; fi
 
 lint: ## ruff (lint and format check) and the file-length check
 	uv run ruff check .

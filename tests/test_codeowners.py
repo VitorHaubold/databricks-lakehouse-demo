@@ -28,7 +28,7 @@ def _last_match(path: str, rules: list[tuple[str, list[str]]]) -> str | None:
 
 def test_platform_paths_are_owned_explicitly():
     rules = _rules()
-    for path in ("infra/", ".github/", "lakehouse/", "scripts/", "frontend/", "Makefile"):
+    for path in ("infra/", ".github/", "lakehouse/", "scripts/", "Makefile"):
         assert _last_match(path + ("x" if path.endswith("/") else ""), rules) == f"/{path}", path
 
 
