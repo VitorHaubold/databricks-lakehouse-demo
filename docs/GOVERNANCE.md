@@ -126,7 +126,7 @@ Two real users stand in for the personas: **the test engineer** (in `<domain>_en
 
 ## `/Workspace/Shared`
 
-- Everyone can read it; only admins write it. A bundle must never deploy there.
+- On Free Edition every user can manage it, and that can't be changed: the UI has no Permissions option for it (its owner shows as "System user"), and the API refuses (see LIMITATIONS_LOG). So nothing that matters may live there, and a bundle must never deploy there. On a paid workspace, make it readable by all and writable by admins only.
 - Each deploy goes to its robot's own folder (`/Workspace/Users/<robot application id>/.bundle/…`). Only that robot and admins can open it, so nobody else can change the files the job runs.
 - The v2 build left a `.bundle` folder in Shared. The RUNBOOK's "Tear down v2" removes it.
 
