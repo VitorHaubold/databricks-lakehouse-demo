@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "lakehouse-context": {
-      "command": "uv",
-      "args": ["run", "--extra", "context", "lakehouse-context", "--domain", "${LAKEHOUSE_DOMAIN}"]
-    }
-  }
-}

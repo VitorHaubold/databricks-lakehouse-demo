@@ -16,7 +16,6 @@ reports/
 *.parquet
 *.csv
 !tests/fixtures/**/*.csv
-!frontend/**/fixtures/**/*.csv
 
 # Terraform
 .terraform/
@@ -56,13 +55,15 @@ out/
 next-env.d.ts
 
 # Editors and OS (the committed MCP config is the one file kept)
-.vscode/*
-!.vscode/mcp.json
 .idea/
 .DS_Store
 
-# Claude Code personal permission overrides (never shared)
-.claude/settings.local.json
-
-# CI checks out the jobs repo here for the frontend contract test
-.jobs/
+# Coding-agent and editor configuration stays local (each person keeps their own)
+CLAUDE.md
+.claude/
+.cursor/
+.vscode/
+.mcp.json
+# Agent design notes and plans: working files, not part of the project
+docs/superpowers/
+.superpowers/
