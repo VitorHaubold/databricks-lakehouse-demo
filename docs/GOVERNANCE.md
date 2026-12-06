@@ -8,11 +8,11 @@ Names: `<domain>` and `<project>` come from the jobs repo's `platform.yml`; `<en
 
 | Layer | Holds | Changed by | Recorded in |
 |---|---|---|---|
-| Code | Infrastructure, service principals (robots) and their grants, secret scopes, warehouse and job permission lists | A pull request, applied by Vitor (Terraform) or deployed by the platform's CI (bundles) | git |
+| Code | Infrastructure, service principals (robots) and their grants, secret scopes, warehouse and job permission lists | A pull request, applied by a platform admin (Terraform) or deployed by the platform's CI (bundles) | git |
 | Deploy rule | What a jobs repo may ship, and when | The platform repo's workflows; engineers can't change them | git, GitHub Actions |
 | UI | Users, groups, group membership and people's data grants | A workspace admin, in the Databricks UI | `system.access.audit` |
 
-Why the split ([DECISIONS #102](DECISIONS.md)):
+Why the split ([decision 8](DECISIONS.md)):
 - Robots and their rights must be reviewed and repeatable, so they are code.
 - People change often, and a company runs this from the UI. The audit log records who did what.
 - The provider can only write a whole permission list on a warehouse or a job, so those lists are code, groups included. They are the one place a group appears in Terraform.
@@ -128,11 +128,10 @@ Two real users stand in for the personas: **the test engineer** (in `<domain>_en
 
 - On Free Edition every user can manage it, and that can't be changed: the UI has no Permissions option for it (its owner shows as "System user"), and the API refuses (see LIMITATIONS_LOG). So nothing that matters may live there, and a bundle must never deploy there. On a paid workspace, make it readable by all and writable by admins only.
 - Each deploy goes to its robot's own folder (`/Workspace/Users/<robot application id>/.bundle/…`). Only that robot and admins can open it, so nobody else can change the files the job runs.
-- The v2 build left a `.bundle` folder in Shared; it was deleted in the v2 teardown (2026-12-06).
 
 ## The deploy rule
 
-The jobs repo holds no Databricks secret. It dispatches the platform's workflows ([DECISIONS #98](DECISIONS.md)); engineers can't change those.
+The jobs repo holds no Databricks secret. It dispatches the platform's workflows ([decision 12](DECISIONS.md)); engineers can't change those.
 
 | Step | What runs | Rule |
 |---|---|---|
@@ -146,7 +145,7 @@ The jobs repo holds no Databricks secret. It dispatches the platform's workflows
 
 ## Robot ownership
 
-A robot has `USE_CATALOG` and `CREATE_SCHEMA` on its environment's four catalogs, owns the schemas it creates and has no `MANAGE` ([DECISIONS #105](DECISIONS.md)). It can still grant on what it owns. That isn't prevented; the audit query below detects it. The deploy rule keeps robot code under review, because only reviewed bundles run as a robot.
+A robot has `USE_CATALOG` and `CREATE_SCHEMA` on its environment's four catalogs, owns the schemas it creates and has no `MANAGE` ([decision 9](DECISIONS.md)). It can still grant on what it owns. That isn't prevented; the audit query below detects it. The deploy rule keeps robot code under review, because only reviewed bundles run as a robot.
 
 ## Secrets
 
@@ -188,7 +187,7 @@ WHERE service_name = 'unityCatalog'
 ORDER BY event_time DESC;
 ```
 
-Group membership and user changes. The action names at account level vary; I have not confirmed them on Free Edition, so list what was recorded before filtering on one:
+Group membership and user changes. The action names at account level vary and are not confirmed on Free Edition, so list what was recorded before filtering on one:
 ```sql
 SELECT event_time, user_identity.email AS actor, service_name, action_name, request_params
 FROM system.access.audit
@@ -208,7 +207,7 @@ It runs in every environment, so a hand-made change to a table in staging or pro
 
 ## Review
 
-[.github/CODEOWNERS](../.github/CODEOWNERS) names who reviews each area; GitHub uses the last matching line. Every line names Vitor, the only person on the project, and GitHub doesn't let authors approve their own pull requests, so a review isn't required ([DECISIONS #63](DECISIONS.md)). With a team, the owners become GitHub teams and the `main` ruleset requires a code owner's approval. `tests/test_codeowners.py` fails when a platform path loses its line. The jobs repo has its own CODEOWNERS.
+[.github/CODEOWNERS](../.github/CODEOWNERS) names who reviews each area; GitHub uses the last matching line. Every line names the maintainer, the only person on the project, and GitHub doesn't let authors approve their own pull requests, so a review isn't required ([decision 25](DECISIONS.md)). With a team, the owners become GitHub teams and the `main` ruleset requires a code owner's approval. `tests/test_codeowners.py` fails when a platform path loses its line. The jobs repo has its own CODEOWNERS.
 
 ## Check it yourself
 
@@ -244,7 +243,7 @@ Run the first group as an admin, the second as the persona's test account.
 
 | Date | Finding | Fix |
 |---|---|---|
-| 2026-11-29 | Any workspace user could change what the prod job runs: staging and prod deployed to `/Workspace/Shared/.bundle`, where every user had `CAN_MANAGE`. | Deploy into the robot's own folder ([DECISIONS #57](DECISIONS.md)). |
+| 2026-11-29 | Any workspace user could change what the prod job runs: staging and prod deployed to `/Workspace/Shared/.bundle`, where every user had `CAN_MANAGE`. | Deploy into the robot's own folder. |
 | 2026-11-29 | The staging gate promoted a run where a task had failed (`SUCCESS_WITH_FAILURES`). | The deploy requires `result_state` `SUCCESS`. |
 | 2026-12-05 | Review of the live workspace: analysts couldn't run anything without the warehouse; engineers held `CAN_MANAGE` on it; engineers could upload to staging and prod landing volumes; the App's principals were missing from the authoritative lists; admins sat in the engineers group. | `warehouse_groups` in `platform.yml`; engineers `CAN_USE`; `WRITE_VOLUME` on `dev_bronze` only; the lists are generated for every principal that exists; this matrix and its test accounts. |
 

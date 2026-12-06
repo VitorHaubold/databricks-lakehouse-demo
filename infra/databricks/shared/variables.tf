@@ -17,7 +17,7 @@ variable "warehouse_id" {
 variable "extra_warehouse_principals" {
   type        = list(string)
   default     = []
-  description = "Application IDs of further service principals that keep CAN_USE on the warehouse (TF_VAR_extra_warehouse_principals): the v2 robots and app until they are torn down."
+  description = "Application IDs of principals outside any domain that keep CAN_USE on the warehouse (TF_VAR_extra_warehouse_principals)."
 }
 
 locals {

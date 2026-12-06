@@ -3,11 +3,11 @@
 Fully qualified example: `prod_gold.stockout_risk.fact_stockout_risk`
 (catalog = environment + layer, schema = a domain or one job, table = model).
 
-The names come from two settings of the jobs repo's `platform.yml`: `domain` and `project`. The sample domain uses `sample_retail` and `sample_stockout` ([DECISIONS #100](DECISIONS.md)). `lakehouse.config` builds every catalog and namespace name; the Terraform stacks mirror it in their `locals`.
+The names come from two settings of the jobs repo's `platform.yml`: `domain` and `project`. The sample domain uses `sample_retail` and `sample_stockout` ([decision 4](DECISIONS.md)). `lakehouse.config` builds every catalog and namespace name; the Terraform stacks mirror it in their `locals`.
 
 ## Unity Catalog
 
-Layer catalogs ([DECISIONS #99](DECISIONS.md)); `<env>` is `dev`, `staging` or `prod`.
+Layer catalogs ([decision 3](DECISIONS.md)); `<env>` is `dev`, `staging` or `prod`.
 
 | Object | Pattern | Example | Why |
 |---|---|---|---|
